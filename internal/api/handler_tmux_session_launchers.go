@@ -6,13 +6,11 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/opus-domini/sentinel/internal/events"
 	"github.com/opus-domini/sentinel/internal/store"
-	"github.com/opus-domini/sentinel/internal/validate"
 )
 
 func (h *Handler) listSessionLaunchers(w http.ResponseWriter, r *http.Request) {
@@ -43,7 +41,7 @@ func (h *Handler) createSessionLauncher(w http.ResponseWriter, r *http.Request) 
 
 	launcher, err := h.repo.CreateSessionLauncher(ctx, row)
 	if err != nil {
-		if isUniqueConstraintError(err) {
+		if errors.Is(err, store.ErrAlreadyExists) {
 			writeError(w, http.StatusConflict, "SESSION_LAUNCHER_EXISTS", "session launcher already exists", nil)
 			return
 		}
@@ -78,7 +76,7 @@ func (h *Handler) updateSessionLauncher(w http.ResponseWriter, r *http.Request) 
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			writeError(w, http.StatusNotFound, "SESSION_LAUNCHER_NOT_FOUND", "session launcher not found", nil)
-		case isUniqueConstraintError(err):
+		case errors.Is(err, store.ErrAlreadyExists):
 			writeError(w, http.StatusConflict, "SESSION_LAUNCHER_EXISTS", "session launcher already exists", nil)
 		default:
 			writeError(w, http.StatusInternalServerError, "STORE_ERROR", "failed to update session launcher", nil)
@@ -111,26 +109,7 @@ func (h *Handler) deleteSessionLauncher(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *Handler) reorderSessionLaunchers(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		IDs []string `json:"ids"`
-	}
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)
-		return
-	}
-	if len(req.IDs) == 0 {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "ids is required", nil)
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
-	defer cancel()
-
-	if err := h.repo.ReorderSessionLaunchers(ctx, req.IDs); err != nil {
-		writeError(w, http.StatusInternalServerError, "STORE_ERROR", "failed to reorder session launchers", nil)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	reorderByIDs(w, r, "failed to reorder session launchers", h.repo.ReorderSessionLaunchers)
 }
 
 func (h *Handler) launchSessionLauncher(w http.ResponseWriter, r *http.Request) {
@@ -176,8 +155,7 @@ func (h *Handler) launchSessionLauncher(w http.ResponseWriter, r *http.Request) 
 
 	h.persistSessionLaunchMetadataBestEffort(ctx, sessionName, launcher.Cwd, launcher.Icon)
 	if err := h.repo.MarkSessionLauncherUsed(ctx, launcher.ID); err != nil {
-		writeError(w, http.StatusInternalServerError, "STORE_ERROR", "failed to record session launcher usage", nil)
-		return
+		slog.Warn("failed to record session launcher usage", keyLauncher, launcher.ID, "err", err)
 	}
 	if err := h.repo.MoveSessionToFront(ctx, sessionName); err != nil {
 		slog.Warn("failed to move session to front", keySession, sessionName, "err", err)
@@ -195,43 +173,14 @@ func (h *Handler) launchSessionLauncher(w http.ResponseWriter, r *http.Request) 
 }
 
 func decodeSessionLauncherWrite(r *http.Request) (store.SessionLauncherWrite, error) {
-	var req struct {
-		Name string `json:"name"`
-		Cwd  string `json:"cwd"`
-		Icon string `json:"icon"`
-		User string `json:"user"`
-	}
-	if err := decodeJSON(r, &req); err != nil {
+	name, cwd, icon, user, err := decodeSessionTemplateWrite(r)
+	if err != nil {
 		return store.SessionLauncherWrite{}, err
 	}
-
-	req.Name = strings.TrimSpace(req.Name)
-	req.Cwd = strings.TrimSpace(req.Cwd)
-	req.Icon = strings.TrimSpace(req.Icon)
-	req.User = strings.TrimSpace(req.User)
-	if req.Cwd == "" {
-		req.Cwd = defaultSessionCWD()
-	}
-	if req.Icon == "" {
-		req.Icon = defaultSessionPresetIcon
-	}
-	if !validate.SessionName(req.Name) {
-		return store.SessionLauncherWrite{}, errors.New("name must match ^[A-Za-z0-9._][A-Za-z0-9._-]{0,63}$")
-	}
-	if req.Cwd == "" {
-		return store.SessionLauncherWrite{}, errors.New("cwd is required")
-	}
-	if !filepath.IsAbs(req.Cwd) {
-		return store.SessionLauncherWrite{}, errors.New("cwd must be an absolute path")
-	}
-	if !validate.IconKey(req.Icon) {
-		return store.SessionLauncherWrite{}, errors.New("icon must match ^[a-z0-9-]{1,32}$")
-	}
-
 	return store.SessionLauncherWrite{
-		Name: req.Name,
-		Cwd:  req.Cwd,
-		Icon: req.Icon,
-		User: req.User,
+		Name: name,
+		Cwd:  cwd,
+		Icon: icon,
+		User: user,
 	}, nil
 }

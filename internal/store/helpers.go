@@ -3,10 +3,42 @@ package store
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 )
+
+// ErrAlreadyExists reports a unique-constraint conflict on insert or update.
+var ErrAlreadyExists = errors.New("record already exists")
+
+// ErrInvalidInput reports a domain validation failure on a store write request.
+var ErrInvalidInput = errors.New("invalid input")
+
+// InputError wraps a user-facing validation message with the ErrInvalidInput
+// sentinel so callers can classify it with errors.Is without parsing strings.
+type InputError struct {
+	Msg string
+}
+
+func (e *InputError) Error() string { return e.Msg }
+
+func (e *InputError) Unwrap() error { return ErrInvalidInput }
+
+func isSQLiteUniqueErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "unique constraint") || strings.Contains(msg, "constraint failed")
+}
+
+func wrapUniqueErr(err error) error {
+	if isSQLiteUniqueErr(err) {
+		return fmt.Errorf("%w: %w", ErrAlreadyExists, err)
+	}
+	return err
+}
 
 func randomID() string {
 	var raw [16]byte

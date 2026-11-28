@@ -135,7 +135,7 @@ func (s *Store) CreateSessionLauncher(ctx context.Context, row SessionLauncherWr
 		normalized.Icon,
 		normalized.User,
 	); err != nil {
-		return SessionLauncher{}, err
+		return SessionLauncher{}, wrapUniqueErr(err)
 	}
 
 	return s.GetSessionLauncher(ctx, id)
@@ -164,7 +164,7 @@ func (s *Store) UpdateSessionLauncher(ctx context.Context, id string, row Sessio
 		id,
 	)
 	if err != nil {
-		return SessionLauncher{}, err
+		return SessionLauncher{}, wrapUniqueErr(err)
 	}
 	affected, err := result.RowsAffected()
 	if err != nil {

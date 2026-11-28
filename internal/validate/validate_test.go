@@ -157,3 +157,39 @@ func TestPaneTitle(t *testing.T) {
 		})
 	}
 }
+
+func TestWebhookURL(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		raw     string
+		wantErr string
+	}{
+		{"empty_allowed", "", ""},
+		{"whitespace_allowed", "   ", ""},
+		{"valid_http", "http://127.0.0.1:8080/hook", ""},
+		{"valid_https", "https://hooks.example.test/services/abc", ""},
+		{"missing_host", "https:///hook", "absolute HTTP or HTTPS URL"},
+		{"unsupported_scheme", "file:///tmp/hook", "http or https"},
+		{"userinfo_rejected", "https://user:pass@example.test/hook", "userinfo"},
+		{"fragment_rejected", "https://example.test/hook#frag", "fragment"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := WebhookURL(tc.raw)
+			if tc.wantErr == "" && err != nil {
+				t.Fatalf("WebhookURL(%q) unexpected error: %v", tc.raw, err)
+			}
+			if tc.wantErr != "" {
+				if err == nil {
+					t.Fatalf("WebhookURL(%q) = nil, want error containing %q", tc.raw, tc.wantErr)
+				}
+				if !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("WebhookURL(%q) error = %q, want substring %q", tc.raw, err.Error(), tc.wantErr)
+				}
+			}
+		})
+	}
+}

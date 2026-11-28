@@ -222,7 +222,7 @@ func (h *Handler) registerOpsService(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "unit is required", nil)
 		return
 	}
-	if !validOpsUnitLabel(req.Unit) {
+	if !opsplane.IsValidUnit(req.Unit) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "unit is invalid", nil)
 		return
 	}
@@ -253,7 +253,7 @@ func (h *Handler) registerOpsService(w http.ResponseWriter, r *http.Request) {
 		Unit:        req.Unit,
 		Scope:       req.Scope,
 	}); err != nil {
-		if isUniqueConstraintError(err) {
+		if errors.Is(err, store.ErrAlreadyExists) {
 			writeError(w, http.StatusConflict, "OPS_SERVICE_EXISTS", "service already registered", nil)
 		} else {
 			slog.Warn("register ops service failed", keyName, req.Name, "err", err)
@@ -284,12 +284,19 @@ func (h *Handler) registerOpsService(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func validOpsUnitLabel(unit string) bool {
-	unit = strings.TrimSpace(unit)
-	if unit == "" || strings.HasPrefix(unit, "-") || strings.ContainsAny(unit, "\x00\n\r\t") {
-		return false
+const (
+	defaultOpsLogLines = 100
+	maxOpsLogLines     = 1000
+)
+
+func parseLogLines(r *http.Request) int {
+	lines := defaultOpsLogLines
+	if raw := strings.TrimSpace(r.URL.Query().Get("lines")); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
+			lines = min(parsed, maxOpsLogLines)
+		}
 	}
-	return true
+	return lines
 }
 
 func (h *Handler) unregisterOpsService(w http.ResponseWriter, r *http.Request) {
@@ -357,12 +364,7 @@ func (h *Handler) opsServiceLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	lines := 100
-	if raw := strings.TrimSpace(r.URL.Query().Get("lines")); raw != "" {
-		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
-			lines = parsed
-		}
-	}
+	lines := parseLogLines(r)
 	since, err := parseLogsSince(r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)
@@ -591,12 +593,7 @@ func (h *Handler) opsUnitLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	lines := 100
-	if raw := strings.TrimSpace(r.URL.Query().Get("lines")); raw != "" {
-		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
-			lines = parsed
-		}
-	}
+	lines := parseLogLines(r)
 	since, err := parseLogsSince(r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)

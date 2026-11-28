@@ -13,6 +13,8 @@ import (
 
 	"github.com/opus-domini/sentinel/internal/config"
 	"github.com/opus-domini/sentinel/internal/daemon"
+	"github.com/opus-domini/sentinel/internal/security"
+	"github.com/opus-domini/sentinel/internal/userswitch"
 )
 
 const (
@@ -174,7 +176,7 @@ func (h *Handler) validateAccessRequest(req *patchAccess) error {
 	if strings.TrimSpace(req.ReconnectOrigin) == "" {
 		return h.accessValidationError("access.reconnectOrigin is required for every access update")
 	}
-	if _, err := parseCanonicalSettingsOrigin(req.ReconnectOrigin); err != nil {
+	if _, err := config.ParseAllowedOrigin(req.ReconnectOrigin); err != nil {
 		return h.accessValidationError("access.reconnectOrigin " + err.Error())
 	}
 	return nil
@@ -217,11 +219,11 @@ func (h *Handler) validateReconnectOrigin(
 	raw string,
 	candidate config.Config,
 ) error {
-	reconnect, err := parseCanonicalSettingsOrigin(raw)
+	reconnect, err := config.ParseAllowedOrigin(raw)
 	if err != nil {
 		return h.accessValidationError("access.reconnectOrigin " + err.Error())
 	}
-	expected, err := expectedReconnectOrigin(r, candidate.Server)
+	expected, err := expectedReconnectOrigin(r, h.guard, candidate.Server)
 	if err != nil {
 		return h.accessValidationError("access.reconnectOrigin cannot be derived: " + err.Error())
 	}
@@ -241,28 +243,8 @@ func (h *Handler) validateReconnectOrigin(
 	return nil
 }
 
-func parseCanonicalSettingsOrigin(raw string) (string, error) {
-	raw = strings.TrimSpace(raw)
-	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Host == "" {
-		return "", errors.New("must be an absolute HTTP or HTTPS origin")
-	}
-	if parsed.Scheme != settingsSchemeHTTP && parsed.Scheme != settingsSchemeHTTPS {
-		return "", errors.New("must use the http or https scheme")
-	}
-	if parsed.User != nil || (parsed.Path != "" && parsed.Path != "/") ||
-		parsed.RawQuery != "" || parsed.Fragment != "" {
-		return "", errors.New("must not contain credentials, a path, query parameters, or a fragment")
-	}
-	canonical := parsed.Scheme + "://" + parsed.Host
-	if raw != canonical {
-		return "", fmt.Errorf("must use canonical form %q", canonical)
-	}
-	return canonical, nil
-}
-
-func expectedReconnectOrigin(r *http.Request, candidate config.ServerConfig) (string, error) {
-	scheme, currentHost := settingsRequestEndpoint(r)
+func expectedReconnectOrigin(r *http.Request, guard *security.Guard, candidate config.ServerConfig) (string, error) {
+	scheme, currentHost := settingsRequestEndpoint(r, guard)
 	host := strings.TrimSpace(candidate.Host)
 	if settingsListenerClassification(host) == settingsListenerWildcard {
 		host = currentHost
@@ -273,7 +255,7 @@ func expectedReconnectOrigin(r *http.Request, candidate config.ServerConfig) (st
 	return scheme + "://" + net.JoinHostPort(strings.Trim(host, "[]"), strconv.Itoa(candidate.Port)), nil
 }
 
-func settingsRequestEndpoint(r *http.Request) (string, string) {
+func settingsRequestEndpoint(r *http.Request, guard *security.Guard) (string, string) {
 	scheme := settingsSchemeHTTP
 	hostPort := ""
 	if r != nil {
@@ -283,7 +265,7 @@ func settingsRequestEndpoint(r *http.Request) (string, string) {
 			scheme = origin.Scheme
 			hostPort = origin.Host
 		} else {
-			if r.TLS != nil || strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), settingsSchemeHTTPS) {
+			if guard.RequestUsesTLS(r) {
 				scheme = settingsSchemeHTTPS
 			}
 			hostPort = r.Host
@@ -364,13 +346,9 @@ func settingsRecoveryForDeployment(
 	return settingsRecovery{
 		ConfigPath:      configPath,
 		BackupPath:      backupPath,
-		RestoreCommand:  prefix + "cp -- " + settingsShellQuote(backupPath) + " " + settingsShellQuote(configPath),
-		ValidateCommand: prefix + "sentinel --config " + settingsShellQuote(configPath) + " config validate --effective",
+		RestoreCommand:  prefix + "cp -- " + userswitch.ShellQuote(backupPath) + " " + userswitch.ShellQuote(configPath),
+		ValidateCommand: prefix + "sentinel --config " + userswitch.ShellQuote(configPath) + " config validate --effective",
 		RestartCommand:  restart.Command,
 		Instruction:     "If the new listener cannot be reached after restart, restore the adjacent backup, validate the effective configuration, then restart the same deployment manually.",
 	}
-}
-
-func settingsShellQuote(value string) string {
-	return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'"
 }

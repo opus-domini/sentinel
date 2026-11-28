@@ -76,7 +76,7 @@ func (h *Handler) reorderWindows(w http.ResponseWriter, r *http.Request) {
 	activeWindowID := activeWindowRuntimeID(liveWindows)
 	if err := svc.ReorderWindows(ctx, session, windowIDs); err != nil {
 		switch {
-		case tmux.IsKind(err, tmux.ErrKindInvalidIdentifier) && isWindowOrderStaleError(err):
+		case errors.Is(err, tmux.ErrWindowOrderStale):
 			writeError(w, http.StatusConflict, "WINDOW_ORDER_STALE", "window order is stale; refresh and retry", nil)
 			return
 		case tmux.IsKind(err, tmux.ErrKindInvalidIdentifier):
@@ -182,10 +182,6 @@ func activeWindowRuntimeID(liveWindows []tmux.Window) string {
 		}
 	}
 	return ""
-}
-
-func isWindowOrderStaleError(err error) bool {
-	return strings.Contains(strings.ToLower(strings.TrimSpace(err.Error())), "does not match live windows")
 }
 
 func restoreActiveWindowBestEffort(

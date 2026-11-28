@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/opus-domini/sentinel/internal/events"
+	"github.com/opus-domini/sentinel/internal/security"
 	"github.com/opus-domini/sentinel/internal/store"
 	"github.com/opus-domini/sentinel/internal/tmux"
 )
@@ -1011,29 +1012,6 @@ func TestReconcileManagedTmuxWindowsNoRows(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// api.go helpers
-// ---------------------------------------------------------------------------
-func TestMarshalMetadata(t *testing.T) {
-	t.Parallel()
-
-	t.Run("valid value marshals", func(t *testing.T) {
-		t.Parallel()
-		got := marshalMetadata(map[string]string{"k": "v"})
-		if got != `{"k":"v"}` {
-			t.Fatalf("got %q, want JSON object", got)
-		}
-	})
-
-	t.Run("unmarshalable value returns empty object", func(t *testing.T) {
-		t.Parallel()
-		got := marshalMetadata(make(chan int))
-		if got != "{}" {
-			t.Fatalf("got %q, want {}", got)
-		}
-	})
-}
-
 // A request that arrives after Shutdown has begun must be refused rather than
 // call wg.Add concurrently with wg.Wait, which sync.WaitGroup reports as misuse.
 func TestTriggerScheduleRefusedAfterShutdown(t *testing.T) {
@@ -1077,5 +1055,59 @@ func TestTriggerScheduleRefusedAfterShutdown(t *testing.T) {
 	}
 	if !h.runbooks.IsStopping() {
 		t.Fatal("Shutdown did not latch the stopping gate")
+	}
+}
+
+func TestFlushStorageRejectsUnknownJSONFields(t *testing.T) {
+	t.Parallel()
+
+	h, _ := newTestHandler(t, nil)
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodPost, "/api/ops/storage/flush", strings.NewReader(`{"resource":"activity","extra":true}`))
+	h.flushStorage(w, r)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400; body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestSettingsRequestEndpointHonorsTrustedProxies(t *testing.T) {
+	t.Parallel()
+
+	guard := security.NewWithOptions("", nil, security.CookieSecureAuto, security.MultiUserConfig{}, []string{"10.0.0.5"})
+
+	untrusted := httptest.NewRequest(http.MethodPatch, "http://sentinel.example:4040/api/settings", nil)
+	untrusted.RemoteAddr = "203.0.113.9:51234"
+	untrusted.Header.Set("X-Forwarded-Proto", "https")
+	if scheme, host := settingsRequestEndpoint(untrusted, guard); scheme != "http" || host != "sentinel.example" {
+		t.Fatalf("untrusted proxy endpoint = (%q, %q), want (http, sentinel.example)", scheme, host)
+	}
+
+	trusted := httptest.NewRequest(http.MethodPatch, "http://sentinel.example:4040/api/settings", nil)
+	trusted.RemoteAddr = "10.0.0.5:51234"
+	trusted.Header.Set("X-Forwarded-Proto", "https")
+	if scheme, host := settingsRequestEndpoint(trusted, guard); scheme != "https" || host != "sentinel.example" {
+		t.Fatalf("trusted proxy endpoint = (%q, %q), want (https, sentinel.example)", scheme, host)
+	}
+}
+
+func TestParseLogLinesClampsBounds(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		query string
+		want  int
+	}{
+		{"", defaultOpsLogLines},
+		{"?lines=0", defaultOpsLogLines},
+		{"?lines=-5", defaultOpsLogLines},
+		{"?lines=250", 250},
+		{"?lines=999999", maxOpsLogLines},
+	}
+	for _, tc := range cases {
+		r := httptest.NewRequest(http.MethodGet, "/api/ops/services/sentinel/logs"+tc.query, nil)
+		if got := parseLogLines(r); got != tc.want {
+			t.Fatalf("parseLogLines(%q) = %d, want %d", tc.query, got, tc.want)
+		}
 	}
 }

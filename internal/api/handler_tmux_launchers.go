@@ -49,11 +49,11 @@ func (h *Handler) createTmuxLauncher(w http.ResponseWriter, r *http.Request) {
 
 	launcher, err := h.repo.CreateTmuxLauncher(ctx, row)
 	if err != nil {
-		if isUniqueConstraintError(err) {
+		if errors.Is(err, store.ErrAlreadyExists) {
 			writeError(w, http.StatusConflict, "TMUX_LAUNCHER_EXISTS", "tmux launcher already exists", nil)
 			return
 		}
-		if isTmuxLauncherValidationError(err) {
+		if errors.Is(err, store.ErrInvalidInput) {
 			writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)
 			return
 		}
@@ -88,9 +88,9 @@ func (h *Handler) updateTmuxLauncher(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			writeError(w, http.StatusNotFound, "TMUX_LAUNCHER_NOT_FOUND", "tmux launcher not found", nil)
-		case isUniqueConstraintError(err):
+		case errors.Is(err, store.ErrAlreadyExists):
 			writeError(w, http.StatusConflict, "TMUX_LAUNCHER_EXISTS", "tmux launcher already exists", nil)
-		case isTmuxLauncherValidationError(err):
+		case errors.Is(err, store.ErrInvalidInput):
 			writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)
 		default:
 			writeError(w, http.StatusInternalServerError, "STORE_ERROR", "failed to update tmux launcher", nil)
@@ -123,6 +123,15 @@ func (h *Handler) deleteTmuxLauncher(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) reorderTmuxLaunchers(w http.ResponseWriter, r *http.Request) {
+	reorderByIDs(w, r, "failed to reorder tmux launchers", h.repo.ReorderTmuxLaunchers)
+}
+
+func reorderByIDs(
+	w http.ResponseWriter,
+	r *http.Request,
+	errMessage string,
+	reorder func(ctx context.Context, ids []string) error,
+) {
 	var req struct {
 		IDs []string `json:"ids"`
 	}
@@ -138,8 +147,8 @@ func (h *Handler) reorderTmuxLaunchers(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 
-	if err := h.repo.ReorderTmuxLaunchers(ctx, req.IDs); err != nil {
-		writeError(w, http.StatusInternalServerError, "STORE_ERROR", "failed to reorder tmux launchers", nil)
+	if err := reorder(ctx, req.IDs); err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", errMessage, nil)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -298,23 +307,6 @@ func (h *Handler) resolveTmuxLauncherCwd(ctx context.Context, session string, la
 	}
 }
 
-func isTmuxLauncherValidationError(err error) bool {
-	if err == nil {
-		return false
-	}
-	switch err.Error() {
-	case "tmux launcher name is required",
-		"tmux launcher icon is required",
-		"tmux launcher fixed cwd is required",
-		"tmux launcher fixed user is required",
-		"invalid tmux launcher cwd mode",
-		"invalid tmux launcher user mode":
-		return true
-	default:
-		return false
-	}
-}
-
 func decodeTmuxLauncherWrite(r *http.Request) (store.TmuxLauncherWrite, error) {
 	var req struct {
 		Name       string `json:"name"`
@@ -340,13 +332,13 @@ func decodeTmuxLauncherWrite(r *http.Request) (store.TmuxLauncherWrite, error) {
 	req.UserValue = strings.TrimSpace(req.UserValue)
 
 	if !validate.WindowName(req.Name) {
-		return store.TmuxLauncherWrite{}, errors.New("tmux launcher name must match ^[A-Za-z0-9._][A-Za-z0-9._\\- ]{0,63}$")
+		return store.TmuxLauncherWrite{}, errors.New("tmux launcher name must match " + validate.WindowNameFormat)
 	}
 	if !validate.IconKey(req.Icon) {
-		return store.TmuxLauncherWrite{}, errors.New("icon must match ^[a-z0-9-]{1,32}$")
+		return store.TmuxLauncherWrite{}, errors.New("icon must match " + validate.IconKeyFormat)
 	}
 	if req.WindowName != "" && !validate.WindowName(req.WindowName) {
-		return store.TmuxLauncherWrite{}, errors.New("windowName must match ^[A-Za-z0-9._][A-Za-z0-9._\\- ]{0,63}$")
+		return store.TmuxLauncherWrite{}, errors.New("windowName must match " + validate.WindowNameFormat)
 	}
 	if req.CwdMode == store.TmuxLauncherCwdModeFixed && req.CwdValue != "" && !filepath.IsAbs(req.CwdValue) {
 		return store.TmuxLauncherWrite{}, errors.New("cwdValue must be an absolute path")

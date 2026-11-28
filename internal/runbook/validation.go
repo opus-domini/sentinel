@@ -2,11 +2,11 @@ package runbook
 
 import (
 	"fmt"
-	"net/url"
 	"strconv"
 	"strings"
 
 	"github.com/opus-domini/sentinel/internal/store"
+	"github.com/opus-domini/sentinel/internal/validate"
 )
 
 const (
@@ -139,19 +139,8 @@ func validateParameterValue(parameter store.RunbookParameter, value string) erro
 }
 
 func validateWebhookURL(raw string) error {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return nil
-	}
-	parsed, err := url.Parse(raw)
-	if err != nil {
-		return fmt.Errorf("webhook URL is invalid")
-	}
-	if parsed.Scheme != "http" && parsed.Scheme != "https" {
-		return fmt.Errorf("webhook URL must use http or https")
-	}
-	if parsed.Host == "" {
-		return fmt.Errorf("webhook URL must include a host")
+	if err := validate.WebhookURL(raw); err != nil {
+		return fmt.Errorf("webhook URL %w", err)
 	}
 	return nil
 }

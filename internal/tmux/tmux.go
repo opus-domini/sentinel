@@ -202,11 +202,14 @@ const (
 	tableRoot      = "root"
 )
 
+// ErrWindowOrderStale reports that a requested window ordering no longer
+// matches the live windows in the tmux session.
+var ErrWindowOrderStale = errors.New("tmux window order does not match live windows")
+
 const (
-	errWindowOrderMismatch = "tmux window order does not match live windows"
-	errInvalidSplitDir     = "invalid split direction"
-	errPaneIDRequired      = "pane ID is required"
-	errSessionRequired     = "tmux session is required"
+	errInvalidSplitDir = "invalid split direction"
+	errPaneIDRequired  = "pane ID is required"
+	errSessionRequired = "tmux session is required"
 )
 
 // ensureWebMouseBindings patches a subset of tmux default mouse bindings to

@@ -158,7 +158,7 @@ func (s *Store) CreateTmuxLauncher(ctx context.Context, row TmuxLauncherWrite) (
 		normalized.UserMode,
 		normalized.UserValue,
 	); err != nil {
-		return TmuxLauncher{}, err
+		return TmuxLauncher{}, wrapUniqueErr(err)
 	}
 
 	return s.GetTmuxLauncher(ctx, id)
@@ -191,7 +191,7 @@ func (s *Store) UpdateTmuxLauncher(ctx context.Context, id string, row TmuxLaunc
 		id,
 	)
 	if err != nil {
-		return TmuxLauncher{}, err
+		return TmuxLauncher{}, wrapUniqueErr(err)
 	}
 	affected, err := result.RowsAffected()
 	if err != nil {
@@ -296,11 +296,11 @@ const (
 func normalizeTmuxLauncherWrite(row TmuxLauncherWrite) (TmuxLauncherWrite, error) {
 	name := strings.TrimSpace(row.Name)
 	if name == "" {
-		return TmuxLauncherWrite{}, errors.New("tmux launcher name is required")
+		return TmuxLauncherWrite{}, &InputError{Msg: "tmux launcher name is required"}
 	}
 	icon := strings.TrimSpace(row.Icon)
 	if icon == "" {
-		return TmuxLauncherWrite{}, errors.New("tmux launcher icon is required")
+		return TmuxLauncherWrite{}, &InputError{Msg: "tmux launcher icon is required"}
 	}
 	command := strings.TrimSpace(row.Command)
 	cwdMode := strings.TrimSpace(row.CwdMode)
@@ -310,10 +310,10 @@ func normalizeTmuxLauncherWrite(row TmuxLauncherWrite) (TmuxLauncherWrite, error
 	case TmuxLauncherCwdModeFixed:
 		row.CwdValue = strings.TrimSpace(row.CwdValue)
 		if row.CwdValue == "" {
-			return TmuxLauncherWrite{}, errors.New("tmux launcher fixed cwd is required")
+			return TmuxLauncherWrite{}, &InputError{Msg: "tmux launcher fixed cwd is required"}
 		}
 	default:
-		return TmuxLauncherWrite{}, errors.New("invalid tmux launcher cwd mode")
+		return TmuxLauncherWrite{}, &InputError{Msg: "invalid tmux launcher cwd mode"}
 	}
 
 	windowName := strings.TrimSpace(row.WindowName)
@@ -329,10 +329,10 @@ func normalizeTmuxLauncherWrite(row TmuxLauncherWrite) (TmuxLauncherWrite, error
 		userValue = ""
 	case TmuxLauncherUserModeFixed:
 		if userValue == "" {
-			return TmuxLauncherWrite{}, errors.New("tmux launcher fixed user is required")
+			return TmuxLauncherWrite{}, &InputError{Msg: "tmux launcher fixed user is required"}
 		}
 	default:
-		return TmuxLauncherWrite{}, errors.New("invalid tmux launcher user mode")
+		return TmuxLauncherWrite{}, &InputError{Msg: "invalid tmux launcher user mode"}
 	}
 
 	return TmuxLauncherWrite{

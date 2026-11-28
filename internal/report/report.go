@@ -118,7 +118,7 @@ func (g *Generator) Generate(ctx context.Context) (*HealthReport, error) {
 	if g.metrics != nil {
 		svcs, err := g.metrics.ListServices(ctx)
 		if err != nil {
-			slog.Warn("health report: list services failed", "error", err)
+			slog.Warn("health report: list services failed", "err", err)
 		} else {
 			for _, svc := range svcs {
 				report.ServiceStatus = append(report.ServiceStatus, ServiceStat{
@@ -219,7 +219,7 @@ func (g *Generator) runSchedule(ctx context.Context, sched schedule, loc *time.L
 
 		sendCtx, sendCancel := context.WithTimeout(ctx, 30*time.Second)
 		if err := g.GenerateAndSend(sendCtx); err != nil {
-			slog.Warn("health report delivery failed", "error", err)
+			slog.Warn("health report delivery failed", "err", err)
 		}
 		sendCancel()
 	}

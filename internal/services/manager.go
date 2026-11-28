@@ -1158,53 +1158,25 @@ type AvailableService struct {
 // DiscoverServices lists manageable units visible on the host that are not
 // already tracked. On Linux it queries both --user and --system scopes.
 func (m *Manager) DiscoverServices(ctx context.Context) ([]AvailableService, error) {
-	tracked, err := m.ListServices(ctx)
+	browsed, err := m.BrowseServices(ctx)
 	if err != nil {
 		return nil, err
 	}
-	trackedUnits := make(map[string]bool, len(tracked))
-	for _, s := range tracked {
-		trackedUnits[serviceKey(s.Manager, s.Scope, s.Unit)] = true
-	}
-
-	manager := detectManager(m.goos)
 	var out []AvailableService
-
-	switch manager {
-	case managerSystemd:
-		for _, scope := range m.systemdScopes() {
-			units, err := m.discoverSystemdUnits(ctx, scope)
-			if err != nil {
-				slog.Warn("service discovery failed", "manager", "systemd", "scope", scope, "err", err)
-			}
-			for _, u := range units {
-				if trackedUnits[serviceKey(managerSystemd, scope, u.Unit)] {
-					continue
-				}
-				u.Manager = managerSystemd
-				u.Scope = scope
-				out = append(out, u)
-			}
+	for _, b := range browsed {
+		if b.Tracked {
+			continue
 		}
-	case managerLaunchd:
-		units, err := m.discoverLaunchdUnits(ctx)
-		if err != nil {
-			slog.Warn("service discovery failed", "manager", "launchd", "err", err)
-		}
-		for _, u := range units {
-			scope := scopeUser
-			if m.uidFn != nil && m.uidFn() == 0 {
-				scope = scopeSystem
-			}
-			if trackedUnits[serviceKey(managerLaunchd, scope, u.Unit)] {
-				continue
-			}
-			u.Manager = managerLaunchd
-			u.Scope = scope
-			out = append(out, u)
-		}
+		out = append(out, AvailableService{
+			Unit:         b.Unit,
+			UnitType:     b.UnitType,
+			Description:  b.Description,
+			ActiveState:  b.ActiveState,
+			EnabledState: b.EnabledState,
+			Manager:      b.Manager,
+			Scope:        b.Scope,
+		})
 	}
-
 	return out, nil
 }
 

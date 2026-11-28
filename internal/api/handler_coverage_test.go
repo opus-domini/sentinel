@@ -657,16 +657,12 @@ func TestCreateTmuxLauncherRejectsDuplicate(t *testing.T) {
 	}
 }
 
-func TestIsTmuxLauncherValidationError(t *testing.T) {
+func TestTmuxLauncherStoreValidationReturnsErrInvalidInput(t *testing.T) {
 	t.Parallel()
 
-	if isTmuxLauncherValidationError(nil) {
-		t.Fatal("nil error should not be a validation error")
-	}
-	if isTmuxLauncherValidationError(errors.New("some other error")) {
-		t.Fatal("unrelated error should not be a validation error")
-	}
-	if !isTmuxLauncherValidationError(errors.New("tmux launcher name is required")) {
-		t.Fatal("known validation message should be recognized")
+	_, st := newTestHandler(t, nil)
+	_, err := st.CreateTmuxLauncher(context.Background(), store.TmuxLauncherWrite{})
+	if !errors.Is(err, store.ErrInvalidInput) {
+		t.Fatalf("CreateTmuxLauncher(empty) error = %v, want store.ErrInvalidInput", err)
 	}
 }

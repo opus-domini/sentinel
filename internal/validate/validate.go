@@ -2,7 +2,9 @@
 package validate
 
 import (
+	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -10,11 +12,20 @@ import (
 	"github.com/robfig/cron/v3"
 )
 
+const (
+	// SessionNameFormat describes the allowed tmux session name pattern for error messages.
+	SessionNameFormat = "^[A-Za-z0-9._][A-Za-z0-9._-]{0,63}$"
+	// WindowNameFormat describes the allowed tmux window name pattern for error messages.
+	WindowNameFormat = `^[A-Za-z0-9._][A-Za-z0-9._\- ]{0,63}$`
+	// IconKeyFormat describes the allowed icon key pattern for error messages.
+	IconKeyFormat = "^[a-z0-9-]{1,32}$"
+)
+
 // sessionNameRE requires an alphanumeric/dot/underscore first character so a
 // name can never start with '-'. Otherwise tmux parses it as an option flag
 // (e.g. rename-session passes the name as a bare positional), letting a crafted
 // name like "-d" inject flags into the command.
-var sessionNameRE = regexp.MustCompile(`^[A-Za-z0-9._][A-Za-z0-9._-]{0,63}$`)
+var sessionNameRE = regexp.MustCompile(SessionNameFormat)
 
 // SessionName reports whether name is a valid tmux session name.
 func SessionName(name string) bool {
@@ -24,7 +35,7 @@ func SessionName(name string) bool {
 // windowNameRE allows letters, digits, dots, hyphens, underscores, and spaces,
 // but (like sessionNameRE) forbids a leading '-' or ' ' so the name cannot be
 // parsed as a tmux option flag.
-var windowNameRE = regexp.MustCompile(`^[A-Za-z0-9._][A-Za-z0-9._\- ]{0,63}$`)
+var windowNameRE = regexp.MustCompile(WindowNameFormat)
 
 // WindowName reports whether name is a valid tmux window name.
 func WindowName(name string) bool {
@@ -48,11 +59,38 @@ func hasControlOrANSI(s string) bool {
 	return false
 }
 
-var iconKeyRE = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)
+var iconKeyRE = regexp.MustCompile(IconKeyFormat)
 
 // IconKey reports whether key is a valid session icon key.
 func IconKey(key string) bool {
 	return iconKeyRE.MatchString(key)
+}
+
+// WebhookURL validates an optional HTTP/HTTPS webhook destination URL.
+// Empty values are accepted (webhook disabled). Userinfo and URL fragments are
+// rejected to avoid leaking credentials or non-transmitted fragments.
+func WebhookURL(raw string) error {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return errors.New("must be an absolute HTTP or HTTPS URL")
+	}
+	if parsed.Scheme != "" && parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return errors.New("must use the http or https scheme")
+	}
+	if parsed.Host == "" || parsed.Scheme == "" {
+		return errors.New("must be an absolute HTTP or HTTPS URL")
+	}
+	if parsed.User != nil {
+		return errors.New("must not contain userinfo")
+	}
+	if parsed.Fragment != "" {
+		return errors.New("must not contain a fragment")
+	}
+	return nil
 }
 
 var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow | cron.Descriptor)

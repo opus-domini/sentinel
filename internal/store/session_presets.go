@@ -90,7 +90,7 @@ func (s *Store) CreateSessionPreset(ctx context.Context, row SessionPresetWrite)
 		 )`,
 		name, cwd, icon, user,
 	); err != nil {
-		return SessionPreset{}, err
+		return SessionPreset{}, wrapUniqueErr(err)
 	}
 
 	return s.getSessionPreset(ctx, name)
@@ -116,7 +116,7 @@ func (s *Store) UpdateSessionPreset(ctx context.Context, oldName string, row Ses
 		name, cwd, icon, user, oldName,
 	)
 	if err != nil {
-		return SessionPreset{}, err
+		return SessionPreset{}, wrapUniqueErr(err)
 	}
 	affected, err := result.RowsAffected()
 	if err != nil {

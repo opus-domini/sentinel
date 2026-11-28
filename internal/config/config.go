@@ -556,42 +556,34 @@ func validateEffectiveConfig(cfg Config) error {
 }
 
 func validateWebhookURL(raw string) error {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return nil
-	}
-	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Host == "" {
-		return errors.New("must be an absolute HTTP or HTTPS URL")
-	}
-	if parsed.Scheme != "http" && parsed.Scheme != "https" {
-		return errors.New("must use the http or https scheme")
-	}
-	if parsed.User != nil {
-		return errors.New("must not contain userinfo")
-	}
-	if parsed.Fragment != "" {
-		return errors.New("must not contain a fragment")
-	}
-	return nil
+	return validate.WebhookURL(raw)
 }
 
-func validateAllowedOrigin(origin string) error {
+// ParseAllowedOrigin validates raw as a canonical HTTP or HTTPS origin
+// (scheme://host without credentials, path, query, or fragment) and returns
+// its canonical string form.
+func ParseAllowedOrigin(raw string) (string, error) {
+	origin := strings.TrimSpace(raw)
 	parsed, err := url.Parse(origin)
 	if err != nil || parsed.Host == "" {
-		return errors.New("must be an absolute HTTP or HTTPS origin")
+		return "", errors.New("must be an absolute HTTP or HTTPS origin")
 	}
 	if parsed.Scheme != "http" && parsed.Scheme != "https" {
-		return errors.New("must use the http or https scheme")
+		return "", errors.New("must use the http or https scheme")
 	}
 	if parsed.User != nil || (parsed.Path != "" && parsed.Path != "/") || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return errors.New("must not contain credentials, a path, query parameters, or a fragment")
+		return "", errors.New("must not contain credentials, a path, query parameters, or a fragment")
 	}
 	canonical := parsed.Scheme + "://" + parsed.Host
 	if origin != canonical {
-		return fmt.Errorf("must use canonical form %q", canonical)
+		return "", fmt.Errorf("must use canonical form %q", canonical)
 	}
-	return nil
+	return canonical, nil
+}
+
+func validateAllowedOrigin(origin string) error {
+	_, err := ParseAllowedOrigin(origin)
+	return err
 }
 
 func applyEnv(cfg *Config) {
@@ -993,12 +985,17 @@ func parseBool(raw string) (bool, bool) {
 	}
 }
 
-func parseDuration(raw string) (time.Duration, bool) {
+// ParseDuration parses raw as a positive Go duration.
+func ParseDuration(raw string) (time.Duration, bool) {
 	v, err := time.ParseDuration(strings.TrimSpace(raw))
 	if err != nil || v <= 0 {
 		return 0, false
 	}
 	return v, true
+}
+
+func parseDuration(raw string) (time.Duration, bool) {
+	return ParseDuration(raw)
 }
 
 func parsePositiveInt(raw string) (int, bool) {

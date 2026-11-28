@@ -275,15 +275,6 @@ const (
 	defaultTimezoneUTC           = "UTC"
 )
 
-func marshalMetadata(v any) string {
-	b, err := json.Marshal(v)
-	if err != nil {
-		slog.Warn("failed to marshal metadata", "err", err)
-		return "{}"
-	}
-	return string(b)
-}
-
 // Register wires the package routes into the HTTP mux.
 func Register(mux *http.ServeMux, opts Options) *Handler {
 	sessions := opts.SessionRegistry
@@ -675,18 +666,13 @@ type enrichedPane struct {
 
 func decodeJSON(r *http.Request, dst any) error {
 	defer func() { _ = r.Body.Close() }()
-	decoder := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(dst); err != nil {
-		return errors.New("invalid json body")
-	}
-	if err := decoder.Decode(&struct{}{}); err != io.EOF {
-		return errors.New("invalid json body: multiple json values")
-	}
-	return nil
+	return decodeJSONReader(io.LimitReader(r.Body, 1<<20), dst)
 }
 
 func decodeOptionalJSON(r *http.Request, dst any) error {
+	if r.Body == nil {
+		return nil
+	}
 	defer func() { _ = r.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
@@ -695,13 +681,17 @@ func decodeOptionalJSON(r *http.Request, dst any) error {
 	if strings.TrimSpace(string(body)) == "" {
 		return nil
 	}
-	decoder := json.NewDecoder(strings.NewReader(string(body)))
+	return decodeJSONReader(strings.NewReader(string(body)), dst)
+}
+
+func decodeJSONReader(r io.Reader, dst any) error {
+	decoder := json.NewDecoder(r)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(dst); err != nil {
 		return errors.New("invalid json body")
 	}
 	if err := decoder.Decode(&struct{}{}); err != io.EOF {
-		return errors.New("multiple json values are not allowed")
+		return errors.New("invalid json body: multiple json values")
 	}
 	return nil
 }

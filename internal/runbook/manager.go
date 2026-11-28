@@ -159,7 +159,7 @@ func (m *Manager) Create(ctx context.Context, write store.OpsRunbookWrite) (stor
 	write.TargetService = targetService
 	created, err := m.repo.InsertOpsRunbook(ctx, write)
 	if err != nil {
-		if isTargetServiceConstraint(err) {
+		if errors.Is(err, store.ErrOpsRunbookTargetConflict) {
 			return store.OpsRunbook{}, nil, ErrTargetServiceConflict
 		}
 		return store.OpsRunbook{}, nil, err
@@ -184,7 +184,7 @@ func (m *Manager) Update(ctx context.Context, write store.OpsRunbookWrite) (stor
 	write.TargetService = targetService
 	updated, err := m.repo.UpdateOpsRunbook(ctx, write)
 	if err != nil {
-		if isTargetServiceConstraint(err) {
+		if errors.Is(err, store.ErrOpsRunbookTargetConflict) {
 			return store.OpsRunbook{}, nil, ErrTargetServiceConflict
 		}
 		return store.OpsRunbook{}, nil, err
@@ -534,12 +534,6 @@ func (m *Manager) validateTargetService(ctx context.Context, raw string) (string
 		}
 	}
 	return "", fmt.Errorf("%w: %s", ErrTargetServiceNotFound, target)
-}
-
-func isTargetServiceConstraint(err error) bool {
-	message := strings.ToLower(err.Error())
-	return strings.Contains(message, "unique constraint") &&
-		strings.Contains(message, "ops_runbooks.target_service")
 }
 
 func (m *Manager) acquire() bool {

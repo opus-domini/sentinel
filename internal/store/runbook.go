@@ -185,6 +185,21 @@ var ErrOpsRunbookActive = errors.New("ops runbook has an active execution")
 // not match the persisted runbook name.
 var ErrOpsRunbookNameMismatch = errors.New("ops runbook confirmation name does not match")
 
+// ErrOpsRunbookTargetConflict is returned when a tracked service is already
+// associated with another runbook definition.
+var ErrOpsRunbookTargetConflict = errors.New("ops runbook target service already assigned")
+
+func wrapRunbookWriteErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	msg := strings.ToLower(err.Error())
+	if strings.Contains(msg, "unique constraint") && strings.Contains(msg, "ops_runbooks.target_service") {
+		return fmt.Errorf("%w: %w", ErrOpsRunbookTargetConflict, err)
+	}
+	return wrapUniqueErr(err)
+}
+
 // ListOpsRunbooks lists ops runbooks.
 func (s *Store) ListOpsRunbooks(ctx context.Context) ([]OpsRunbook, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT
@@ -459,7 +474,7 @@ func (s *Store) InsertOpsRunbook(ctx context.Context, w OpsRunbookWrite) (OpsRun
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, name, strings.TrimSpace(w.Description), string(stepsJSON), enabled, strings.TrimSpace(w.WebhookURL), strings.TrimSpace(w.TargetService), string(paramsJSON), now, now,
 	); err != nil {
-		return OpsRunbook{}, err
+		return OpsRunbook{}, wrapRunbookWriteErr(err)
 	}
 	return s.getOpsRunbookByID(ctx, id)
 }
@@ -501,7 +516,7 @@ func (s *Store) UpdateOpsRunbook(ctx context.Context, w OpsRunbookWrite) (OpsRun
 		name, strings.TrimSpace(w.Description), string(stepsJSON), enabled, strings.TrimSpace(w.WebhookURL), strings.TrimSpace(w.TargetService), string(paramsJSON), now, id,
 	)
 	if err != nil {
-		return OpsRunbook{}, err
+		return OpsRunbook{}, wrapRunbookWriteErr(err)
 	}
 	affected, err := result.RowsAffected()
 	if err != nil {

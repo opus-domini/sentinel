@@ -58,34 +58,17 @@ func (h *Handler) runOpsRunbook(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Parse optional parameters from request body.
-	var reqParams map[string]string
-	if r.Body != nil && r.ContentLength != 0 {
-		var req runOpsRunbookRequest
-		if err := decodeJSON(r, &req); err != nil {
-			writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)
-			return
-		}
-		reqParams = req.Parameters
+	var req runOpsRunbookRequest
+	if err := decodeOptionalJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)
+		return
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
 	defer cancel()
-	job, err := h.runbooks.Start(ctx, runbookID, reqParams)
+	job, err := h.runbooks.Start(ctx, runbookID, req.Parameters)
 	if err != nil {
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-			writeError(w, http.StatusNotFound, "OPS_RUNBOOK_NOT_FOUND", "runbook not found", nil)
-		case errors.Is(err, runbook.ErrTooManyExecutions):
-			writeError(w, http.StatusTooManyRequests, "TOO_MANY_REQUESTS", err.Error(), nil)
-		case errors.Is(err, runbook.ErrShuttingDown):
-			writeError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "server is shutting down", nil)
-		case errors.Is(err, runbook.ErrInvalidParameters):
-			writeError(w, http.StatusBadRequest, "INVALID_PARAMETERS", err.Error(), nil)
-		case errors.Is(err, runbook.ErrTargetBusy):
-			writeError(w, http.StatusConflict, "RUNBOOK_TARGET_BUSY", err.Error(), nil)
-		default:
-			writeError(w, http.StatusInternalServerError, "STORE_ERROR", "failed to run runbook", nil)
-		}
+		writeRunbookStartError(w, err, "OPS_RUNBOOK_NOT_FOUND", "runbook not found", "failed to run runbook")
 		return
 	}
 
@@ -93,6 +76,38 @@ func (h *Handler) runOpsRunbook(w http.ResponseWriter, r *http.Request) {
 		keyJob:       job,
 		keyGlobalRev: time.Now().UTC().UnixMilli(),
 	})
+}
+
+func writeRunbookStartError(w http.ResponseWriter, err error, notFoundCode, notFoundMsg, fallbackMsg string) {
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		writeError(w, http.StatusNotFound, notFoundCode, notFoundMsg, nil)
+	case errors.Is(err, runbook.ErrTooManyExecutions):
+		writeError(w, http.StatusTooManyRequests, "TOO_MANY_REQUESTS", err.Error(), nil)
+	case errors.Is(err, runbook.ErrShuttingDown):
+		writeError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "server is shutting down", nil)
+	case errors.Is(err, runbook.ErrInvalidParameters):
+		writeError(w, http.StatusBadRequest, "INVALID_PARAMETERS", err.Error(), nil)
+	case errors.Is(err, runbook.ErrTargetBusy):
+		writeError(w, http.StatusConflict, "RUNBOOK_TARGET_BUSY", err.Error(), nil)
+	default:
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", fallbackMsg, nil)
+	}
+}
+
+func writeRunbookWriteError(w http.ResponseWriter, err error, fallbackMsg string) {
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		writeError(w, http.StatusNotFound, "OPS_RUNBOOK_NOT_FOUND", "runbook not found", nil)
+	case errors.Is(err, runbook.ErrInvalidDefinition):
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)
+	case errors.Is(err, runbook.ErrTargetServiceNotFound):
+		writeError(w, http.StatusBadRequest, "OPS_RUNBOOK_TARGET_NOT_FOUND", err.Error(), nil)
+	case errors.Is(err, runbook.ErrTargetServiceConflict):
+		writeError(w, http.StatusConflict, "OPS_RUNBOOK_TARGET_CONFLICT", err.Error(), nil)
+	default:
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", fallbackMsg, nil)
+	}
 }
 
 func (h *Handler) opsJob(w http.ResponseWriter, r *http.Request) {
@@ -164,16 +179,7 @@ func (h *Handler) createOpsRunbook(w http.ResponseWriter, r *http.Request) {
 
 	rb, warnings, err := h.runbooks.Create(ctx, req)
 	if err != nil {
-		switch {
-		case errors.Is(err, runbook.ErrInvalidDefinition):
-			writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)
-		case errors.Is(err, runbook.ErrTargetServiceNotFound):
-			writeError(w, http.StatusBadRequest, "OPS_RUNBOOK_TARGET_NOT_FOUND", err.Error(), nil)
-		case errors.Is(err, runbook.ErrTargetServiceConflict):
-			writeError(w, http.StatusConflict, "OPS_RUNBOOK_TARGET_CONFLICT", err.Error(), nil)
-		default:
-			writeError(w, http.StatusInternalServerError, "STORE_ERROR", "failed to create runbook", nil)
-		}
+		writeRunbookWriteError(w, err, "failed to create runbook")
 		return
 	}
 
@@ -207,18 +213,7 @@ func (h *Handler) updateOpsRunbook(w http.ResponseWriter, r *http.Request) {
 
 	rb, warnings, err := h.runbooks.Update(ctx, req)
 	if err != nil {
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-			writeError(w, http.StatusNotFound, "OPS_RUNBOOK_NOT_FOUND", "runbook not found", nil)
-		case errors.Is(err, runbook.ErrInvalidDefinition):
-			writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)
-		case errors.Is(err, runbook.ErrTargetServiceNotFound):
-			writeError(w, http.StatusBadRequest, "OPS_RUNBOOK_TARGET_NOT_FOUND", err.Error(), nil)
-		case errors.Is(err, runbook.ErrTargetServiceConflict):
-			writeError(w, http.StatusConflict, "OPS_RUNBOOK_TARGET_CONFLICT", err.Error(), nil)
-		default:
-			writeError(w, http.StatusInternalServerError, "STORE_ERROR", "failed to update runbook", nil)
-		}
+		writeRunbookWriteError(w, err, "failed to update runbook")
 		return
 	}
 

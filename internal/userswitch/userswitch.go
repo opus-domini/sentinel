@@ -158,9 +158,15 @@ func systemdRunPrefix(user string, interactive bool) []string {
 	return append(args, "--property=KillMode=process", "--wait", "--pipe")
 }
 
-func shellQuote(value string) string {
+// ShellQuote returns value wrapped in POSIX single quotes with embedded
+// single quotes safely escaped.
+func ShellQuote(value string) string {
 	if value == "" {
 		return "''"
 	}
 	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
+}
+
+func shellQuote(value string) string {
+	return ShellQuote(value)
 }

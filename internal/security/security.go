@@ -243,7 +243,7 @@ func (g *Guard) CheckOrigin(r *http.Request) error {
 	}
 
 	scheme := "http"
-	if g.requestUsesTLS(r) {
+	if g.RequestUsesTLS(r) {
 		scheme = "https"
 	}
 	expectedOrigin := scheme + "://" + r.Host
@@ -379,12 +379,14 @@ func (g *Guard) resolveSecure(r *http.Request) bool {
 	case CookieSecureNever:
 		return false
 	case CookieSecureAuto:
-		return g.requestUsesTLS(r)
+		return g.RequestUsesTLS(r)
 	}
-	return g.requestUsesTLS(r)
+	return g.RequestUsesTLS(r)
 }
 
-func (g *Guard) requestUsesTLS(r *http.Request) bool {
+// RequestUsesTLS reports whether the incoming request arrived over TLS, either
+// directly or via X-Forwarded-Proto from a loopback or configured trusted proxy.
+func (g *Guard) RequestUsesTLS(r *http.Request) bool {
 	if r == nil {
 		return false
 	}
@@ -392,6 +394,9 @@ func (g *Guard) requestUsesTLS(r *http.Request) bool {
 		return true
 	}
 	if !strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https") {
+		return false
+	}
+	if g == nil {
 		return false
 	}
 	return g.trustsRemote(r.RemoteAddr)

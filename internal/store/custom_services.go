@@ -56,7 +56,7 @@ func (s *Store) InsertCustomService(ctx context.Context, w CustomServiceWrite) (
 	) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		name, displayName, manager, unit, scope, now, now,
 	); err != nil {
-		return CustomService{}, err
+		return CustomService{}, wrapUniqueErr(err)
 	}
 	return CustomService{
 		Name:        name,

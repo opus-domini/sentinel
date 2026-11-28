@@ -307,7 +307,7 @@ func (h *Handler) getSettings(w http.ResponseWriter, _ *http.Request) {
 	}
 	state, err := h.configService.Read()
 	if err != nil {
-		writeSettingsError(w, err)
+		writeSettingsErrorWithFallback(w, err, "CONFIG_READ_FAILED", "failed to read settings")
 		return
 	}
 	response := h.settingsResponse(state)
@@ -383,7 +383,7 @@ func (h *Handler) restartSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	state, err := h.configService.Read()
 	if err != nil {
-		writeSettingsError(w, err)
+		writeSettingsErrorWithFallback(w, err, "CONFIG_READ_FAILED", "failed to read settings")
 		return
 	}
 	if state.Revision != revision {
@@ -1374,8 +1374,8 @@ func buildSensitiveSetting(field config.FieldState, format string) sensitiveSett
 }
 
 func parseSettingsDuration(key, raw, path string) (time.Duration, error) {
-	value, err := time.ParseDuration(strings.TrimSpace(raw))
-	if err != nil || value <= 0 {
+	value, ok := config.ParseDuration(raw)
+	if !ok {
 		return 0, config.ValidationError{
 			Path:   path,
 			Issues: []string{key + " must be a positive duration such as 150ms, 1s, or 1m"},
@@ -1428,6 +1428,10 @@ func parseETag(value string) (string, error) {
 }
 
 func writeSettingsError(w http.ResponseWriter, err error) {
+	writeSettingsErrorWithFallback(w, err, "CONFIG_WRITE_FAILED", "failed to update settings")
+}
+
+func writeSettingsErrorWithFallback(w http.ResponseWriter, err error, fallbackCode, fallbackMsg string) {
 	switch {
 	case errors.Is(err, config.ErrRevisionConflict):
 		writeError(w, http.StatusPreconditionFailed, "CONFIG_CONFLICT", "settings changed since they were loaded", nil)
@@ -1458,7 +1462,7 @@ func writeSettingsError(w http.ResponseWriter, err error) {
 			)
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "CONFIG_WRITE_FAILED", "failed to update settings", nil)
+		writeError(w, http.StatusInternalServerError, fallbackCode, fallbackMsg, nil)
 	}
 }
 

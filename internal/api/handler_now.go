@@ -2,14 +2,11 @@ package api
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/opus-domini/sentinel/internal/runbook"
 	opsplane "github.com/opus-domini/sentinel/internal/services"
 	"github.com/opus-domini/sentinel/internal/store"
 )
@@ -268,20 +265,7 @@ func (h *Handler) runNowServiceRunbook(w http.ResponseWriter, r *http.Request) {
 
 	job, err := h.runbooks.StartFromNow(ctx, associated[0].ID, request.Parameters)
 	if err != nil {
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-			writeError(w, http.StatusNotFound, "NOW_RUNBOOK_NOT_FOUND", "associated runbook no longer exists", nil)
-		case errors.Is(err, runbook.ErrTooManyExecutions):
-			writeError(w, http.StatusTooManyRequests, "TOO_MANY_REQUESTS", err.Error(), nil)
-		case errors.Is(err, runbook.ErrShuttingDown):
-			writeError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "server is shutting down", nil)
-		case errors.Is(err, runbook.ErrInvalidParameters):
-			writeError(w, http.StatusBadRequest, "INVALID_PARAMETERS", err.Error(), nil)
-		case errors.Is(err, runbook.ErrTargetBusy):
-			writeError(w, http.StatusConflict, "RUNBOOK_TARGET_BUSY", err.Error(), nil)
-		default:
-			writeError(w, http.StatusInternalServerError, "STORE_ERROR", "failed to run associated runbook", nil)
-		}
+		writeRunbookStartError(w, err, "NOW_RUNBOOK_NOT_FOUND", "associated runbook no longer exists", "failed to run associated runbook")
 		return
 	}
 

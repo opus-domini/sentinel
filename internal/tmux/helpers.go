@@ -186,7 +186,7 @@ func reorderWindowsVia(ctx context.Context, runFn runnerFunc, session string, or
 		return err
 	}
 	if len(liveWindows) != len(normalized) {
-		return &Error{Kind: ErrKindInvalidIdentifier, Msg: errWindowOrderMismatch}
+		return &Error{Kind: ErrKindInvalidIdentifier, Msg: ErrWindowOrderStale.Error(), Err: ErrWindowOrderStale}
 	}
 
 	current := make([]string, 0, len(liveWindows))
@@ -201,7 +201,7 @@ func reorderWindowsVia(ctx context.Context, runFn runnerFunc, session string, or
 	}
 	for _, windowID := range normalized {
 		if _, ok := positions[windowID]; !ok {
-			return &Error{Kind: ErrKindInvalidIdentifier, Msg: errWindowOrderMismatch}
+			return &Error{Kind: ErrKindInvalidIdentifier, Msg: ErrWindowOrderStale.Error(), Err: ErrWindowOrderStale}
 		}
 	}
 

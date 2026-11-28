@@ -46,7 +46,7 @@ func (h *Handler) createSessionPreset(w http.ResponseWriter, r *http.Request) {
 
 	preset, err := h.repo.CreateSessionPreset(ctx, row)
 	if err != nil {
-		if isUniqueConstraintError(err) {
+		if errors.Is(err, store.ErrAlreadyExists) {
 			writeError(w, http.StatusConflict, "SESSION_PRESET_EXISTS", "session preset already exists", nil)
 			return
 		}
@@ -81,7 +81,7 @@ func (h *Handler) updateSessionPreset(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			writeError(w, http.StatusNotFound, "SESSION_PRESET_NOT_FOUND", "session preset not found", nil)
-		case isUniqueConstraintError(err):
+		case errors.Is(err, store.ErrAlreadyExists):
 			writeError(w, http.StatusConflict, "SESSION_PRESET_EXISTS", "session preset already exists", nil)
 		default:
 			writeError(w, http.StatusInternalServerError, "STORE_ERROR", "failed to update session preset", nil)
@@ -229,7 +229,7 @@ func (h *Handler) persistSessionLaunchMetadataBestEffort(ctx context.Context, se
 	}
 }
 
-func decodeSessionPresetWrite(r *http.Request) (store.SessionPresetWrite, error) {
+func decodeSessionTemplateWrite(r *http.Request) (name, cwd, icon, user string, err error) {
 	var req struct {
 		Name string `json:"name"`
 		Cwd  string `json:"cwd"`
@@ -237,7 +237,7 @@ func decodeSessionPresetWrite(r *http.Request) (store.SessionPresetWrite, error)
 		User string `json:"user"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
-		return store.SessionPresetWrite{}, err
+		return "", "", "", "", err
 	}
 
 	req.Name = strings.TrimSpace(req.Name)
@@ -253,27 +253,27 @@ func decodeSessionPresetWrite(r *http.Request) (store.SessionPresetWrite, error)
 
 	switch {
 	case !validate.SessionName(req.Name):
-		return store.SessionPresetWrite{}, errors.New("name must match ^[A-Za-z0-9._][A-Za-z0-9._-]{0,63}$")
+		return "", "", "", "", errors.New("name must match " + validate.SessionNameFormat)
 	case req.Cwd == "":
-		return store.SessionPresetWrite{}, errors.New("cwd is required")
+		return "", "", "", "", errors.New("cwd is required")
 	case !filepath.IsAbs(req.Cwd):
-		return store.SessionPresetWrite{}, errors.New("cwd must be an absolute path")
+		return "", "", "", "", errors.New("cwd must be an absolute path")
 	case !validate.IconKey(req.Icon):
-		return store.SessionPresetWrite{}, errors.New("icon must match ^[a-z0-9-]{1,32}$")
+		return "", "", "", "", errors.New("icon must match " + validate.IconKeyFormat)
 	}
 
-	return store.SessionPresetWrite{
-		Name: req.Name,
-		Cwd:  req.Cwd,
-		Icon: req.Icon,
-		User: req.User,
-	}, nil
+	return req.Name, req.Cwd, req.Icon, req.User, nil
 }
 
-func isUniqueConstraintError(err error) bool {
-	if err == nil {
-		return false
+func decodeSessionPresetWrite(r *http.Request) (store.SessionPresetWrite, error) {
+	name, cwd, icon, user, err := decodeSessionTemplateWrite(r)
+	if err != nil {
+		return store.SessionPresetWrite{}, err
 	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "unique constraint") || strings.Contains(msg, "constraint failed")
+	return store.SessionPresetWrite{
+		Name: name,
+		Cwd:  cwd,
+		Icon: icon,
+		User: user,
+	}, nil
 }
