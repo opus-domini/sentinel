@@ -219,6 +219,7 @@ func (h *Handler) launchTmuxLauncher(w http.ResponseWriter, r *http.Request) {
 		slog.Warn("failed to record tmux launcher usage", keyLauncher, launcher.ID, "err", err)
 	}
 	managedWindow, err := h.repo.CreateManagedTmuxWindow(ctx, store.ManagedTmuxWindowWrite{
+		User:            strings.TrimSpace(h.sessions.User(session)),
 		SessionName:     session,
 		LauncherID:      launcher.ID,
 		LauncherName:    launcher.Name,
@@ -228,6 +229,8 @@ func (h *Handler) launchTmuxLauncher(w http.ResponseWriter, r *http.Request) {
 		CwdValue:        launcher.CwdValue,
 		ResolvedCwd:     cwd,
 		WindowName:      windowName,
+		UserMode:        launcher.UserMode,
+		UserValue:       launcher.UserValue,
 		TmuxWindowID:    createdWindow.ID,
 		LastWindowIndex: createdWindow.Index,
 	})

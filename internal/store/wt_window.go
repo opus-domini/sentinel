@@ -62,6 +62,7 @@ func upsertWatchtowerWindow(ctx context.Context, ex sqlExecer, row WatchtowerWin
 	if name == "" {
 		return errors.New("session name is required")
 	}
+	user := strings.TrimSpace(row.User)
 	updatedAt := row.UpdatedAt.UTC()
 	if updatedAt.IsZero() {
 		updatedAt = time.Now().UTC()
@@ -69,10 +70,10 @@ func upsertWatchtowerWindow(ctx context.Context, ex sqlExecer, row WatchtowerWin
 
 	_, err := ex.ExecContext(ctx,
 		`INSERT INTO wt_windows (
-			session_name, tmux_window_id, window_index, name, active, layout,
+			user, session_name, tmux_window_id, window_index, name, active, layout,
 			window_activity_at, unread_panes, has_unread, rev, updated_at
-		 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		 ON CONFLICT(session_name, window_index) DO UPDATE SET
+		 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		 ON CONFLICT(user, session_name, window_index) DO UPDATE SET
 			tmux_window_id = excluded.tmux_window_id,
 			name = excluded.name,
 			active = excluded.active,
@@ -90,6 +91,7 @@ func upsertWatchtowerWindow(ctx context.Context, ex sqlExecer, row WatchtowerWin
 		    IS NOT (excluded.tmux_window_id, excluded.name, excluded.active,
 		        excluded.layout, excluded.window_activity_at, excluded.unread_panes,
 		        excluded.has_unread, excluded.rev)`,
+		user,
 		name,
 		strings.TrimSpace(row.TmuxWindowID),
 		row.WindowIndex,
@@ -108,7 +110,7 @@ func upsertWatchtowerWindow(ctx context.Context, ex sqlExecer, row WatchtowerWin
 // ListWatchtowerWindows lists watchtower windows.
 func (s *Store) ListWatchtowerWindows(ctx context.Context, sessionName string) ([]WatchtowerWindow, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT session_name, tmux_window_id, window_index, name, active, layout,
+		`SELECT user, session_name, tmux_window_id, window_index, name, active, layout,
 		        window_activity_at, unread_panes, has_unread, rev, updated_at
 		   FROM wt_windows
 		  WHERE session_name = ?
@@ -120,6 +122,33 @@ func (s *Store) ListWatchtowerWindows(ctx context.Context, sessionName string) (
 	}
 	defer func() { _ = rows.Close() }()
 
+	return scanWatchtowerWindows(rows)
+}
+
+// ListWatchtowerWindowsForUser lists watchtower windows scoped to a single OS user.
+func (s *Store) ListWatchtowerWindowsForUser(ctx context.Context, user, sessionName string) ([]WatchtowerWindow, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT user, session_name, tmux_window_id, window_index, name, active, layout,
+		        window_activity_at, unread_panes, has_unread, rev, updated_at
+		   FROM wt_windows
+		  WHERE user = ? AND session_name = ?
+		  ORDER BY window_index ASC`,
+		strings.TrimSpace(user),
+		strings.TrimSpace(sessionName),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	return scanWatchtowerWindows(rows)
+}
+
+func scanWatchtowerWindows(rows interface {
+	Next() bool
+	Scan(dest ...any) error
+	Err() error
+}) ([]WatchtowerWindow, error) {
 	out := make([]WatchtowerWindow, 0, 8)
 	for rows.Next() {
 		var (
@@ -128,6 +157,7 @@ func (s *Store) ListWatchtowerWindows(ctx context.Context, sessionName string) (
 			activityAtRaw, updatedAtRawRaw string
 		)
 		if err := rows.Scan(
+			&row.User,
 			&row.SessionName,
 			&row.TmuxWindowID,
 			&row.WindowIndex,
@@ -178,6 +208,33 @@ func purgeWatchtowerWindows(ctx context.Context, ex sqlExecer, sessionName strin
 	}
 	// placeholders is a generated run of "?" literals, never caller input.
 	query := "DELETE FROM wt_windows WHERE session_name = ? AND window_index NOT IN (" + placeholders + ")"
+	_, err := ex.ExecContext(ctx, query, args...)
+	return err
+}
+
+func purgeWatchtowerWindowsForUser(ctx context.Context, ex sqlExecer, user, sessionName string, activeWindowIndices []int) error {
+	sessionName = strings.TrimSpace(sessionName)
+	if sessionName == "" {
+		return errors.New("session name is required")
+	}
+	user = strings.TrimSpace(user)
+
+	if len(activeWindowIndices) == 0 {
+		_, err := ex.ExecContext(ctx,
+			"DELETE FROM wt_windows WHERE user = ? AND session_name = ?",
+			user, sessionName,
+		)
+		return err
+	}
+
+	placeholders := sqlPlaceholders(len(activeWindowIndices))
+	args := make([]any, 0, len(activeWindowIndices)+2)
+	args = append(args, user, sessionName)
+	for _, value := range activeWindowIndices {
+		args = append(args, value)
+	}
+	// placeholders is a generated run of "?" literals, never caller input.
+	query := "DELETE FROM wt_windows WHERE user = ? AND session_name = ? AND window_index NOT IN (" + placeholders + ")"
 	_, err := ex.ExecContext(ctx, query, args...)
 	return err
 }

@@ -456,3 +456,86 @@ func TestCollectMultiUserBothSources(t *testing.T) {
 		t.Fatalf("session name = %q, want %s", session.SessionName, testDevSession)
 	}
 }
+
+func TestCollectMultiUserSameSessionNameIsolated(t *testing.T) {
+	t.Parallel()
+
+	st := newWatchtowerTestStore(t)
+	defer func() { _ = st.Close() }()
+
+	now := time.Now().UTC().Truncate(time.Second)
+	makeTmux := func(winName, preview string) fakeTmux {
+		return fakeTmux{
+			listWindowsFn: func(_ context.Context, session string) ([]tmux.Window, error) {
+				return []tmux.Window{{
+					ID:      "@1",
+					Session: session,
+					Index:   0,
+					Name:    winName,
+					Active:  true,
+					Panes:   1,
+					Layout:  "layout",
+				}}, nil
+			},
+			listPanesFn: func(_ context.Context, session string) ([]tmux.Pane, error) {
+				return []tmux.Pane{{
+					Session:        session,
+					WindowIndex:    0,
+					PaneIndex:      0,
+					PaneID:         "%1",
+					Title:          "shell",
+					Active:         true,
+					TTY:            "/dev/pts/1",
+					CurrentPath:    "/tmp",
+					StartCommand:   shellCommand,
+					CurrentCommand: shellCommand,
+				}}, nil
+			},
+			capturePaneLinesFn: func(context.Context, string, int) (string, error) {
+				return preview, nil
+			},
+		}
+	}
+
+	svc := New(st, fakeTmux{}, Options{CaptureLines: 80})
+	ctx := context.Background()
+
+	defaultTS := taggedSession{
+		Session: tmux.Session{Name: testDevSession, Windows: 1, Attached: 1, CreatedAt: now, ActivityAt: now},
+		client:  makeTmux("local-main", "local output"),
+		user:    "",
+	}
+	aliceTS := taggedSession{
+		Session: tmux.Session{Name: testDevSession, Windows: 1, Attached: 0, CreatedAt: now, ActivityAt: now},
+		client:  makeTmux("alice-main", "alice output"),
+		user:    "alice",
+	}
+
+	if keep, _, _, err := svc.collectSession(ctx, defaultTS); err != nil || !keep {
+		t.Fatalf("collectSession default: keep=%v err=%v", keep, err)
+	}
+	if keep, _, _, err := svc.collectSession(ctx, aliceTS); err != nil || !keep {
+		t.Fatalf("collectSession alice: keep=%v err=%v", keep, err)
+	}
+
+	defaultRow, err := st.GetWatchtowerSessionForUser(ctx, "", testDevSession)
+	if err != nil {
+		t.Fatalf("GetWatchtowerSessionForUser default: %v", err)
+	}
+	aliceRow, err := st.GetWatchtowerSessionForUser(ctx, "alice", testDevSession)
+	if err != nil {
+		t.Fatalf("GetWatchtowerSessionForUser alice: %v", err)
+	}
+	if defaultRow.LastPreview != "local output" || aliceRow.LastPreview != "alice output" {
+		t.Fatalf("same-named sessions collided: default=%q alice=%q", defaultRow.LastPreview, aliceRow.LastPreview)
+	}
+
+	defaultWins, err := st.ListWatchtowerWindowsForUser(ctx, "", testDevSession)
+	if err != nil || len(defaultWins) != 1 || defaultWins[0].Name != "local-main" {
+		t.Fatalf("default windows = %+v, err=%v", defaultWins, err)
+	}
+	aliceWins, err := st.ListWatchtowerWindowsForUser(ctx, "alice", testDevSession)
+	if err != nil || len(aliceWins) != 1 || aliceWins[0].Name != "alice-main" {
+		t.Fatalf("alice windows = %+v, err=%v", aliceWins, err)
+	}
+}

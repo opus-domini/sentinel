@@ -146,6 +146,52 @@ func (s *Store) ListWatchtowerPanes(ctx context.Context, sessionName string) ([]
 	}
 	defer func() { _ = rows.Close() }()
 
+	return scanWatchtowerPanes(rows)
+}
+
+// ListWatchtowerPanesForUser lists watchtower panes scoped to a single OS user
+// (matching unqualified pane IDs for "" and "<user>:" prefixes otherwise).
+func (s *Store) ListWatchtowerPanesForUser(ctx context.Context, user, sessionName string) ([]WatchtowerPane, error) {
+	user = strings.TrimSpace(user)
+	sessionName = strings.TrimSpace(sessionName)
+
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if user == "" {
+		rows, err = s.db.QueryContext(ctx,
+			`SELECT pane_id, session_name, window_index, pane_index, title,
+			        active, tty, current_path, start_command, current_command,
+			        tail_hash, tail_preview, tail_captured_at,
+			        revision, seen_revision, changed_at, updated_at
+			   FROM wt_panes
+			  WHERE session_name = ? AND instr(pane_id, ':') = 0
+			  ORDER BY window_index ASC, pane_index ASC`,
+			sessionName,
+		)
+	} else {
+		prefix := user + ":"
+		rows, err = s.db.QueryContext(ctx,
+			`SELECT pane_id, session_name, window_index, pane_index, title,
+			        active, tty, current_path, start_command, current_command,
+			        tail_hash, tail_preview, tail_captured_at,
+			        revision, seen_revision, changed_at, updated_at
+			   FROM wt_panes
+			  WHERE session_name = ? AND substr(pane_id, 1, length(?)) = ?
+			  ORDER BY window_index ASC, pane_index ASC`,
+			sessionName, prefix, prefix,
+		)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	return scanWatchtowerPanes(rows)
+}
+
+func scanWatchtowerPanes(rows *sql.Rows) ([]WatchtowerPane, error) {
 	out := make([]WatchtowerPane, 0, 16)
 	for rows.Next() {
 		var (
@@ -208,6 +254,40 @@ func purgeWatchtowerPanes(ctx context.Context, ex sqlExecer, sessionName string,
 	args = append(args, stringsToAny(activePaneIDs)...)
 	// placeholders is a generated run of "?" literals, never caller input.
 	query := "DELETE FROM wt_panes WHERE session_name = ? AND pane_id NOT IN (" + placeholders + ")"
+	_, err := ex.ExecContext(ctx, query, args...)
+	return err
+}
+
+func purgeWatchtowerPanesForUser(ctx context.Context, ex sqlExecer, user, sessionName string, activePaneIDs []string) error {
+	sessionName = strings.TrimSpace(sessionName)
+	if sessionName == "" {
+		return errors.New("session name is required")
+	}
+	user = strings.TrimSpace(user)
+
+	var (
+		scopePredicate string
+		args           []any
+	)
+	if user == "" {
+		scopePredicate = "session_name = ? AND instr(pane_id, ':') = 0"
+		args = []any{sessionName}
+	} else {
+		prefix := user + ":"
+		scopePredicate = "session_name = ? AND substr(pane_id, 1, length(?)) = ?"
+		args = []any{sessionName, prefix, prefix}
+	}
+
+	if len(activePaneIDs) == 0 {
+		// scopePredicate is built exclusively from fixed literals above.
+		_, err := ex.ExecContext(ctx, "DELETE FROM wt_panes WHERE "+scopePredicate, args...)
+		return err
+	}
+
+	placeholders := sqlPlaceholders(len(activePaneIDs))
+	args = append(args, stringsToAny(activePaneIDs)...)
+	// scopePredicate and placeholders are built exclusively from fixed literals.
+	query := "DELETE FROM wt_panes WHERE " + scopePredicate + " AND pane_id NOT IN (" + placeholders + ")"
 	_, err := ex.ExecContext(ctx, query, args...)
 	return err
 }

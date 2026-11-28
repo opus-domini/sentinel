@@ -76,3 +76,28 @@ func (s *Service) reconcileManagedTmuxWindows(ctx context.Context, sessionName s
 	_, err := ReconcileManagedWindows(ctx, s.store, sessionName, liveWindows)
 	return err
 }
+
+type userScopedManagedWindowRepo struct {
+	store paneRepo
+	user  string
+}
+
+func (r userScopedManagedWindowRepo) ListManagedTmuxWindowsBySession(ctx context.Context, sessionName string) ([]store.ManagedTmuxWindow, error) {
+	return r.store.ListManagedTmuxWindowsBySessionForUser(ctx, r.user, sessionName)
+}
+
+func (r userScopedManagedWindowRepo) UpdateManagedTmuxWindowRuntime(ctx context.Context, id, tmuxWindowID string, lastWindowIndex int) error {
+	return r.store.UpdateManagedTmuxWindowRuntime(ctx, id, tmuxWindowID, lastWindowIndex)
+}
+
+func (r userScopedManagedWindowRepo) DeleteManagedTmuxWindowsMissingRuntime(ctx context.Context, sessionName string, liveWindowIDs []string) error {
+	return r.store.DeleteManagedTmuxWindowsMissingRuntimeForUser(ctx, r.user, sessionName, liveWindowIDs)
+}
+
+func (s *Service) reconcileManagedTmuxWindowsForUser(ctx context.Context, user, sessionName string, liveWindows []tmux.Window) error {
+	if s.store == nil {
+		return nil
+	}
+	_, err := ReconcileManagedWindows(ctx, userScopedManagedWindowRepo{store: s.store, user: user}, sessionName, liveWindows)
+	return err
+}

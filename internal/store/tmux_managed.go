@@ -10,6 +10,7 @@ import (
 // ManagedTmuxWindow represents managed tmux window data.
 type ManagedTmuxWindow struct {
 	ID              string    `json:"id"`
+	User            string    `json:"user,omitempty"`
 	SessionName     string    `json:"sessionName"`
 	LauncherID      string    `json:"launcherId"`
 	LauncherName    string    `json:"launcherName"`
@@ -19,6 +20,8 @@ type ManagedTmuxWindow struct {
 	CwdValue        string    `json:"cwdValue"`
 	ResolvedCwd     string    `json:"resolvedCwd"`
 	WindowName      string    `json:"windowName"`
+	UserMode        string    `json:"userMode"`
+	UserValue       string    `json:"userValue"`
 	TmuxWindowID    string    `json:"tmuxWindowId"`
 	LastWindowIndex int       `json:"lastWindowIndex"`
 	SortOrder       int       `json:"sortOrder"`
@@ -28,6 +31,7 @@ type ManagedTmuxWindow struct {
 
 // ManagedTmuxWindowWrite represents managed tmux window write data.
 type ManagedTmuxWindowWrite struct {
+	User            string
 	SessionName     string
 	LauncherID      string
 	LauncherName    string
@@ -37,6 +41,8 @@ type ManagedTmuxWindowWrite struct {
 	CwdValue        string
 	ResolvedCwd     string
 	WindowName      string
+	UserMode        string
+	UserValue       string
 	TmuxWindowID    string
 	LastWindowIndex int
 }
@@ -49,11 +55,44 @@ func (s *Store) ListManagedTmuxWindowsBySession(ctx context.Context, sessionName
 	}
 
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, session_name, launcher_id, launcher_name, icon, command, cwd_mode, cwd_value,
-		        resolved_cwd, window_name, tmux_window_id, last_window_index, sort_order, created_at, updated_at
+		`SELECT id, user, session_name, launcher_id, launcher_name, icon, command, cwd_mode, cwd_value,
+		        resolved_cwd, window_name, user_mode, user_value, tmux_window_id, last_window_index, sort_order, created_at, updated_at
 		   FROM managed_tmux_windows
 		  WHERE session_name = ?
 		  ORDER BY sort_order ASC, created_at ASC, id ASC`,
+		sessionName,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make([]ManagedTmuxWindow, 0, 8)
+	for rows.Next() {
+		row, err := scanManagedTmuxWindow(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, row)
+	}
+	return out, rows.Err()
+}
+
+// ListManagedTmuxWindowsBySessionForUser lists managed tmux windows scoped to a
+// single OS user and session.
+func (s *Store) ListManagedTmuxWindowsBySessionForUser(ctx context.Context, user, sessionName string) ([]ManagedTmuxWindow, error) {
+	sessionName = strings.TrimSpace(sessionName)
+	if sessionName == "" {
+		return nil, errors.New("session name is required")
+	}
+
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, user, session_name, launcher_id, launcher_name, icon, command, cwd_mode, cwd_value,
+		        resolved_cwd, window_name, user_mode, user_value, tmux_window_id, last_window_index, sort_order, created_at, updated_at
+		   FROM managed_tmux_windows
+		  WHERE user = ? AND session_name = ?
+		  ORDER BY sort_order ASC, created_at ASC, id ASC`,
+		strings.TrimSpace(user),
 		sessionName,
 	)
 	if err != nil {
@@ -82,16 +121,17 @@ func (s *Store) CreateManagedTmuxWindow(ctx context.Context, row ManagedTmuxWind
 	id := randomID()
 	if _, err := s.db.ExecContext(ctx,
 		`INSERT INTO managed_tmux_windows (
-			id, session_name, launcher_id, launcher_name, icon, command, cwd_mode, cwd_value,
-			resolved_cwd, window_name, tmux_window_id, last_window_index, sort_order, created_at, updated_at
+			id, user, session_name, launcher_id, launcher_name, icon, command, cwd_mode, cwd_value,
+			resolved_cwd, window_name, user_mode, user_value, tmux_window_id, last_window_index, sort_order, created_at, updated_at
 		 )
 		 VALUES (
-			?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-			COALESCE((SELECT MAX(sort_order) + 1 FROM managed_tmux_windows WHERE session_name = ?), 1),
+			?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+			COALESCE((SELECT MAX(sort_order) + 1 FROM managed_tmux_windows WHERE user = ? AND session_name = ?), 1),
 			datetime('now'),
 			datetime('now')
 		 )`,
 		id,
+		normalized.User,
 		normalized.SessionName,
 		normalized.LauncherID,
 		normalized.LauncherName,
@@ -101,8 +141,11 @@ func (s *Store) CreateManagedTmuxWindow(ctx context.Context, row ManagedTmuxWind
 		normalized.CwdValue,
 		normalized.ResolvedCwd,
 		normalized.WindowName,
+		normalized.UserMode,
+		normalized.UserValue,
 		normalized.TmuxWindowID,
 		normalized.LastWindowIndex,
+		normalized.User,
 		normalized.SessionName,
 	); err != nil {
 		return ManagedTmuxWindow{}, err
@@ -179,6 +222,22 @@ func (s *Store) DeleteManagedTmuxWindow(ctx context.Context, id string) error {
 
 // DeleteManagedTmuxWindowsMissingRuntime deletes managed tmux windows missing runtime.
 func (s *Store) DeleteManagedTmuxWindowsMissingRuntime(ctx context.Context, sessionName string, liveWindowIDs []string) error {
+	return s.deleteManagedTmuxWindowsMissingRuntime(ctx, "", false, sessionName, liveWindowIDs)
+}
+
+// DeleteManagedTmuxWindowsMissingRuntimeForUser deletes managed tmux windows
+// missing runtime scoped to a single OS user and session.
+func (s *Store) DeleteManagedTmuxWindowsMissingRuntimeForUser(ctx context.Context, user, sessionName string, liveWindowIDs []string) error {
+	return s.deleteManagedTmuxWindowsMissingRuntime(ctx, user, true, sessionName, liveWindowIDs)
+}
+
+func (s *Store) deleteManagedTmuxWindowsMissingRuntime(
+	ctx context.Context,
+	user string,
+	filterByUser bool,
+	sessionName string,
+	liveWindowIDs []string,
+) error {
 	sessionName = strings.TrimSpace(sessionName)
 	if sessionName == "" {
 		return errors.New("session name is required")
@@ -193,13 +252,21 @@ func (s *Store) DeleteManagedTmuxWindowsMissingRuntime(ctx context.Context, sess
 		liveSet[item] = struct{}{}
 	}
 
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, tmux_window_id
+	query := `SELECT id, tmux_window_id
 		   FROM managed_tmux_windows
 		  WHERE session_name = ?
-		    AND tmux_window_id != ''`,
-		sessionName,
-	)
+		    AND tmux_window_id != ''`
+	args := []any{sessionName}
+	if filterByUser {
+		query = `SELECT id, tmux_window_id
+		   FROM managed_tmux_windows
+		  WHERE user = ?
+		    AND session_name = ?
+		    AND tmux_window_id != ''`
+		args = []any{strings.TrimSpace(user), sessionName}
+	}
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return err
 	}
@@ -249,8 +316,8 @@ func (s *Store) getManagedTmuxWindow(ctx context.Context, id string) (ManagedTmu
 	}
 
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id, session_name, launcher_id, launcher_name, icon, command, cwd_mode, cwd_value,
-		        resolved_cwd, window_name, tmux_window_id, last_window_index, sort_order, created_at, updated_at
+		`SELECT id, user, session_name, launcher_id, launcher_name, icon, command, cwd_mode, cwd_value,
+		        resolved_cwd, window_name, user_mode, user_value, tmux_window_id, last_window_index, sort_order, created_at, updated_at
 		   FROM managed_tmux_windows
 		  WHERE id = ?`,
 		id,
@@ -266,6 +333,7 @@ func scanManagedTmuxWindow(scanner rowScanner) (ManagedTmuxWindow, error) {
 	)
 	if err := scanner.Scan(
 		&row.ID,
+		&row.User,
 		&row.SessionName,
 		&row.LauncherID,
 		&row.LauncherName,
@@ -275,6 +343,8 @@ func scanManagedTmuxWindow(scanner rowScanner) (ManagedTmuxWindow, error) {
 		&row.CwdValue,
 		&row.ResolvedCwd,
 		&row.WindowName,
+		&row.UserMode,
+		&row.UserValue,
 		&row.TmuxWindowID,
 		&row.LastWindowIndex,
 		&row.SortOrder,
@@ -289,6 +359,7 @@ func scanManagedTmuxWindow(scanner rowScanner) (ManagedTmuxWindow, error) {
 }
 
 func normalizeManagedTmuxWindowWrite(row ManagedTmuxWindowWrite) (ManagedTmuxWindowWrite, error) {
+	row.User = strings.TrimSpace(row.User)
 	row.SessionName = strings.TrimSpace(row.SessionName)
 	row.LauncherID = strings.TrimSpace(row.LauncherID)
 	row.LauncherName = strings.TrimSpace(row.LauncherName)
@@ -298,7 +369,13 @@ func normalizeManagedTmuxWindowWrite(row ManagedTmuxWindowWrite) (ManagedTmuxWin
 	row.CwdValue = strings.TrimSpace(row.CwdValue)
 	row.ResolvedCwd = strings.TrimSpace(row.ResolvedCwd)
 	row.WindowName = strings.TrimSpace(row.WindowName)
+	row.UserMode = strings.TrimSpace(row.UserMode)
+	row.UserValue = strings.TrimSpace(row.UserValue)
 	row.TmuxWindowID = strings.TrimSpace(row.TmuxWindowID)
+
+	if row.UserMode == "" {
+		row.UserMode = TmuxLauncherUserModeSession
+	}
 
 	switch {
 	case row.SessionName == "":
@@ -307,8 +384,15 @@ func normalizeManagedTmuxWindowWrite(row ManagedTmuxWindowWrite) (ManagedTmuxWin
 		return ManagedTmuxWindowWrite{}, errors.New("managed tmux window icon is required")
 	case row.WindowName == "":
 		return ManagedTmuxWindowWrite{}, errors.New("managed tmux window name is required")
+	case row.UserMode != TmuxLauncherUserModeSession && row.UserMode != TmuxLauncherUserModeFixed:
+		return ManagedTmuxWindowWrite{}, errors.New("invalid managed tmux window user mode")
+	case row.UserMode == TmuxLauncherUserModeFixed && row.UserValue == "":
+		return ManagedTmuxWindowWrite{}, errors.New("managed tmux window user value is required for fixed mode")
 	case row.LastWindowIndex < -1:
 		return ManagedTmuxWindowWrite{}, errors.New("managed tmux window index must be >= -1")
+	}
+	if row.UserMode == TmuxLauncherUserModeSession {
+		row.UserValue = ""
 	}
 	return row, nil
 }

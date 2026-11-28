@@ -27,8 +27,8 @@ func TestRunMigrationsFreshDB(t *testing.T) {
 	).Scan(&version, &name); err != nil {
 		t.Fatalf("query schema_migrations: %v", err)
 	}
-	if version != 25 || name != "drop-orphan-runtime-metrics" {
-		t.Fatalf("latest migration = (%d, %q), want (25, %q)", version, name, "drop-orphan-runtime-metrics")
+	if version != 26 || name != "multi-user-session-scope" {
+		t.Fatalf("latest migration = (%d, %q), want (26, %q)", version, name, "multi-user-session-scope")
 	}
 
 	// Spot-check that a few tables exist.
@@ -117,8 +117,101 @@ func TestRunMigrationsIdempotent(t *testing.T) {
 	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM schema_migrations").Scan(&count); err != nil {
 		t.Fatalf("count schema_migrations: %v", err)
 	}
-	if count != 22 {
-		t.Fatalf("schema_migrations rows = %d, want 22", count)
+	if count != 23 {
+		t.Fatalf("schema_migrations rows = %d, want 23", count)
+	}
+}
+
+func TestMultiUserSessionScopeMigrationBackfillsUsers(t *testing.T) {
+	t.Parallel()
+
+	db := openTestDB(t)
+	ctx := context.Background()
+	if _, err := db.ExecContext(ctx, `CREATE TABLE schema_migrations (
+		version INTEGER PRIMARY KEY,
+		name TEXT NOT NULL,
+		applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+	)`); err != nil {
+		t.Fatalf("create schema_migrations: %v", err)
+	}
+
+	all, err := loadMigrations()
+	if err != nil {
+		t.Fatalf("loadMigrations: %v", err)
+	}
+	var scopeMigration migration
+	for _, item := range all {
+		if item.version < 26 {
+			if err := applyMigration(ctx, db, item); err != nil {
+				t.Fatalf("apply migration %d: %v", item.version, err)
+			}
+			continue
+		}
+		scopeMigration = item
+		break
+	}
+
+	for _, stmt := range []string{
+		`INSERT INTO session_users (session_name, user) VALUES ('remote', 'alice')`,
+		`INSERT INTO sessions (name, hash, last_content, icon, next_window_seq, sort_order) VALUES ('local', 'h-local', 'local preview', 'terminal', 2, 1)`,
+		`INSERT INTO sessions (name, hash, last_content, icon, next_window_seq, sort_order) VALUES ('remote', 'h-remote', 'alice preview', 'database', 5, 2)`,
+		`INSERT INTO wt_sessions (session_name, attached, windows, panes, last_preview, rev) VALUES ('local', 1, 1, 1, 'local preview', 3)`,
+		`INSERT INTO wt_sessions (session_name, attached, windows, panes, last_preview, rev) VALUES ('remote', 0, 2, 2, 'alice preview', 7)`,
+		`INSERT INTO wt_windows (session_name, tmux_window_id, window_index, name, active, rev) VALUES ('remote', '@1', 0, 'psql', 1, 4)`,
+		`INSERT INTO managed_tmux_windows (id, session_name, launcher_id, launcher_name, icon, window_name, tmux_window_id, last_window_index, sort_order) VALUES ('mw-1', 'remote', 'l-1', 'DB', 'database', 'psql', '@1', 0, 1)`,
+	} {
+		if _, err := db.ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("seed pre-v26 row (%s): %v", stmt, err)
+		}
+	}
+
+	if err := applyMigration(ctx, db, scopeMigration); err != nil {
+		t.Fatalf("apply migration 26: %v", err)
+	}
+
+	var localUser, remoteUser string
+	var remoteSort int
+	if err := db.QueryRowContext(ctx, `SELECT user FROM sessions WHERE name = 'local'`).Scan(&localUser); err != nil {
+		t.Fatalf("read local session: %v", err)
+	}
+	if err := db.QueryRowContext(ctx, `SELECT user, sort_order FROM sessions WHERE name = 'remote'`).Scan(&remoteUser, &remoteSort); err != nil {
+		t.Fatalf("read remote session: %v", err)
+	}
+	if localUser != "" || remoteUser != "alice" || remoteSort != 2 {
+		t.Fatalf("sessions backfill = (local=%q, remote=%q, sort=%d)", localUser, remoteUser, remoteSort)
+	}
+
+	var wtSessUser, wtWinUser string
+	if err := db.QueryRowContext(ctx, `SELECT user FROM wt_sessions WHERE session_name = 'remote'`).Scan(&wtSessUser); err != nil {
+		t.Fatalf("read wt_sessions: %v", err)
+	}
+	if err := db.QueryRowContext(ctx, `SELECT user FROM wt_windows WHERE session_name = 'remote' AND window_index = 0`).Scan(&wtWinUser); err != nil {
+		t.Fatalf("read wt_windows: %v", err)
+	}
+	if wtSessUser != "alice" || wtWinUser != "alice" {
+		t.Fatalf("watchtower backfill = (wt_sessions=%q, wt_windows=%q), want alice", wtSessUser, wtWinUser)
+	}
+
+	var mwUser, mwMode, mwVal string
+	if err := db.QueryRowContext(ctx, `SELECT user, user_mode, user_value FROM managed_tmux_windows WHERE id = 'mw-1'`).Scan(&mwUser, &mwMode, &mwVal); err != nil {
+		t.Fatalf("read managed_tmux_windows: %v", err)
+	}
+	if mwUser != "alice" || mwMode != "session" || mwVal != "" {
+		t.Fatalf("managed_tmux_windows backfill = (%q, %q, %q), want (alice, session, '')", mwUser, mwMode, mwVal)
+	}
+
+	// Composite keys allow another OS user to own a session with the same name.
+	if _, err := db.ExecContext(ctx, `INSERT INTO sessions (user, name, hash) VALUES ('bob', 'remote', 'h-bob')`); err != nil {
+		t.Fatalf("insert same session name for bob in sessions: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO wt_sessions (user, session_name) VALUES ('bob', 'remote')`); err != nil {
+		t.Fatalf("insert same session name for bob in wt_sessions: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO wt_windows (user, session_name, tmux_window_id, window_index) VALUES ('bob', 'remote', '@1', 0)`); err != nil {
+		t.Fatalf("insert same session name for bob in wt_windows: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO managed_tmux_windows (id, user, session_name, tmux_window_id) VALUES ('mw-bob', 'bob', 'remote', '@1')`); err != nil {
+		t.Fatalf("insert same runtime window for bob in managed_tmux_windows: %v", err)
 	}
 }
 

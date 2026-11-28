@@ -60,6 +60,7 @@ func upsertWatchtowerSession(ctx context.Context, ex sqlExecer, row WatchtowerSe
 	if name == "" {
 		return errors.New("session name is required")
 	}
+	user := strings.TrimSpace(row.User)
 	updatedAt := row.UpdatedAt.UTC()
 	if updatedAt.IsZero() {
 		updatedAt = time.Now().UTC()
@@ -67,11 +68,11 @@ func upsertWatchtowerSession(ctx context.Context, ex sqlExecer, row WatchtowerSe
 
 	_, err := ex.ExecContext(ctx,
 		`INSERT INTO wt_sessions (
-			session_name, attached, windows, panes, activity_at,
+			user, session_name, attached, windows, panes, activity_at,
 			last_preview, last_preview_at, last_preview_pane_id,
 			unread_windows, unread_panes, rev, updated_at
-		 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		 ON CONFLICT(session_name) DO UPDATE SET
+		 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		 ON CONFLICT(user, session_name) DO UPDATE SET
 			attached = excluded.attached,
 			windows = excluded.windows,
 			panes = excluded.panes,
@@ -93,6 +94,7 @@ func upsertWatchtowerSession(ctx context.Context, ex sqlExecer, row WatchtowerSe
 		        excluded.activity_at, excluded.last_preview, excluded.last_preview_at,
 		        excluded.last_preview_pane_id, excluded.unread_windows,
 		        excluded.unread_panes, excluded.rev)`,
+		user,
 		name,
 		row.Attached,
 		row.Windows,
@@ -111,18 +113,38 @@ func upsertWatchtowerSession(ctx context.Context, ex sqlExecer, row WatchtowerSe
 
 // GetWatchtowerSession returns watchtower session.
 func (s *Store) GetWatchtowerSession(ctx context.Context, sessionName string) (WatchtowerSession, error) {
+	return s.scanWatchtowerSessionRow(s.db.QueryRowContext(ctx,
+		`SELECT user, session_name, attached, windows, panes, activity_at,
+		        last_preview, last_preview_at, last_preview_pane_id,
+		        unread_windows, unread_panes, rev, updated_at
+		   FROM wt_sessions
+		  WHERE session_name = ?
+		  ORDER BY CASE WHEN user = '' THEN 0 ELSE 1 END, user ASC
+		  LIMIT 1`,
+		strings.TrimSpace(sessionName),
+	))
+}
+
+// GetWatchtowerSessionForUser returns a watchtower session scoped to a specific OS user.
+func (s *Store) GetWatchtowerSessionForUser(ctx context.Context, user, sessionName string) (WatchtowerSession, error) {
+	return s.scanWatchtowerSessionRow(s.db.QueryRowContext(ctx,
+		`SELECT user, session_name, attached, windows, panes, activity_at,
+		        last_preview, last_preview_at, last_preview_pane_id,
+		        unread_windows, unread_panes, rev, updated_at
+		   FROM wt_sessions
+		  WHERE user = ? AND session_name = ?`,
+		strings.TrimSpace(user),
+		strings.TrimSpace(sessionName),
+	))
+}
+
+func (s *Store) scanWatchtowerSessionRow(scanner rowScanner) (WatchtowerSession, error) {
 	var (
 		row                                     WatchtowerSession
 		activityAtRaw, previewAtRaw, updatedRaw string
 	)
-	err := s.db.QueryRowContext(ctx,
-		`SELECT session_name, attached, windows, panes, activity_at,
-		        last_preview, last_preview_at, last_preview_pane_id,
-		        unread_windows, unread_panes, rev, updated_at
-		   FROM wt_sessions
-		  WHERE session_name = ?`,
-		strings.TrimSpace(sessionName),
-	).Scan(
+	if err := scanner.Scan(
+		&row.User,
 		&row.SessionName,
 		&row.Attached,
 		&row.Windows,
@@ -135,8 +157,7 @@ func (s *Store) GetWatchtowerSession(ctx context.Context, sessionName string) (W
 		&row.UnreadPanes,
 		&row.Rev,
 		&updatedRaw,
-	)
-	if err != nil {
+	); err != nil {
 		return WatchtowerSession{}, err
 	}
 	row.ActivityAt = parseStoreTime(activityAtRaw)
@@ -178,11 +199,11 @@ func (s *Store) GetWatchtowerInspectorPatch(ctx context.Context, sessionName str
 // ListWatchtowerSessions lists watchtower sessions.
 func (s *Store) ListWatchtowerSessions(ctx context.Context) ([]WatchtowerSession, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT session_name, attached, windows, panes, activity_at,
+		`SELECT user, session_name, attached, windows, panes, activity_at,
 		        last_preview, last_preview_at, last_preview_pane_id,
 		        unread_windows, unread_panes, rev, updated_at
 		   FROM wt_sessions
-		  ORDER BY session_name ASC`,
+		  ORDER BY session_name ASC, user ASC`,
 	)
 	if err != nil {
 		return nil, err
@@ -191,32 +212,131 @@ func (s *Store) ListWatchtowerSessions(ctx context.Context) ([]WatchtowerSession
 
 	out := make([]WatchtowerSession, 0, 16)
 	for rows.Next() {
-		var (
-			row                                     WatchtowerSession
-			activityAtRaw, previewAtRaw, updatedRaw string
-		)
-		if err := rows.Scan(
-			&row.SessionName,
-			&row.Attached,
-			&row.Windows,
-			&row.Panes,
-			&activityAtRaw,
-			&row.LastPreview,
-			&previewAtRaw,
-			&row.LastPreviewPaneID,
-			&row.UnreadWindows,
-			&row.UnreadPanes,
-			&row.Rev,
-			&updatedRaw,
-		); err != nil {
+		row, err := s.scanWatchtowerSessionRow(rows)
+		if err != nil {
 			return nil, err
 		}
-		row.ActivityAt = parseStoreTime(activityAtRaw)
-		row.LastPreviewAt = parseStoreTime(previewAtRaw)
-		row.UpdatedAt = parseStoreTime(updatedRaw)
 		out = append(out, row)
 	}
 	return out, rows.Err()
+}
+
+func deleteAllWatchtowerProjectionTx(ctx context.Context, tx *sql.Tx) error {
+	for _, stmt := range []string{
+		"DELETE FROM wt_panes",
+		"DELETE FROM wt_windows",
+		"DELETE FROM wt_sessions",
+	} {
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// PurgeWatchtowerSessionsByScope purges watchtower session, window, and pane
+// projections that are not present in active (user, session_name) scopes.
+func (s *Store) PurgeWatchtowerSessionsByScope(ctx context.Context, active []WatchtowerSessionScope) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if len(active) == 0 {
+		if err := deleteAllWatchtowerProjectionTx(ctx, tx); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+
+	activeSet := make(map[WatchtowerSessionScope]struct{}, len(active))
+	for _, scope := range active {
+		name := strings.TrimSpace(scope.SessionName)
+		if name == "" {
+			continue
+		}
+		activeSet[WatchtowerSessionScope{
+			User:        strings.TrimSpace(scope.User),
+			SessionName: name,
+		}] = struct{}{}
+	}
+	if len(activeSet) == 0 {
+		if err := deleteAllWatchtowerProjectionTx(ctx, tx); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+
+	stale, err := collectStaleWatchtowerScopes(ctx, tx, activeSet)
+	if err != nil {
+		return err
+	}
+	for _, scope := range stale {
+		if err := deleteWatchtowerScopeTx(ctx, tx, scope); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func collectStaleWatchtowerScopes(
+	ctx context.Context,
+	tx *sql.Tx,
+	activeSet map[WatchtowerSessionScope]struct{},
+) ([]WatchtowerSessionScope, error) {
+	rows, err := tx.QueryContext(ctx,
+		`SELECT user, session_name FROM wt_sessions
+		 UNION
+		 SELECT user, session_name FROM wt_windows
+		 UNION
+		 SELECT CASE
+		          WHEN instr(pane_id, ':') > 0 THEN substr(pane_id, 1, instr(pane_id, ':') - 1)
+		          ELSE ''
+		        END AS user,
+		        session_name
+		   FROM wt_panes`,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	var stale []WatchtowerSessionScope
+	for rows.Next() {
+		var scope WatchtowerSessionScope
+		if err := rows.Scan(&scope.User, &scope.SessionName); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		if _, ok := activeSet[scope]; !ok {
+			stale = append(stale, scope)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	return stale, nil
+}
+
+func deleteWatchtowerScopeTx(ctx context.Context, tx *sql.Tx, scope WatchtowerSessionScope) error {
+	if err := purgeWatchtowerPanesForUser(ctx, tx, scope.User, scope.SessionName, nil); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx,
+		"DELETE FROM wt_windows WHERE user = ? AND session_name = ?",
+		scope.User, scope.SessionName,
+	); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx,
+		"DELETE FROM wt_sessions WHERE user = ? AND session_name = ?",
+		scope.User, scope.SessionName,
+	)
+	return err
 }
 
 // PurgeWatchtowerSessions purges watchtower sessions.
@@ -228,14 +348,8 @@ func (s *Store) PurgeWatchtowerSessions(ctx context.Context, activeSessions []st
 	defer func() { _ = tx.Rollback() }()
 
 	if len(activeSessions) == 0 {
-		for _, stmt := range []string{
-			"DELETE FROM wt_panes",
-			"DELETE FROM wt_windows",
-			"DELETE FROM wt_sessions",
-		} {
-			if _, err := tx.ExecContext(ctx, stmt); err != nil {
-				return err
-			}
+		if err := deleteAllWatchtowerProjectionTx(ctx, tx); err != nil {
+			return err
 		}
 		return tx.Commit()
 	}

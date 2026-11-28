@@ -2,8 +2,16 @@ package store
 
 import "time"
 
+// WatchtowerSessionScope identifies a tmux session scoped to an OS user
+// ("" for the default Sentinel process user).
+type WatchtowerSessionScope struct {
+	User        string
+	SessionName string
+}
+
 // WatchtowerSession represents watchtower session data.
 type WatchtowerSession struct {
+	User              string    `json:"user,omitempty"`
 	SessionName       string    `json:"sessionName"`
 	Attached          int       `json:"attached"`
 	Windows           int       `json:"windows"`
@@ -20,6 +28,7 @@ type WatchtowerSession struct {
 
 // WatchtowerSessionWrite represents watchtower session write data.
 type WatchtowerSessionWrite struct {
+	User              string
 	SessionName       string
 	Attached          int
 	Windows           int
@@ -36,6 +45,7 @@ type WatchtowerSessionWrite struct {
 
 // WatchtowerWindow represents watchtower window data.
 type WatchtowerWindow struct {
+	User             string    `json:"user,omitempty"`
 	SessionName      string    `json:"sessionName"`
 	TmuxWindowID     string    `json:"tmuxWindowId"`
 	WindowIndex      int       `json:"windowIndex"`
@@ -51,6 +61,7 @@ type WatchtowerWindow struct {
 
 // WatchtowerWindowWrite represents watchtower window write data.
 type WatchtowerWindowWrite struct {
+	User             string
 	SessionName      string
 	TmuxWindowID     string
 	WindowIndex      int

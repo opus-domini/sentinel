@@ -99,16 +99,16 @@ func (s *Service) prepareCollectSessionState(ctx context.Context, ts taggedSessi
 	}
 
 	now := time.Now().UTC()
-	existingSession, hasExistingSession, err := s.loadExistingSession(ctx, name)
+	existingSession, hasExistingSession, err := s.loadExistingSession(ctx, ts.user, name)
 	if err != nil {
 		return nil, true, err
 	}
 
-	existingPaneByID, err := s.loadExistingPaneByID(ctx, name)
+	existingPaneByID, err := s.loadExistingPaneByID(ctx, ts.user, name)
 	if err != nil {
 		return nil, true, err
 	}
-	existingWindowByID, err := s.loadExistingWindowByIndex(ctx, name)
+	existingWindowByID, err := s.loadExistingWindowByIndex(ctx, ts.user, name)
 	if err != nil {
 		return nil, true, err
 	}
@@ -116,7 +116,7 @@ func (s *Service) prepareCollectSessionState(ctx context.Context, ts taggedSessi
 	if err != nil {
 		return nil, true, err
 	}
-	if err := s.reconcileManagedTmuxWindows(ctx, name, windows); err != nil {
+	if err := s.reconcileManagedTmuxWindowsForUser(ctx, ts.user, name, windows); err != nil {
 		return nil, true, err
 	}
 
@@ -153,8 +153,8 @@ func (s *Service) prepareCollectSessionState(ctx context.Context, ts taggedSessi
 	return state, true, nil
 }
 
-func (s *Service) loadExistingSession(ctx context.Context, sessionName string) (store.WatchtowerSession, bool, error) {
-	row, err := s.store.GetWatchtowerSession(ctx, sessionName)
+func (s *Service) loadExistingSession(ctx context.Context, user, sessionName string) (store.WatchtowerSession, bool, error) {
+	row, err := s.store.GetWatchtowerSessionForUser(ctx, user, sessionName)
 	if err == nil {
 		return row, true, nil
 	}
@@ -164,8 +164,8 @@ func (s *Service) loadExistingSession(ctx context.Context, sessionName string) (
 	return store.WatchtowerSession{}, false, err
 }
 
-func (s *Service) loadExistingPaneByID(ctx context.Context, sessionName string) (map[string]store.WatchtowerPane, error) {
-	rows, err := s.store.ListWatchtowerPanes(ctx, sessionName)
+func (s *Service) loadExistingPaneByID(ctx context.Context, user, sessionName string) (map[string]store.WatchtowerPane, error) {
+	rows, err := s.store.ListWatchtowerPanesForUser(ctx, user, sessionName)
 	if err != nil {
 		return nil, err
 	}
@@ -176,8 +176,8 @@ func (s *Service) loadExistingPaneByID(ctx context.Context, sessionName string) 
 	return byID, nil
 }
 
-func (s *Service) loadExistingWindowByIndex(ctx context.Context, sessionName string) (map[int]store.WatchtowerWindow, error) {
-	rows, err := s.store.ListWatchtowerWindows(ctx, sessionName)
+func (s *Service) loadExistingWindowByIndex(ctx context.Context, user, sessionName string) (map[int]store.WatchtowerWindow, error) {
+	rows, err := s.store.ListWatchtowerWindowsForUser(ctx, user, sessionName)
 	if err != nil {
 		return nil, err
 	}
@@ -367,6 +367,7 @@ func (c *collectSessionState) collectWindows() {
 		}
 
 		c.windowWrites = append(c.windowWrites, store.WatchtowerWindowWrite{
+			User:             c.user,
 			SessionName:      c.name,
 			TmuxWindowID:     win.ID,
 			WindowIndex:      win.Index,
@@ -416,6 +417,7 @@ func (c *collectSessionState) persistProjection() (bool, error) {
 
 	if err := c.service.store.WriteWatchtowerSessionProjection(c.ctx, store.WatchtowerSessionProjection{
 		Session: store.WatchtowerSessionWrite{
+			User:              c.user,
 			SessionName:       c.name,
 			Attached:          c.sess.Attached,
 			Windows:           c.sess.Windows,

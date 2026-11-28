@@ -184,3 +184,156 @@ func TestTmuxLauncherFixedUserRequiresUserValue(t *testing.T) {
 		t.Fatal("expected error for missing fixed user")
 	}
 }
+
+func TestMultiUserSessionMetaIsolation(t *testing.T) {
+	t.Parallel()
+
+	st := newTestStore(t)
+	ctx := context.Background()
+
+	if err := st.UpsertSessionForUser(ctx, "", "dev", "hash-default", "default content"); err != nil {
+		t.Fatalf("UpsertSessionForUser default: %v", err)
+	}
+	if err := st.UpsertSessionForUser(ctx, "alice", "dev", "hash-alice", "alice content"); err != nil {
+		t.Fatalf("UpsertSessionForUser alice: %v", err)
+	}
+	if err := st.SetIconForUser(ctx, "alice", "dev", "database"); err != nil {
+		t.Fatalf("SetIconForUser alice: %v", err)
+	}
+
+	defaultSessions, err := st.GetSessionsByUser(ctx, "")
+	if err != nil {
+		t.Fatalf("GetSessionsByUser default: %v", err)
+	}
+	aliceSessions, err := st.GetSessionsByUser(ctx, "alice")
+	if err != nil {
+		t.Fatalf("GetSessionsByUser alice: %v", err)
+	}
+	if defaultSessions["dev"].Hash != "hash-default" || defaultSessions["dev"].Icon != "" {
+		t.Fatalf("default session meta = %+v", defaultSessions["dev"])
+	}
+	if aliceSessions["dev"].Hash != "hash-alice" || aliceSessions["dev"].Icon != "database" {
+		t.Fatalf("alice session meta = %+v", aliceSessions["dev"])
+	}
+}
+
+func TestMultiUserWatchtowerProjectionIsolation(t *testing.T) {
+	t.Parallel()
+
+	st := newTestStore(t)
+	ctx := context.Background()
+
+	seedProjection := func(user, winName, paneID, preview string, rev int64) {
+		t.Helper()
+		err := st.WriteWatchtowerSessionProjection(ctx, WatchtowerSessionProjection{
+			Session: WatchtowerSessionWrite{
+				User:        user,
+				SessionName: "dev",
+				Windows:     1,
+				Panes:       1,
+				LastPreview: preview,
+				Rev:         rev,
+			},
+			Windows: []WatchtowerWindowWrite{{
+				User:         user,
+				SessionName:  "dev",
+				TmuxWindowID: "@1",
+				WindowIndex:  0,
+				Name:         winName,
+				Active:       true,
+				Rev:          rev,
+			}},
+			Panes: []WatchtowerPaneWrite{{
+				PaneID:      paneID,
+				SessionName: "dev",
+				WindowIndex: 0,
+				PaneIndex:   0,
+				TailPreview: preview,
+				Revision:    1,
+			}},
+			ActivePaneIDs:       []string{paneID},
+			ActiveWindowIndices: []int{0},
+		})
+		if err != nil {
+			t.Fatalf("WriteWatchtowerSessionProjection(%q): %v", user, err)
+		}
+	}
+
+	seedProjection("", "default-win", "%1", "default preview", 1)
+	seedProjection("alice", "alice-win", "alice:%1", "alice preview", 2)
+
+	defaultWT, err := st.GetWatchtowerSessionForUser(ctx, "", "dev")
+	if err != nil {
+		t.Fatalf("GetWatchtowerSessionForUser default: %v", err)
+	}
+	aliceWT, err := st.GetWatchtowerSessionForUser(ctx, "alice", "dev")
+	if err != nil {
+		t.Fatalf("GetWatchtowerSessionForUser alice: %v", err)
+	}
+	if defaultWT.LastPreview != "default preview" || aliceWT.LastPreview != "alice preview" {
+		t.Fatalf("watchtower sessions collided: default=%+v alice=%+v", defaultWT, aliceWT)
+	}
+
+	defaultWins, err := st.ListWatchtowerWindowsForUser(ctx, "", "dev")
+	if err != nil || len(defaultWins) != 1 || defaultWins[0].Name != "default-win" {
+		t.Fatalf("default windows = %+v, err=%v", defaultWins, err)
+	}
+	aliceWins, err := st.ListWatchtowerWindowsForUser(ctx, "alice", "dev")
+	if err != nil || len(aliceWins) != 1 || aliceWins[0].Name != "alice-win" {
+		t.Fatalf("alice windows = %+v, err=%v", aliceWins, err)
+	}
+
+	defaultPanes, err := st.ListWatchtowerPanesForUser(ctx, "", "dev")
+	if err != nil || len(defaultPanes) != 1 || defaultPanes[0].PaneID != "%1" {
+		t.Fatalf("default panes = %+v, err=%v", defaultPanes, err)
+	}
+	alicePanes, err := st.ListWatchtowerPanesForUser(ctx, "alice", "dev")
+	if err != nil || len(alicePanes) != 1 || alicePanes[0].PaneID != "alice:%1" {
+		t.Fatalf("alice panes = %+v, err=%v", alicePanes, err)
+	}
+
+	if err := st.PurgeWatchtowerSessionsByScope(ctx, []WatchtowerSessionScope{{User: "", SessionName: "dev"}}); err != nil {
+		t.Fatalf("PurgeWatchtowerSessionsByScope: %v", err)
+	}
+	if _, err := st.GetWatchtowerSessionForUser(ctx, "alice", "dev"); err == nil {
+		t.Fatal("alice watchtower session should have been purged")
+	}
+	if _, err := st.GetWatchtowerSessionForUser(ctx, "", "dev"); err != nil {
+		t.Fatalf("default watchtower session was unexpectedly purged: %v", err)
+	}
+}
+
+func TestMultiUserManagedWindowIsolation(t *testing.T) {
+	t.Parallel()
+
+	st := newTestStore(t)
+	ctx := context.Background()
+
+	mwDefault, err := st.CreateManagedTmuxWindow(ctx, ManagedTmuxWindowWrite{
+		User:            "",
+		SessionName:     "dev",
+		Icon:            "terminal",
+		WindowName:      "Shell",
+		TmuxWindowID:    "@1",
+		LastWindowIndex: 0,
+	})
+	if err != nil {
+		t.Fatalf("CreateManagedTmuxWindow default: %v", err)
+	}
+	mwAlice, err := st.CreateManagedTmuxWindow(ctx, ManagedTmuxWindowWrite{
+		User:            "alice",
+		SessionName:     "dev",
+		Icon:            "database",
+		WindowName:      "DB",
+		UserMode:        TmuxLauncherUserModeFixed,
+		UserValue:       "postgres",
+		TmuxWindowID:    "@1",
+		LastWindowIndex: 0,
+	})
+	if err != nil {
+		t.Fatalf("CreateManagedTmuxWindow alice: %v", err)
+	}
+	if mwDefault.UserMode != TmuxLauncherUserModeSession || mwAlice.UserMode != TmuxLauncherUserModeFixed || mwAlice.UserValue != "postgres" {
+		t.Fatalf("managed windows user fields = default:%+v alice:%+v", mwDefault, mwAlice)
+	}
+}

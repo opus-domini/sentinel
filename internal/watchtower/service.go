@@ -43,18 +43,23 @@ type tmuxClient interface {
 // projectionRepo covers projection writes and purges.
 type projectionRepo interface {
 	WriteWatchtowerSessionProjection(ctx context.Context, projection store.WatchtowerSessionProjection) error
-	PurgeWatchtowerSessions(ctx context.Context, activeSessions []string) error
+	PurgeWatchtowerSessionsByScope(ctx context.Context, active []store.WatchtowerSessionScope) error
 }
 
 // paneRepo covers pane state reads and presence lookups.
 type paneRepo interface {
 	ListWatchtowerPanes(ctx context.Context, sessionName string) ([]store.WatchtowerPane, error)
+	ListWatchtowerPanesForUser(ctx context.Context, user, sessionName string) ([]store.WatchtowerPane, error)
 	GetWatchtowerSession(ctx context.Context, sessionName string) (store.WatchtowerSession, error)
+	GetWatchtowerSessionForUser(ctx context.Context, user, sessionName string) (store.WatchtowerSession, error)
 	ListWatchtowerWindows(ctx context.Context, sessionName string) ([]store.WatchtowerWindow, error)
+	ListWatchtowerWindowsForUser(ctx context.Context, user, sessionName string) ([]store.WatchtowerWindow, error)
 	ListWatchtowerPresenceBySession(ctx context.Context, sessionName string) ([]store.WatchtowerPresence, error)
 	ListManagedTmuxWindowsBySession(ctx context.Context, sessionName string) ([]store.ManagedTmuxWindow, error)
+	ListManagedTmuxWindowsBySessionForUser(ctx context.Context, user, sessionName string) ([]store.ManagedTmuxWindow, error)
 	UpdateManagedTmuxWindowRuntime(ctx context.Context, id, tmuxWindowID string, lastWindowIndex int) error
 	DeleteManagedTmuxWindowsMissingRuntime(ctx context.Context, sessionName string, liveWindowIDs []string) error
+	DeleteManagedTmuxWindowsMissingRuntimeForUser(ctx context.Context, user, sessionName string, liveWindowIDs []string) error
 }
 
 // journalRepo covers journal insert and prune operations.
@@ -248,7 +253,7 @@ func (s *Service) collectOnce(ctx context.Context) error {
 	}
 
 	summary := s.collectSessionsProjection(ctx, tagged)
-	if err := s.store.PurgeWatchtowerSessions(ctx, summary.activeSessions); err != nil {
+	if err := s.store.PurgeWatchtowerSessionsByScope(ctx, summary.activeScopes); err != nil {
 		return err
 	}
 
@@ -273,6 +278,7 @@ func (s *Service) collectOnce(ctx context.Context) error {
 }
 
 type collectSummary struct {
+	activeScopes                []store.WatchtowerSessionScope
 	activeSessions              []string
 	changedSessions             []string
 	activeWindowChangedSessions []string
@@ -326,6 +332,7 @@ func (s *Service) listCollectSessions(ctx context.Context) ([]taggedSession, boo
 
 func (s *Service) collectSessionsProjection(ctx context.Context, sessions []taggedSession) collectSummary {
 	summary := collectSummary{
+		activeScopes:    make([]store.WatchtowerSessionScope, 0, len(sessions)),
 		activeSessions:  make([]string, 0, len(sessions)),
 		changedSessions: make([]string, 0, len(sessions)),
 	}
@@ -337,6 +344,10 @@ func (s *Service) collectSessionsProjection(ctx context.Context, sessions []tagg
 		if !keep {
 			continue
 		}
+		summary.activeScopes = append(summary.activeScopes, store.WatchtowerSessionScope{
+			User:        ts.user,
+			SessionName: ts.Name,
+		})
 		summary.activeSessions = append(summary.activeSessions, ts.Name)
 		if changed {
 			summary.changedSessions = append(summary.changedSessions, ts.Name)

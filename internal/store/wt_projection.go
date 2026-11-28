@@ -36,6 +36,7 @@ func (s *Store) WriteWatchtowerSessionProjection(ctx context.Context, projection
 		return errors.New("session name is required")
 	}
 
+	user := strings.TrimSpace(projection.Session.User)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -47,15 +48,18 @@ func (s *Store) WriteWatchtowerSessionProjection(ctx context.Context, projection
 			return err
 		}
 	}
-	if err := purgeWatchtowerPanes(ctx, tx, sessionName, projection.ActivePaneIDs); err != nil {
+	if err := purgeWatchtowerPanesForUser(ctx, tx, user, sessionName, projection.ActivePaneIDs); err != nil {
 		return err
 	}
 	for _, window := range projection.Windows {
+		if strings.TrimSpace(window.User) == "" {
+			window.User = user
+		}
 		if err := upsertWatchtowerWindow(ctx, tx, window); err != nil {
 			return err
 		}
 	}
-	if err := purgeWatchtowerWindows(ctx, tx, sessionName, projection.ActiveWindowIndices); err != nil {
+	if err := purgeWatchtowerWindowsForUser(ctx, tx, user, sessionName, projection.ActiveWindowIndices); err != nil {
 		return err
 	}
 	if err := upsertWatchtowerSession(ctx, tx, projection.Session); err != nil {
