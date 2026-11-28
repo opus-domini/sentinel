@@ -2,16 +2,13 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { ApiFunction, PresenceSocketRef, TabsStateRef } from './tmuxTypes'
+import type { ApiFunction, TabsStateRef } from './tmuxTypes'
 import { usePresence } from './usePresence'
 
-type SocketStub = {
-  readyState: number
-  send: ReturnType<typeof vi.fn>
-}
-
-function openSocket(): SocketStub {
-  return { readyState: WebSocket.OPEN, send: vi.fn() }
+function makeConnectedSender() {
+  const sendEvent = vi.fn<(payload: Record<string, unknown>) => boolean>(() => true)
+  const isEventSocketOpen = vi.fn<() => boolean>(() => true)
+  return { sendEvent, isEventSocketOpen }
 }
 
 type Options = Parameters<typeof usePresence>[0]
@@ -19,7 +16,8 @@ type Options = Parameters<typeof usePresence>[0]
 function makeOptions(overrides?: Partial<Options>): Options {
   return {
     api: vi.fn(() => Promise.resolve({ accepted: true })) as unknown as ApiFunction,
-    presenceSocketRef: { current: null } as PresenceSocketRef,
+    sendEvent: vi.fn(() => false),
+    isEventSocketOpen: vi.fn(() => false),
     tabsStateRef: {
       current: { openTabs: ['main'], activeSession: 'main', activeEpoch: 0 },
     } as TabsStateRef,
@@ -43,14 +41,12 @@ describe('usePresence', () => {
   })
 
   it('emits the current selection over the websocket and skips the HTTP fallback', () => {
-    const socket = openSocket()
-    const opts = makeOptions({
-      presenceSocketRef: { current: socket } as unknown as PresenceSocketRef,
-    })
+    const sender = makeConnectedSender()
+    const opts = makeOptions(sender)
     renderHook(() => usePresence(opts))
 
-    expect(socket.send).toHaveBeenCalled()
-    const payload = JSON.parse(socket.send.mock.calls[0][0] as string) as Record<string, unknown>
+    expect(sender.sendEvent).toHaveBeenCalled()
+    const payload = sender.sendEvent.mock.calls[0][0] as Record<string, unknown>
     expect(payload.type).toBe('presence')
     expect(payload.session).toBe('main')
     expect(payload.windowIndex).toBe(0)
@@ -61,13 +57,11 @@ describe('usePresence', () => {
   })
 
   it('throttles an unchanged heartbeat to one emit per 10s window', () => {
-    const socket = openSocket()
-    const opts = makeOptions({
-      presenceSocketRef: { current: socket } as unknown as PresenceSocketRef,
-    })
+    const sender = makeConnectedSender()
+    const opts = makeOptions(sender)
     renderHook(() => usePresence(opts))
 
-    const initial = socket.send.mock.calls.length
+    const initial = sender.sendEvent.mock.calls.length
     expect(initial).toBeGreaterThan(0)
 
     // The heartbeat ticks at 10s, and the signature is unchanged; the throttle
@@ -75,48 +69,44 @@ describe('usePresence', () => {
     act(() => {
       vi.advanceTimersByTime(9_999)
     })
-    expect(socket.send).toHaveBeenCalledTimes(initial)
+    expect(sender.sendEvent).toHaveBeenCalledTimes(initial)
 
     act(() => {
       vi.advanceTimersByTime(1)
     })
-    expect(socket.send).toHaveBeenCalledTimes(initial + 1)
+    expect(sender.sendEvent).toHaveBeenCalledTimes(initial + 1)
   })
 
   it('bypasses the throttle for a forced emit', () => {
-    const socket = openSocket()
-    const opts = makeOptions({
-      presenceSocketRef: { current: socket } as unknown as PresenceSocketRef,
-    })
+    const sender = makeConnectedSender()
+    const opts = makeOptions(sender)
     const { result } = renderHook(() => usePresence(opts))
 
-    const initial = socket.send.mock.calls.length
+    const initial = sender.sendEvent.mock.calls.length
 
     act(() => {
       expect(result.current.sendPresenceOverWS(false)).toBe(true)
     })
-    expect(socket.send).toHaveBeenCalledTimes(initial)
+    expect(sender.sendEvent).toHaveBeenCalledTimes(initial)
 
     act(() => {
       expect(result.current.sendPresenceOverWS(true)).toBe(true)
     })
-    expect(socket.send).toHaveBeenCalledTimes(initial + 1)
+    expect(sender.sendEvent).toHaveBeenCalledTimes(initial + 1)
   })
 
   it('re-emits when the active pane changes even inside the throttle window', () => {
-    const socket = openSocket()
-    let opts = makeOptions({
-      presenceSocketRef: { current: socket } as unknown as PresenceSocketRef,
-    })
+    const sender = makeConnectedSender()
+    let opts = makeOptions(sender)
     const { rerender } = renderHook(() => usePresence(opts))
 
-    const initial = socket.send.mock.calls.length
+    const initial = sender.sendEvent.mock.calls.length
 
     opts = { ...opts, activePaneID: '%2' }
     rerender()
 
-    expect(socket.send).toHaveBeenCalledTimes(initial + 1)
-    const payload = JSON.parse(socket.send.mock.calls[initial][0] as string) as { paneId: string }
+    expect(sender.sendEvent).toHaveBeenCalledTimes(initial + 1)
+    const payload = sender.sendEvent.mock.calls[initial][0] as { paneId: string }
     expect(payload.paneId).toBe('%2')
   })
 
@@ -144,13 +134,11 @@ describe('usePresence', () => {
 
   it('reuses the terminal id stored for the browsing session', () => {
     window.sessionStorage.setItem('sentinel.tmux.presence.terminalId', 'terminal-fixed')
-    const socket = openSocket()
-    const opts = makeOptions({
-      presenceSocketRef: { current: socket } as unknown as PresenceSocketRef,
-    })
+    const sender = makeConnectedSender()
+    const opts = makeOptions(sender)
     renderHook(() => usePresence(opts))
 
-    const payload = JSON.parse(socket.send.mock.calls[0][0] as string) as { terminalId: string }
+    const payload = sender.sendEvent.mock.calls[0][0] as { terminalId: string }
     expect(payload.terminalId).toBe('terminal-fixed')
   })
 })

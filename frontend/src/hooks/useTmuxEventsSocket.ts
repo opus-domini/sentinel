@@ -4,7 +4,6 @@ import type {
   ActivityDeltaResponse,
   ApiFunction,
   InspectorSessionPatch,
-  PresenceSocketRef,
   RuntimeMetrics,
   SeenAckMessage,
   TmuxInspectorUpdatedPayload,
@@ -13,15 +12,28 @@ import type {
 } from './tmuxTypes'
 import type { SessionActivityPatch, SessionPatchApplyResult } from '@/lib/tmuxSessionEvents'
 import { shouldRefreshSessionsFromEvent } from '@/lib/tmuxSessionEvents'
-import { buildWSProtocols, buildWSURL } from '@/lib/wsAuth'
-import { createReconnect } from '@/lib/wsReconnect'
 import { useConnectionHealth } from '@/contexts/ConnectionHealthContext'
+import { useOpsEventsContext } from '@/contexts/OpsEventsContext'
+
+type TmuxEventEnvelope = SeenAckMessage & {
+  globalRev?: number
+  payload?: {
+    session?: string
+    action?: string
+    globalRev?: number
+    sessionPatches?: Array<SessionActivityPatch>
+    inspectorPatches?: Array<InspectorSessionPatch>
+    sessions?: Array<string>
+    decision?: {
+      message?: string
+    }
+  }
+}
 
 type UseTmuxEventsSocketOptions = {
   api: ApiFunction
   authenticated: boolean
   tokenRequired: boolean
-  presenceSocketRef: PresenceSocketRef
   tabsStateRef: TabsStateRef
   eventsSocketConnectedRef: React.MutableRefObject<boolean>
   runtimeMetricsRef: React.MutableRefObject<RuntimeMetrics>
@@ -44,11 +56,11 @@ type UseTmuxEventsSocketOptions = {
 
 export function useTmuxEventsSocket(options: UseTmuxEventsSocketOptions) {
   const { ready: connectionReady } = useConnectionHealth()
+  const { subscribe, forceReconnect: forceSharedReconnect } = useOpsEventsContext()
   const {
     api,
     authenticated,
     tokenRequired,
-    presenceSocketRef,
     tabsStateRef,
     eventsSocketConnectedRef,
     runtimeMetricsRef,
@@ -64,17 +76,13 @@ export function useTmuxEventsSocket(options: UseTmuxEventsSocketOptions) {
     handleTmuxInspectorEvent,
   } = options
 
-  const [eventsSocketConnected, setEventsSocketConnected] = useState(false)
-  const [reconnectEpoch, setReconnectEpoch] = useState(0)
+  const [rawEventsSocketConnected, setRawEventsSocketConnected] = useState(false)
+  const canConnect = connectionReady && (!tokenRequired || authenticated)
+  const eventsSocketConnected = canConnect && rawEventsSocketConnected
   const lastGlobalRevRef = useRef(0)
   const lastEventIDRef = useRef(0)
   const lastDeltaSyncAtRef = useRef(0)
   const deltaSyncInFlightRef = useRef(false)
-  const reconnectRef = useRef(
-    createReconnect({ minDelay: 1_000, maxDelay: 30_000, growth: 2, jitterMax: 300 }),
-  )
-  const socketRef = useRef<WebSocket | null>(null)
-  const retryTimerRef = useRef<number>(0)
   const refreshTimerRef = useRef<{
     sessions: number | null
     inspector: number | null
@@ -233,20 +241,12 @@ export function useTmuxEventsSocket(options: UseTmuxEventsSocketOptions) {
     }
   }, [runtimeMetricsRef])
 
-  // Main WebSocket connection effect
+  // Subscribe to the single shared /ws/events connection managed by root.
   useEffect(() => {
-    if (!connectionReady) {
+    if (!canConnect) {
       settlePendingSeenAcks(false)
-      presenceSocketRef.current = null
       return
     }
-    if (tokenRequired && !authenticated) {
-      settlePendingSeenAcks(false)
-      presenceSocketRef.current = null
-      return
-    }
-
-    let closed = false
 
     const schedule = (kind: 'sessions' | 'inspector', scheduleOptions?: { minGapMs?: number }) => {
       if (refreshTimerRef.current[kind] !== null) return
@@ -274,187 +274,149 @@ export function useTmuxEventsSocket(options: UseTmuxEventsSocketOptions) {
       }, delay)
     }
 
-    const connect = () => {
-      const socket = new WebSocket(buildWSURL('/ws/events'), buildWSProtocols())
-      socketRef.current = socket
+    const handleOpen = () => {
+      lastEventIDRef.current = 0
+      runtimeMetricsRef.current.wsOpenCount += 1
+      setRawEventsSocketConnected(true)
+      sendPresenceOverWS(true)
+      if (document.visibilityState === 'visible') {
+        void syncActivityDelta({ reason: 'events-open', force: true })
+      }
+    }
 
-      socket.onopen = () => {
-        if (socketRef.current !== socket) return
-        lastEventIDRef.current = 0
-        runtimeMetricsRef.current.wsOpenCount += 1
-        reconnectRef.current.reset()
-        presenceSocketRef.current = socket
-        setEventsSocketConnected(true)
-        sendPresenceOverWS(true)
-        if (document.visibilityState === 'visible') {
-          void syncActivityDelta({ reason: 'events-open', force: true })
-        }
+    const handleClose = () => {
+      runtimeMetricsRef.current.wsCloseCount += 1
+      settlePendingSeenAcks(false)
+      setRawEventsSocketConnected(false)
+    }
+
+    const handleReconnectScheduled = () => {
+      runtimeMetricsRef.current.wsReconnects += 1
+    }
+
+    const handleMessage = (rawMessage: unknown) => {
+      runtimeMetricsRef.current.wsMessages += 1
+      if (typeof rawMessage !== 'object' || rawMessage === null) return
+      const msg = rawMessage as TmuxEventEnvelope
+
+      const messageEventID = asNonNegativeInt(msg.eventId, 0)
+      const previousEventID = lastEventIDRef.current
+      if (messageEventID > 0 && messageEventID <= previousEventID) {
+        return
+      }
+      if (messageEventID > lastEventIDRef.current) {
+        lastEventIDRef.current = messageEventID
+      }
+      const hasEventGap = previousEventID > 0 && messageEventID > previousEventID + 1
+
+      const messageGlobalRev = Math.max(
+        asNonNegativeInt(msg.globalRev, 0),
+        asNonNegativeInt(msg.payload?.globalRev, 0),
+      )
+      if (messageGlobalRev > lastGlobalRevRef.current) {
+        lastGlobalRevRef.current = messageGlobalRev
       }
 
-      socket.onmessage = (event) => {
-        if (socketRef.current !== socket) return
-        runtimeMetricsRef.current.wsMessages += 1
-        if (typeof event.data !== 'string') return
-        try {
-          const msg = JSON.parse(event.data) as SeenAckMessage & {
-            globalRev?: number
-            payload?: {
-              session?: string
-              action?: string
-              globalRev?: number
-              sessionPatches?: Array<SessionActivityPatch>
-              inspectorPatches?: Array<InspectorSessionPatch>
-              sessions?: Array<string>
-              decision?: {
-                message?: string
-              }
-            }
+      if (msg.type === 'tmux.seen.ack') {
+        applySessionActivityPatches(msg.sessionPatches)
+        applyInspectorProjectionPatches(msg.inspectorPatches)
+        const requestId = (msg.requestId ?? '').trim()
+        if (requestId !== '') {
+          const settle = seenAckWaitersRef.current.get(requestId)
+          if (settle) {
+            seenAckWaitersRef.current.delete(requestId)
+            settle(true)
           }
+        }
+        return
+      }
 
-          const messageEventID = asNonNegativeInt(msg.eventId, 0)
-          const previousEventID = lastEventIDRef.current
-          if (messageEventID > 0 && messageEventID <= previousEventID) {
-            return
-          }
-          if (messageEventID > lastEventIDRef.current) {
-            lastEventIDRef.current = messageEventID
-          }
-          const hasEventGap = previousEventID > 0 && messageEventID > previousEventID + 1
-
-          const messageGlobalRev = Math.max(
-            asNonNegativeInt(msg.globalRev, 0),
-            asNonNegativeInt(msg.payload?.globalRev, 0),
+      switch (msg.type) {
+        case 'tmux.activity.updated': {
+          applyInspectorProjectionPatches(msg.payload?.inspectorPatches)
+          const decision = shouldRefreshSessionsFromEvent(
+            'activity',
+            applySessionActivityPatches(msg.payload?.sessionPatches),
           )
-          if (messageGlobalRev > lastGlobalRevRef.current) {
-            lastGlobalRevRef.current = messageGlobalRev
+          if (decision.refresh) {
+            if (typeof decision.minGapMs === 'number') {
+              schedule('sessions', { minGapMs: decision.minGapMs })
+            } else {
+              schedule('sessions')
+            }
           }
-
-          if (msg.type === 'tmux.seen.ack') {
-            applySessionActivityPatches(msg.sessionPatches)
-            applyInspectorProjectionPatches(msg.inspectorPatches)
-            const requestId = (msg.requestId ?? '').trim()
-            if (requestId !== '') {
-              const settle = seenAckWaitersRef.current.get(requestId)
-              if (settle) {
-                seenAckWaitersRef.current.delete(requestId)
-                settle(true)
-              }
-            }
-            return
+          if (hasEventGap) {
+            void syncActivityDelta({
+              reason: 'activity-event-gap',
+              force: true,
+            })
           }
-          switch (msg.type) {
-            case 'tmux.activity.updated': {
-              applyInspectorProjectionPatches(msg.payload?.inspectorPatches)
-              const decision = shouldRefreshSessionsFromEvent(
-                'activity',
-                applySessionActivityPatches(msg.payload?.sessionPatches),
-              )
-              if (decision.refresh) {
-                if (typeof decision.minGapMs === 'number') {
-                  schedule('sessions', { minGapMs: decision.minGapMs })
-                } else {
-                  schedule('sessions')
-                }
-              }
-              if (hasEventGap) {
-                void syncActivityDelta({
-                  reason: 'activity-event-gap',
-                  force: true,
-                })
-              }
-              break
-            }
-            case 'tmux.sessions.updated': {
-              applyInspectorProjectionPatches(msg.payload?.inspectorPatches)
-              const handledTmuxSessionsEvent = handleTmuxSessionsEvent?.(msg.payload) === true
-              const decision = shouldRefreshSessionsFromEvent(
-                msg.payload?.action,
-                applySessionActivityPatches(msg.payload?.sessionPatches),
-              )
-              if (!handledTmuxSessionsEvent && decision.refresh) {
-                if (typeof decision.minGapMs === 'number') {
-                  schedule('sessions', { minGapMs: decision.minGapMs })
-                } else {
-                  schedule('sessions')
-                }
-              }
-              if (hasEventGap) {
-                void syncActivityDelta({
-                  reason: 'sessions-event-gap',
-                  force: true,
-                })
-              }
-              break
-            }
-            case 'tmux.inspector.updated': {
-              const action = (msg.payload?.action ?? '').trim().toLowerCase()
-              if (action === '') {
-                break
-              }
-              const handledTmuxInspectorEvent = handleTmuxInspectorEvent?.(msg.payload) === true
-              const target = msg.payload?.session?.trim() ?? ''
-              const active = tabsStateRef.current.activeSession
-              const skipInspectorRefresh =
-                action === 'seen' || action === 'select-window' || action === 'select-pane'
-              if (
-                !handledTmuxInspectorEvent &&
-                !skipInspectorRefresh &&
-                target !== '' &&
-                target === active
-              ) {
-                schedule('inspector')
-              }
-              if (hasEventGap) {
-                schedule('sessions')
-                if (active.trim() !== '') {
-                  schedule('inspector')
-                }
-              }
-              break
-            }
-            default:
-              break
-          }
-        } catch {
-          // Ignore non-JSON control messages.
+          break
         }
-      }
-
-      socket.onerror = () => {
-        // Let the browser drive the terminal close sequence. Forcing close()
-        // during the handshake creates spurious "closed before the connection
-        // is established" errors in the console.
-      }
-
-      socket.onclose = () => {
-        if (socketRef.current !== socket) return
-        runtimeMetricsRef.current.wsCloseCount += 1
-        settlePendingSeenAcks(false)
-        presenceSocketRef.current = null
-        socketRef.current = null
-        setEventsSocketConnected(false)
-        if (closed) return
-        runtimeMetricsRef.current.wsReconnects += 1
-        retryTimerRef.current = window.setTimeout(() => {
-          retryTimerRef.current = 0
-          connect()
-        }, reconnectRef.current.next())
+        case 'tmux.sessions.updated': {
+          applyInspectorProjectionPatches(msg.payload?.inspectorPatches)
+          const handledTmuxSessionsEvent = handleTmuxSessionsEvent?.(msg.payload) === true
+          const decision = shouldRefreshSessionsFromEvent(
+            msg.payload?.action,
+            applySessionActivityPatches(msg.payload?.sessionPatches),
+          )
+          if (!handledTmuxSessionsEvent && decision.refresh) {
+            if (typeof decision.minGapMs === 'number') {
+              schedule('sessions', { minGapMs: decision.minGapMs })
+            } else {
+              schedule('sessions')
+            }
+          }
+          if (hasEventGap) {
+            void syncActivityDelta({
+              reason: 'sessions-event-gap',
+              force: true,
+            })
+          }
+          break
+        }
+        case 'tmux.inspector.updated': {
+          const action = (msg.payload?.action ?? '').trim().toLowerCase()
+          if (action === '') {
+            break
+          }
+          const handledTmuxInspectorEvent = handleTmuxInspectorEvent?.(msg.payload) === true
+          const target = msg.payload?.session?.trim() ?? ''
+          const active = tabsStateRef.current.activeSession
+          const skipInspectorRefresh =
+            action === 'seen' || action === 'select-window' || action === 'select-pane'
+          if (
+            !handledTmuxInspectorEvent &&
+            !skipInspectorRefresh &&
+            target !== '' &&
+            target === active
+          ) {
+            schedule('inspector')
+          }
+          if (hasEventGap) {
+            schedule('sessions')
+            if (active.trim() !== '') {
+              schedule('inspector')
+            }
+          }
+          break
+        }
+        default:
+          break
       }
     }
 
     const refreshTimers = refreshTimerRef.current
-
-    connect()
+    const unsubscribe = subscribe(handleMessage, {
+      onOpen: handleOpen,
+      onClose: handleClose,
+      onReconnectScheduled: handleReconnectScheduled,
+    })
 
     return () => {
-      closed = true
+      unsubscribe()
       settlePendingSeenAcks(false)
-      presenceSocketRef.current = null
-      setEventsSocketConnected(false)
-      if (retryTimerRef.current !== 0) {
-        window.clearTimeout(retryTimerRef.current)
-        retryTimerRef.current = 0
-      }
+      setRawEventsSocketConnected(false)
       for (const key of ['sessions', 'inspector'] as const) {
         const id = refreshTimers[key]
         if (id !== null) {
@@ -462,49 +424,28 @@ export function useTmuxEventsSocket(options: UseTmuxEventsSocketOptions) {
           refreshTimers[key] = null
         }
       }
-      const sock = socketRef.current
-      socketRef.current = null
-      if (sock !== null) {
-        sock.close()
-      }
     }
   }, [
     applyInspectorProjectionPatches,
     applySessionActivityPatches,
+    canConnect,
+    handleTmuxInspectorEvent,
+    handleTmuxSessionsEvent,
     lastSessionsRefreshAtRef,
-    presenceSocketRef,
-    reconnectEpoch,
     refreshInspector,
     refreshSessions,
     runtimeMetricsRef,
     seenAckWaitersRef,
     sendPresenceOverWS,
-    handleTmuxInspectorEvent,
-    handleTmuxSessionsEvent,
     settlePendingSeenAcks,
+    subscribe,
     syncActivityDelta,
     tabsStateRef,
-    authenticated,
-    connectionReady,
-    tokenRequired,
   ])
 
   const forceReconnect = useCallback(() => {
-    // Clear any pending retry timer
-    window.clearTimeout(retryTimerRef.current)
-    retryTimerRef.current = 0
-    // Reset backoff
-    reconnectRef.current.reset()
-    // Close current socket if open
-    if (socketRef.current) {
-      const sock = socketRef.current
-      socketRef.current = null
-      sock.onclose = null // prevent onclose from scheduling another retry
-      sock.close()
-    }
-    // Bump epoch to trigger the effect to re-run and establish a new connection
-    setReconnectEpoch((prev) => prev + 1)
-  }, [])
+    forceSharedReconnect()
+  }, [forceSharedReconnect])
 
   return {
     eventsSocketConnected,

@@ -1,11 +1,22 @@
 import { createContext, useContext } from 'react'
 import type { ConnectionState } from '@/types'
 
-type OpsEventsSubscriber = (message: unknown) => void
+export type OpsEventsSubscriber = (message: unknown) => void
 
-type OpsEventsContextValue = {
+export type OpsEventsSubscriptionLifecycle = {
+  onOpen?: () => void
+  onClose?: () => void
+  onReconnectScheduled?: () => void
+}
+
+export type OpsEventsContextValue = {
   connectionState: ConnectionState
-  subscribe: (handler: OpsEventsSubscriber) => () => void
+  subscribe: (
+    handler: OpsEventsSubscriber,
+    lifecycle?: OpsEventsSubscriptionLifecycle,
+  ) => () => void
+  send: (payload: Record<string, unknown>) => boolean
+  isOpen: () => boolean
   forceReconnect: () => void
 }
 

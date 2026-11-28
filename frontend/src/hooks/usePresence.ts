@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { resolvePresenceTerminalID } from './tmuxTypes'
-import type { ApiFunction, PresenceSocketRef, TabsStateRef } from './tmuxTypes'
+import type { ApiFunction, TabsStateRef } from './tmuxTypes'
 import { randomId } from '@/lib/utils'
 
 type UsePresenceOptions = {
   api: ApiFunction
-  presenceSocketRef: PresenceSocketRef
+  sendEvent: (payload: Record<string, unknown>) => boolean
+  isEventSocketOpen: () => boolean
   tabsStateRef: TabsStateRef
   activeWindowIndex: number | null
   activePaneID: string | null
@@ -13,8 +14,15 @@ type UsePresenceOptions = {
 }
 
 export function usePresence(options: UsePresenceOptions) {
-  const { api, presenceSocketRef, tabsStateRef, activeWindowIndex, activePaneID, activeSession } =
-    options
+  const {
+    api,
+    sendEvent,
+    isEventSocketOpen,
+    tabsStateRef,
+    activeWindowIndex,
+    activePaneID,
+    activeSession,
+  } = options
 
   const presenceTerminalIDRef = useRef('')
   const presenceLastSignatureRef = useRef('')
@@ -56,8 +64,7 @@ export function usePresence(options: UsePresenceOptions) {
 
   const sendPresenceOverWS = useCallback(
     (force = false): boolean => {
-      const socket = presenceSocketRef.current
-      if (socket === null || socket.readyState !== WebSocket.OPEN) {
+      if (!isEventSocketOpen()) {
         return false
       }
 
@@ -69,20 +76,17 @@ export function usePresence(options: UsePresenceOptions) {
         return true
       }
 
-      try {
-        socket.send(
-          JSON.stringify({
-            type: 'presence',
-            ...payload,
-          }),
-        )
-        markPresenceSent(signature)
-        return true
-      } catch {
+      const sent = sendEvent({
+        type: 'presence',
+        ...payload,
+      })
+      if (!sent) {
         return false
       }
+      markPresenceSent(signature)
+      return true
     },
-    [buildPresencePayload, canEmitPresence, markPresenceSent, presenceSocketRef],
+    [buildPresencePayload, canEmitPresence, isEventSocketOpen, markPresenceSent, sendEvent],
   )
 
   const sendPresenceOverHTTP = useCallback(

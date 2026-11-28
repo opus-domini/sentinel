@@ -8,7 +8,6 @@ import type { TabsAction, TabsState } from '@/tabsReducer'
 // Shared ref types created in TmuxPage and passed to hooks
 // ---------------------------------------------------------------------------
 
-export type PresenceSocketRef = MutableRefObject<WebSocket | null>
 export type TabsStateRef = MutableRefObject<TabsState>
 
 // ---------------------------------------------------------------------------

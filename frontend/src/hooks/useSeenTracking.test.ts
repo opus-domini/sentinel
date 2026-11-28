@@ -2,7 +2,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { ApiFunction, PresenceSocketRef } from './tmuxTypes'
+import type { ApiFunction } from './tmuxTypes'
 import { useSeenTracking } from './useSeenTracking'
 
 const NO_PATCHES = {
@@ -11,13 +11,10 @@ const NO_PATCHES = {
   hasUnknownSession: false,
 }
 
-type SocketStub = {
-  readyState: number
-  send: ReturnType<typeof vi.fn>
-}
-
-function openSocket(): SocketStub {
-  return { readyState: WebSocket.OPEN, send: vi.fn() }
+function makeConnectedSender() {
+  const sendEvent = vi.fn<(payload: Record<string, unknown>) => boolean>(() => true)
+  const isEventSocketOpen = vi.fn<() => boolean>(() => true)
+  return { sendEvent, isEventSocketOpen }
 }
 
 type Options = Parameters<typeof useSeenTracking>[0]
@@ -25,7 +22,8 @@ type Options = Parameters<typeof useSeenTracking>[0]
 function makeOptions(overrides?: Partial<Options>): Options {
   return {
     api: vi.fn(() => Promise.resolve({ acked: true })) as unknown as ApiFunction,
-    presenceSocketRef: { current: null } as PresenceSocketRef,
+    sendEvent: vi.fn(() => false),
+    isEventSocketOpen: vi.fn(() => false),
     activeSession: 'main',
     activeWindowIndex: null,
     activePaneID: '%1',
@@ -35,9 +33,8 @@ function makeOptions(overrides?: Partial<Options>): Options {
   }
 }
 
-function sentRequestID(socket: SocketStub, callIndex = 0): string {
-  const raw = socket.send.mock.calls[callIndex][0] as string
-  return (JSON.parse(raw) as { requestId: string }).requestId
+function sentRequestID(sendEvent: ReturnType<typeof vi.fn>, callIndex = 0): string {
+  return (sendEvent.mock.calls[callIndex][0] as { requestId: string }).requestId
 }
 
 describe('useSeenTracking', () => {
@@ -51,20 +48,18 @@ describe('useSeenTracking', () => {
   })
 
   it('marks the active pane over the websocket and skips the HTTP fallback on ack', async () => {
-    const socket = openSocket()
-    const opts = makeOptions({
-      presenceSocketRef: { current: socket } as unknown as PresenceSocketRef,
-    })
+    const sender = makeConnectedSender()
+    const opts = makeOptions(sender)
     const { result } = renderHook(() => useSeenTracking(opts))
 
-    expect(socket.send).toHaveBeenCalledTimes(1)
-    const payload = JSON.parse(socket.send.mock.calls[0][0] as string) as Record<string, unknown>
+    expect(sender.sendEvent).toHaveBeenCalledTimes(1)
+    const payload = sender.sendEvent.mock.calls[0][0] as Record<string, unknown>
     expect(payload.type).toBe('seen')
     expect(payload.session).toBe('main')
     expect(payload.scope).toBe('pane')
     expect(payload.paneId).toBe('%1')
 
-    const requestId = sentRequestID(socket)
+    const requestId = sentRequestID(sender.sendEvent)
     await act(async () => {
       result.current.seenAckWaitersRef.current.get(requestId)?.(true)
       await Promise.resolve()
@@ -75,10 +70,8 @@ describe('useSeenTracking', () => {
   })
 
   it('falls back to HTTP exactly once when the ack misses its 800ms deadline', async () => {
-    const socket = openSocket()
-    const opts = makeOptions({
-      presenceSocketRef: { current: socket } as unknown as PresenceSocketRef,
-    })
+    const sender = makeConnectedSender()
+    const opts = makeOptions(sender)
     renderHook(() => useSeenTracking(opts))
 
     expect(opts.api).not.toHaveBeenCalled()
@@ -112,10 +105,8 @@ describe('useSeenTracking', () => {
   })
 
   it('drains and clears every pending ack waiter when the socket drops', async () => {
-    const socket = openSocket()
-    const opts = makeOptions({
-      presenceSocketRef: { current: socket } as unknown as PresenceSocketRef,
-    })
+    const sender = makeConnectedSender()
+    const opts = makeOptions(sender)
     const { result } = renderHook(() => useSeenTracking(opts))
 
     expect(result.current.seenAckWaitersRef.current.size).toBe(1)
@@ -131,28 +122,24 @@ describe('useSeenTracking', () => {
   })
 
   it('emits exactly one mark per selection change and none for an unchanged one', () => {
-    const socket = openSocket()
-    let opts = makeOptions({
-      presenceSocketRef: { current: socket } as unknown as PresenceSocketRef,
-    })
+    const sender = makeConnectedSender()
+    let opts = makeOptions(sender)
     const { rerender } = renderHook(() => useSeenTracking(opts))
 
-    expect(socket.send).toHaveBeenCalledTimes(1)
+    expect(sender.sendEvent).toHaveBeenCalledTimes(1)
 
     rerender()
-    expect(socket.send).toHaveBeenCalledTimes(1)
+    expect(sender.sendEvent).toHaveBeenCalledTimes(1)
 
     opts = { ...opts, activePaneID: '%2' }
     rerender()
-    expect(socket.send).toHaveBeenCalledTimes(2)
-    expect((JSON.parse(socket.send.mock.calls[1][0] as string) as { paneId: string }).paneId).toBe(
-      '%2',
-    )
+    expect(sender.sendEvent).toHaveBeenCalledTimes(2)
+    expect((sender.sendEvent.mock.calls[1][0] as { paneId: string }).paneId).toBe('%2')
 
     opts = { ...opts, activePaneID: null, activeWindowIndex: 3 }
     rerender()
-    expect(socket.send).toHaveBeenCalledTimes(3)
-    const windowPayload = JSON.parse(socket.send.mock.calls[2][0] as string) as {
+    expect(sender.sendEvent).toHaveBeenCalledTimes(3)
+    const windowPayload = sender.sendEvent.mock.calls[2][0] as {
       scope: string
       windowIndex: number
     }
@@ -160,7 +147,7 @@ describe('useSeenTracking', () => {
     expect(windowPayload.windowIndex).toBe(3)
   })
 
-  it('goes straight to HTTP when no presence socket is open', async () => {
+  it('goes straight to HTTP when no events socket is open', async () => {
     const opts = makeOptions()
     renderHook(() => useSeenTracking(opts))
 

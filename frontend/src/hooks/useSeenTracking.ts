@@ -1,15 +1,11 @@
 import { useCallback, useEffect, useRef } from 'react'
-import type {
-  ApiFunction,
-  InspectorSessionPatch,
-  PresenceSocketRef,
-  SeenCommandPayload,
-} from './tmuxTypes'
+import type { ApiFunction, InspectorSessionPatch, SeenCommandPayload } from './tmuxTypes'
 import type { SessionActivityPatch } from '@/lib/tmuxSessionEvents'
 
 type UseSeenTrackingOptions = {
   api: ApiFunction
-  presenceSocketRef: PresenceSocketRef
+  sendEvent: (payload: Record<string, unknown>) => boolean
+  isEventSocketOpen: () => boolean
   activeSession: string
   activeWindowIndex: number | null
   activePaneID: string | null
@@ -24,7 +20,8 @@ type UseSeenTrackingOptions = {
 export function useSeenTracking(options: UseSeenTrackingOptions) {
   const {
     api,
-    presenceSocketRef,
+    sendEvent,
+    isEventSocketOpen,
     activeSession,
     activeWindowIndex,
     activePaneID,
@@ -49,8 +46,7 @@ export function useSeenTracking(options: UseSeenTrackingOptions) {
 
   const sendSeenOverWS = useCallback(
     (payload: SeenCommandPayload) => {
-      const socket = presenceSocketRef.current
-      if (socket === null || socket.readyState !== WebSocket.OPEN) {
+      if (!isEventSocketOpen()) {
         return Promise.resolve(false)
       }
 
@@ -69,20 +65,17 @@ export function useSeenTracking(options: UseSeenTrackingOptions) {
           settle(false)
         }, 800)
         seenAckWaitersRef.current.set(requestId, settle)
-        try {
-          socket.send(
-            JSON.stringify({
-              type: 'seen',
-              requestId,
-              ...payload,
-            }),
-          )
-        } catch {
+        const sent = sendEvent({
+          type: 'seen',
+          requestId,
+          ...payload,
+        })
+        if (!sent) {
           settle(false)
         }
       })
     },
-    [presenceSocketRef],
+    [isEventSocketOpen, sendEvent],
   )
 
   const markSeen = useCallback(

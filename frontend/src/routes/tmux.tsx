@@ -32,6 +32,7 @@ import RenameDialog from '@/components/tmux/RenameDialog'
 import CreateSessionDialog from '@/components/sidebar/CreateSessionDialog'
 import { useLayoutContext } from '@/contexts/LayoutContext'
 import { useMetaContext } from '@/contexts/MetaContext'
+import { useOpsEventsContext } from '@/contexts/OpsEventsContext'
 import { useToastContext } from '@/contexts/ToastContext'
 import { useTokenContext } from '@/contexts/TokenContext'
 import { useTerminalTmux } from '@/hooks/useTerminalTmux'
@@ -128,6 +129,7 @@ function TmuxPage() {
   const navigate = Route.useNavigate()
   const { tokenRequired, defaultCwd, hostname } = useMetaContext()
   const { authenticated } = useTokenContext()
+  const { send: sendEvent, isOpen: isEventSocketOpen } = useOpsEventsContext()
   const { pushToast } = useToastContext()
   const layout = useLayoutContext()
   const queryClient = useQueryClient()
@@ -163,7 +165,6 @@ function TmuxPage() {
   // ---- Shared refs (created here, passed to hooks) ----
   const tabsStateRef = useRef(tabsState)
   const sessionsRef = useRef<Array<Session>>([])
-  const presenceSocketRef = useRef<WebSocket | null>(null)
   const eventsSocketConnectedRef = useRef(false)
   const runtimeMetricsRef = useRef<RuntimeMetrics>({
     wsMessages: 0,
@@ -781,7 +782,8 @@ function TmuxPage() {
   // ---- Seen tracking hook ----
   const seen = useSeenTracking({
     api,
-    presenceSocketRef,
+    sendEvent,
+    isEventSocketOpen,
     activeSession: tabsState.activeSession,
     activeWindowIndex,
     activePaneID,
@@ -792,7 +794,8 @@ function TmuxPage() {
   // ---- Presence hook ----
   const presence = usePresence({
     api,
-    presenceSocketRef,
+    sendEvent,
+    isEventSocketOpen,
     tabsStateRef,
     activeWindowIndex,
     activePaneID,
@@ -804,7 +807,6 @@ function TmuxPage() {
     api,
     authenticated,
     tokenRequired,
-    presenceSocketRef,
     tabsStateRef,
     eventsSocketConnectedRef,
     runtimeMetricsRef,

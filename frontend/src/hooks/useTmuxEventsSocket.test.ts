@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import type { MutableRefObject } from 'react'
+import { createElement } from 'react'
+import type { MutableRefObject, ReactNode } from 'react'
 import type {
   ActivityDeltaResponse,
   ApiFunction,
   InspectorSessionPatch,
-  PresenceSocketRef,
   RuntimeMetrics,
 } from '@/hooks/tmuxTypes'
 import type { SessionActivityPatch, SessionPatchApplyResult } from '@/lib/tmuxSessionEvents'
@@ -12,6 +12,8 @@ import { act, renderHook } from '@testing-library/react'
 import { shouldRefreshSessionsFromEvent } from '@/lib/tmuxSessionEvents'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { OpsEventsContext } from '@/contexts/OpsEventsContext'
+import { useSharedOpsEventsSocket } from '@/hooks/useSharedOpsEventsSocket'
 import { useTmuxEventsSocket } from '@/hooks/useTmuxEventsSocket'
 
 // ---------------------------------------------------------------------------
@@ -133,7 +135,6 @@ function makeOptions(overrides?: Partial<Options>): Options {
     api: vi.fn(() => Promise.resolve(defaultDeltaResponse())) as unknown as ApiFunction,
     authenticated: true,
     tokenRequired: false,
-    presenceSocketRef: makeRef<WebSocket | null>(null) as PresenceSocketRef,
     tabsStateRef: makeRef({
       openTabs: ['main'],
       activeSession: 'main',
@@ -155,6 +156,23 @@ function makeOptions(overrides?: Partial<Options>): Options {
   }
 }
 
+function SharedEventsProvider({
+  authenticated,
+  tokenRequired,
+  children,
+}: {
+  authenticated: boolean
+  tokenRequired: boolean
+  children?: ReactNode
+}) {
+  const opsEvents = useSharedOpsEventsSocket({
+    authenticated,
+    tokenRequired,
+    connectionReady: true,
+  })
+  return createElement(OpsEventsContext.Provider, { value: opsEvents }, children)
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -166,6 +184,11 @@ describe('useTmuxEventsSocket', () => {
     vi.useFakeTimers()
     MockWebSocket.instances = []
     globalThis.WebSocket = MockWebSocket as unknown as typeof WebSocket
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      writable: true,
+      value: 'visible',
+    })
     mockedShouldRefreshSessions.mockReturnValue({ refresh: false })
   })
 
@@ -182,10 +205,18 @@ describe('useTmuxEventsSocket', () => {
     // no-op
   }
 
-  // Render the hook through a shared helper so tests stay consistent.
+  // Render the hook through a shared OpsEventsContext provider so tests exercise
+  // the real unified /ws/events connection end-to-end.
   function renderEventsHook(opts?: ReturnType<typeof makeOptions>) {
-    const result = renderHook(() => useTmuxEventsSocket(opts ?? makeOptions()))
-    return result
+    const resolved = opts ?? makeOptions()
+    return renderHook(() => useTmuxEventsSocket(resolved), {
+      wrapper: ({ children }) =>
+        createElement(
+          SharedEventsProvider,
+          { authenticated: resolved.authenticated, tokenRequired: resolved.tokenRequired },
+          children,
+        ),
+    })
   }
 
   // -------------------------------------------------------------------------
@@ -259,30 +290,12 @@ describe('useTmuxEventsSocket', () => {
       expect(settlePendingSeenAcks).toHaveBeenCalledWith(false)
     })
 
-    it('nulls presenceSocketRef on close', () => {
+    it('opens only one shared /ws/events socket even when mounted alongside ops subscribers', () => {
       const opts = makeOptions()
       renderEventsHook(opts)
 
-      act(() => {
-        lastSocket().emitOpen()
-      })
-      expect(opts.presenceSocketRef.current).not.toBeNull()
-
-      act(() => {
-        lastSocket().emitClose()
-      })
-      expect(opts.presenceSocketRef.current).toBeNull()
-    })
-
-    it('stores socket in presenceSocketRef on open', () => {
-      const opts = makeOptions()
-      renderEventsHook(opts)
-
-      act(() => {
-        lastSocket().emitOpen()
-      })
-
-      expect(opts.presenceSocketRef.current).toBe(lastSocket())
+      expect(MockWebSocket.instances).toHaveLength(1)
+      expect(lastSocket().url).toContain('/ws/events')
     })
 
     it('sends presence over WS on open', () => {
@@ -357,14 +370,24 @@ describe('useTmuxEventsSocket', () => {
     })
 
     it('reconnects when authentication changes from false to true', () => {
-      let authenticated = false
-      const opts = makeOptions({ authenticated, tokenRequired: true })
+      const authState = { authenticated: false }
+      const opts = makeOptions({ authenticated: false, tokenRequired: true })
 
-      const { rerender } = renderHook(() => useTmuxEventsSocket({ ...opts, authenticated }))
+      const { rerender } = renderHook(
+        () => useTmuxEventsSocket({ ...opts, authenticated: authState.authenticated }),
+        {
+          wrapper: ({ children }) =>
+            createElement(
+              SharedEventsProvider,
+              { authenticated: authState.authenticated, tokenRequired: true },
+              children,
+            ),
+        },
+      )
 
       expect(MockWebSocket.instances).toHaveLength(0)
 
-      authenticated = true
+      authState.authenticated = true
       rerender()
       advancePastConnectDelay()
 
@@ -900,13 +923,14 @@ describe('useTmuxEventsSocket', () => {
         lastSocket().emitOpen()
       })
 
-      // Send a binary-like message (non-string data)
+      // Send a binary-like message (non-string data); shared transport drops it
+      // before dispatching to subscribers.
       act(() => {
         lastSocket().onmessage?.(new MessageEvent('message', { data: new ArrayBuffer(8) }))
       })
 
-      // Should not throw; wsMessages counter still increments
-      expect(opts.runtimeMetricsRef.current.wsMessages).toBe(1)
+      expect(opts.runtimeMetricsRef.current.wsMessages).toBe(0)
+      expect(opts.applySessionActivityPatches).not.toHaveBeenCalled()
     })
 
     it('ignores invalid JSON messages', () => {
@@ -921,8 +945,9 @@ describe('useTmuxEventsSocket', () => {
         lastSocket().emitRawMessage('not json')
       })
 
-      // Should not throw
-      expect(opts.runtimeMetricsRef.current.wsMessages).toBe(1)
+      // Shared transport drops malformed JSON before dispatching to subscribers.
+      expect(opts.runtimeMetricsRef.current.wsMessages).toBe(0)
+      expect(opts.applySessionActivityPatches).not.toHaveBeenCalled()
     })
 
     it('increments wsMessages counter for each message', () => {
@@ -2033,6 +2058,7 @@ describe('useTmuxEventsSocket', () => {
     })
 
     it('works when called with no active socket', () => {
+      const authState = { authenticated: false }
       const opts = makeOptions({
         authenticated: false,
         tokenRequired: true,
@@ -2043,13 +2069,22 @@ describe('useTmuxEventsSocket', () => {
             ...opts,
             authenticated: props.authenticated,
           }),
-        { initialProps: { authenticated: false } },
+        {
+          initialProps: { authenticated: false },
+          wrapper: ({ children }) =>
+            createElement(
+              SharedEventsProvider,
+              { authenticated: authState.authenticated, tokenRequired: true },
+              children,
+            ),
+        },
       )
 
       // No socket exists
       expect(MockWebSocket.instances).toHaveLength(0)
 
       // Enable authentication so that the effect will connect
+      authState.authenticated = true
       rerender({ authenticated: true })
       advancePastConnectDelay()
 

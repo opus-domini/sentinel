@@ -7,6 +7,8 @@ import { useSharedOpsEventsSocket } from './useSharedOpsEventsSocket'
 class MockWebSocket {
   static instances: Array<MockWebSocket> = []
 
+  readyState: number = WebSocket.CONNECTING
+  send = vi.fn()
   onopen: ((event: Event) => void) | null = null
   onmessage: ((event: MessageEvent) => void) | null = null
   onerror: ((event: Event) => void) | null = null
@@ -20,10 +22,12 @@ class MockWebSocket {
   }
 
   close() {
+    this.readyState = WebSocket.CLOSED
     this.onclose?.(new CloseEvent('close'))
   }
 
   emitOpen() {
+    this.readyState = WebSocket.OPEN
     this.onopen?.(new Event('open'))
   }
 }
@@ -160,5 +164,48 @@ describe('useSharedOpsEventsSocket', () => {
 
     rerender({ connectionReady: true })
     expect(MockWebSocket.instances).toHaveLength(1)
+  })
+
+  it('supports bidirectional send and notifies late subscribers when already open', () => {
+    const { result } = renderHook(() =>
+      useSharedOpsEventsSocket({ authenticated: true, tokenRequired: false }),
+    )
+
+    expect(result.current.isOpen()).toBe(false)
+    expect(result.current.send({ type: 'presence' })).toBe(false)
+
+    const firstOpen = vi.fn()
+    const firstClose = vi.fn()
+    let unsub1 = () => {}
+    act(() => {
+      unsub1 = result.current.subscribe(vi.fn(), { onOpen: firstOpen, onClose: firstClose })
+    })
+    expect(MockWebSocket.instances).toHaveLength(1)
+
+    act(() => {
+      MockWebSocket.instances[0].emitOpen()
+    })
+    expect(firstOpen).toHaveBeenCalledTimes(1)
+    expect(result.current.isOpen()).toBe(true)
+    expect(result.current.send({ type: 'presence', session: 'dev' })).toBe(true)
+    expect(MockWebSocket.instances[0].send).toHaveBeenCalledWith(
+      JSON.stringify({ type: 'presence', session: 'dev' }),
+    )
+
+    // Second subscriber joining an already-open shared socket must NOT open a
+    // second WebSocket and must receive an immediate onOpen callback.
+    const lateOpen = vi.fn()
+    let unsub2 = () => {}
+    act(() => {
+      unsub2 = result.current.subscribe(vi.fn(), { onOpen: lateOpen })
+    })
+    expect(MockWebSocket.instances).toHaveLength(1)
+    expect(lateOpen).toHaveBeenCalledTimes(1)
+
+    act(() => {
+      unsub1()
+      unsub2()
+    })
+    expect(result.current.isOpen()).toBe(false)
   })
 })
