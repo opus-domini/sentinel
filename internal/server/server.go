@@ -22,6 +22,7 @@ import (
 	"github.com/opus-domini/sentinel/internal/mcpserver"
 	"github.com/opus-domini/sentinel/internal/notify"
 	"github.com/opus-domini/sentinel/internal/report"
+	"github.com/opus-domini/sentinel/internal/runbook"
 	"github.com/opus-domini/sentinel/internal/scheduler"
 	"github.com/opus-domini/sentinel/internal/security"
 	"github.com/opus-domini/sentinel/internal/services"
@@ -108,6 +109,10 @@ func Serve(version string) int {
 		slog.Info("restored pinned sessions", "count", restoredPinned)
 	}
 
+	publishEvent := func(eventType string, payload map[string]any) {
+		eventHub.Publish(events.NewEvent(eventType, payload))
+	}
+
 	opsManager := services.NewManager(time.Now(), st)
 	attachments := mcpserver.NewAttachmentManager()
 	lifecycleManager := tmuxlifecycle.New(st, tmuxlifecycle.Options{
@@ -115,13 +120,27 @@ func Serve(version string) int {
 			return tmux.Service{User: strings.TrimSpace(user)}
 		},
 		DetachSession: attachments.DetachSession,
-		Publish: func(eventType string, payload map[string]any) {
-			eventHub.Publish(events.NewEvent(eventType, payload))
-		},
+		Publish:       publishEvent,
+	})
+	runbookManager := runbook.NewManager(st, opsManager, publishEvent, cfg.Runbooks.MaxConcurrent, nil)
+	schedulerService := scheduler.New(st, runbookManager, scheduler.Options{
+		TickInterval: 5 * time.Second,
+		EventHub:     eventHub,
 	})
 
 	mux := http.NewServeMux()
-	apiHandler := api.Register(mux, guard, st, opsManager, eventHub, version, configService, liveSettings, cfg.Runbooks.MaxConcurrent, lifecycleManager)
+	apiHandler := api.Register(mux, api.Options{
+		Guard:         guard,
+		Store:         st,
+		Ops:           opsManager,
+		Events:        eventHub,
+		Version:       version,
+		ConfigService: configService,
+		Settings:      liveSettings,
+		Runbooks:      runbookManager,
+		Schedules:     schedulerService,
+		Lifecycle:     lifecycleManager,
+	})
 	mcpServer := mcpserver.New(liveSettings, guard, mcpserver.Options{
 		Version:               version,
 		Attachments:           attachments,
@@ -130,7 +149,7 @@ func Serve(version string) int {
 		KnownSessionUsers:     apiHandler.KnownSessionUsers,
 		RegisterSessionUser:   apiHandler.RegisterSessionUser,
 		UnregisterSessionUser: apiHandler.UnregisterSessionUser,
-		Runbooks:              apiHandler.RunbookManager(),
+		Runbooks:              runbookManager,
 		Metrics:               opsManager,
 	})
 	mux.Handle("POST /mcp", mcpServer)
@@ -152,9 +171,7 @@ func Serve(version string) int {
 		CaptureLines:   cfg.Watchtower.CaptureLines,
 		CaptureTimeout: cfg.Watchtower.CaptureTimeout,
 		JournalRows:    cfg.Watchtower.JournalRows,
-		Publish: func(eventType string, payload map[string]any) {
-			eventHub.Publish(events.NewEvent(eventType, payload))
-		},
+		Publish:        publishEvent,
 		// Same registry the API routes commands through. Deriving the set here
 		// from st.ListSessionUsers instead used to leave out preset user
 		// overrides, so a pinned session restored under another account was
@@ -167,14 +184,6 @@ func Serve(version string) int {
 		watchtowerService.Start(context.Background())
 	}
 
-	schedulerService := scheduler.New(st, st, scheduler.Options{
-		TickInterval: 5 * time.Second,
-		// Scheduled runs share the operator-configured runbook concurrency
-		// limit with manual runs; leaving this unset let the scheduler run its
-		// own fixed 5 on top of whatever runbooks.max_concurrent allowed.
-		MaxConcurrent: cfg.Runbooks.MaxConcurrent,
-		EventHub:      eventHub,
-	})
 	schedulerService.Start(context.Background())
 
 	// Health report generator (optional: requires webhook URL + schedule).
@@ -184,7 +193,7 @@ func Serve(version string) int {
 		reportGen = report.New(opsManager, reportNotifier)
 		if cfg.HealthReport.Schedule != "" {
 			if err := reportGen.StartSchedule(context.Background(), cfg.HealthReport.Schedule, cfg.Server.Timezone); err != nil {
-				slog.Warn("health report schedule failed to start", "error", err)
+				slog.Warn("health report schedule failed to start", "err", err)
 			} else {
 				slog.Info("health report enabled", "webhook_configured", true, "schedule", cfg.HealthReport.Schedule)
 			}
@@ -197,12 +206,17 @@ func Serve(version string) int {
 
 	exitCode := run(version, cfg, mux)
 
-	// Shutdown in LIFO order: API handler first (drains in-flight requests),
-	// then tickers (wait for doneCh so no queries race with st.Close),
-	// then services, then store.
-	apiShutdownCtx, cancelAPI := context.WithTimeout(context.Background(), 5*time.Second)
-	apiHandler.Shutdown(apiShutdownCtx)
-	cancelAPI()
+	// Shutdown in LIFO order: stop the scheduler tick loop so no new due runs
+	// start, drain all shared runbook executions (manual + scheduled), then
+	// stop lifecycle/MCP/tickers/report/watchtower before st.Close runs.
+	stopSchedulerCtx, cancelScheduler := context.WithTimeout(context.Background(), 2*time.Second)
+	schedulerService.Stop(stopSchedulerCtx)
+	cancelScheduler()
+
+	runbookShutdownCtx, cancelRunbooks := context.WithTimeout(context.Background(), 5*time.Second)
+	runbookManager.Shutdown(runbookShutdownCtx)
+	cancelRunbooks()
+
 	lifecycleShutdownCtx, cancelLifecycle := context.WithTimeout(context.Background(), 5*time.Second)
 	if err := lifecycleManager.Stop(lifecycleShutdownCtx); err != nil {
 		slog.Warn("tmux lifecycle manager failed to stop", "err", err)
@@ -219,10 +233,6 @@ func Serve(version string) int {
 	stopReportCtx, cancelReport := context.WithTimeout(context.Background(), 2*time.Second)
 	reportGen.Stop(stopReportCtx)
 	cancelReport()
-
-	stopSchedulerCtx, cancelScheduler := context.WithTimeout(context.Background(), 2*time.Second)
-	schedulerService.Stop(stopSchedulerCtx)
-	cancelScheduler()
 
 	if cfg.Watchtower.Enabled {
 		stopWatchtowerCtx, cancelWatchtower := context.WithTimeout(context.Background(), 2*time.Second)

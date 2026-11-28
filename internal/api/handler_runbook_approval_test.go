@@ -31,7 +31,7 @@ func TestRejectOpsRunbookRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetOpsRunbookRun: %v", err)
 	}
-	if updated.Status != stateFailed {
+	if updated.Status != store.OpsRunbookStatusFailed {
 		t.Fatalf("run status = %q, want failed", updated.Status)
 	}
 	if updated.Error != "approval rejected" {
@@ -43,7 +43,7 @@ func TestRejectOpsRunbookRun(t *testing.T) {
 	if len(updated.StepResults) != 1 {
 		t.Fatalf("step results = %d, want approval evidence preserved", len(updated.StepResults))
 	}
-	if updated.StepResults[0].Type != stepTypeApproval {
+	if updated.StepResults[0].Type != "approval" {
 		t.Fatalf("step result type = %q, want approval", updated.StepResults[0].Type)
 	}
 	if updated.Source != run.Source ||
@@ -74,7 +74,7 @@ func TestApproveOpsRunbookRunResumesRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetOpsRunbookRun: %v", err)
 	}
-	if updated.Status != stateSucceeded {
+	if updated.Status != store.OpsRunbookStatusSucceeded {
 		t.Fatalf("run status = %q, want succeeded", updated.Status)
 	}
 	if updated.CompletedSteps != 1 {
@@ -83,7 +83,7 @@ func TestApproveOpsRunbookRunResumesRun(t *testing.T) {
 	if len(updated.StepResults) != 1 {
 		t.Fatalf("step results = %d, want approval evidence preserved", len(updated.StepResults))
 	}
-	if updated.StepResults[0].Type != stepTypeApproval {
+	if updated.StepResults[0].Type != "approval" {
 		t.Fatalf("step result type = %q, want approval", updated.StepResults[0].Type)
 	}
 	if updated.Source != run.Source ||
@@ -99,7 +99,7 @@ func TestApproveOpsRunbookRunResumesFollowingSteps(t *testing.T) {
 	h, st := newTestHandler(t, nil)
 	h.events = events.NewHub()
 	run := createWaitingApprovalRunWithSteps(t, st, []store.OpsRunbookStep{
-		{Type: stepTypeApproval, Title: "Approve"},
+		{Type: "approval", Title: "Approve"},
 		{Type: "run", Title: "After approval", Command: "printf after"},
 	})
 
@@ -117,7 +117,7 @@ func TestApproveOpsRunbookRunResumesFollowingSteps(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetOpsRunbookRun: %v", err)
 	}
-	if updated.Status != stateSucceeded {
+	if updated.Status != store.OpsRunbookStatusSucceeded {
 		t.Fatalf("run status = %q, want succeeded", updated.Status)
 	}
 	if updated.CompletedSteps != 2 {
@@ -141,7 +141,7 @@ func TestApproveOpsRunbookRunRejectsInvalidState(t *testing.T) {
 	run := createWaitingApprovalRun(t, st)
 	if _, err := st.UpdateOpsRunbookRun(context.Background(), store.OpsRunbookRunUpdate{
 		RunID:          run.ID,
-		Status:         stateSucceeded,
+		Status:         store.OpsRunbookStatusSucceeded,
 		CompletedSteps: 1,
 		CurrentStep:    "Approve",
 		StepResults:    "[]",
@@ -163,7 +163,7 @@ func TestApproveOpsRunbookRunRejectsInvalidState(t *testing.T) {
 func createWaitingApprovalRun(t *testing.T, st *store.Store) store.OpsRunbookRun {
 	t.Helper()
 
-	return createWaitingApprovalRunWithSteps(t, st, []store.OpsRunbookStep{{Type: stepTypeApproval, Title: "Approve"}})
+	return createWaitingApprovalRunWithSteps(t, st, []store.OpsRunbookStep{{Type: "approval", Title: "Approve"}})
 }
 
 func createWaitingApprovalRunWithSteps(
@@ -193,7 +193,7 @@ func createWaitingApprovalRunWithSteps(
 	results, err := json.Marshal([]store.OpsRunbookStepResult{{
 		StepIndex: 0,
 		Title:     "Approve",
-		Type:      stepTypeApproval,
+		Type:      "approval",
 	}})
 	if err != nil {
 		t.Fatalf("marshal step results: %v", err)

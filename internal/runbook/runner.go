@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/opus-domini/sentinel/internal/events"
 	"github.com/opus-domini/sentinel/internal/notify"
 	"github.com/opus-domini/sentinel/internal/store"
 )
@@ -48,22 +49,30 @@ const (
 )
 
 const (
-	runnerStatusRunning         = "running"
-	runnerStatusSucceeded       = "succeeded"
-	runnerStatusFailed          = "failed"
-	runnerStatusWaitingApproval = "waiting_approval"
+	defaultRunTimeout      = 5 * time.Minute
+	finalizeStoreTimeout   = 5 * time.Second
+	finalizeWebhookTimeout = 35 * time.Second
 )
 
-const defaultRunTimeout = 5 * time.Minute
-
-// Run executes a runbook run to completion. It marks the run as running,
-// fetches steps, executes them with progress updates, and records the
-// final result.
+// Run executes a runbook run to completion from step 0. It marks the run as
+// running, executes steps with progress updates, and records the final result.
 //
 // The provided ctx controls cancellation — when the caller cancels (e.g.
 // on server shutdown), in-flight execution is aborted. A run-level timeout
 // (RunParams.RunTimeout, default 5 min) is composed on top of ctx.
 func Run(ctx context.Context, repo Repo, emit EmitFunc, params RunParams) {
+	executeRun(ctx, repo, emit, params, -1)
+}
+
+// ResumeRun continues a paused runbook run from the immutable receipt starting
+// immediately after resumeFromStep.
+func ResumeRun(ctx context.Context, repo Repo, emit EmitFunc, params RunParams, resumeFromStep int) {
+	executeRun(ctx, repo, emit, params, resumeFromStep)
+}
+
+// executeRun is the single canonical execution engine for both fresh runs
+// (resumeFromStep < 0) and approval-resumed runs (resumeFromStep >= 0).
+func executeRun(ctx context.Context, repo Repo, emit EmitFunc, params RunParams, resumeFromStep int) {
 	runTimeout := params.RunTimeout
 	if runTimeout <= 0 {
 		runTimeout = defaultRunTimeout
@@ -71,40 +80,67 @@ func Run(ctx context.Context, repo Repo, emit EmitFunc, params RunParams) {
 	ctx, cancel := context.WithTimeout(ctx, runTimeout)
 	defer cancel()
 
+	resuming := resumeFromStep >= 0
+	startStep := 0
+	if resuming {
+		startStep = resumeFromStep + 1
+	}
+
 	job := params.Job
 	now := time.Now().UTC()
+	startedAt := ""
+	missingReceiptSteps := ""
+	if !resuming {
+		startedAt = now.Format(time.RFC3339)
+		missingReceiptSteps = "[]"
+	}
+
 	definition, err := executionDefinition(job)
 	if err != nil {
-		finCtx, finCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		finCtx, finCancel := context.WithTimeout(context.WithoutCancel(ctx), finalizeWebhookTimeout)
 		defer finCancel()
-		finishRun(finCtx, repo, emit, params, 0, "", err.Error(), "[]", "")
+		finishRun(finCtx, repo, emit, params, startStep, "", err.Error(), missingReceiptSteps, "")
 		return
 	}
 
-	// Mark as running (best-effort).
+	// Mark as running. Every update on the resume path leaves StartedAt empty so
+	// the store preserves the original start time recorded by Run — the receipt
+	// must report when the run began, not when it was resumed.
 	runningJob, err := repo.UpdateOpsRunbookRun(ctx, store.OpsRunbookRunUpdate{
 		RunID:          job.ID,
-		Status:         runnerStatusRunning,
-		CompletedSteps: 0,
+		Status:         store.OpsRunbookStatusRunning,
+		CompletedSteps: startStep,
 		CurrentStep:    job.CurrentStep,
-		StartedAt:      now.Format(time.RFC3339),
+		StartedAt:      startedAt,
 	})
 	if err != nil {
-		slog.Warn("runbook runner: failed to mark run as running", "err", err)
+		slog.Warn("runbook runner: failed to mark run as running", "run", job.ID, "err", err)
+	} else {
+		emitJobUpdate(emit, now.UnixMilli(), runningJob)
 	}
-	emit("ops.job.updated", map[string]any{
-		keyGlobalRev: now.UnixMilli(),
-		keyJob:       runningJob,
-	})
-
-	steps := executionSteps(definition.Steps)
 
 	stepTimeout := params.StepTimeout
 	if stepTimeout <= 0 {
-		stepTimeout = 30 * time.Second
+		stepTimeout = defaultStepTimeout
 	}
 	executor := NewExecutor(params.CommandRunner, stepTimeout, job.ParametersUsed)
+
 	var accumulated []store.OpsRunbookStepResult
+	if resuming {
+		// Recover previous step results from the run record. If this read fails,
+		// continuing would start from an empty set and overwrite the pre-approval
+		// results, so fail the run instead — passing an empty step-results payload
+		// keeps the existing ones (the store preserves step_results on "").
+		existingRun, getErr := repo.GetOpsRunbookRun(ctx, job.ID)
+		if getErr != nil {
+			finCtx, finCancel := context.WithTimeout(context.WithoutCancel(ctx), finalizeWebhookTimeout)
+			defer finCancel()
+			finishRun(finCtx, repo, emit, params, startStep, "", fmt.Sprintf("resume failed: %v", getErr), "", "")
+			return
+		}
+		accumulated = make([]store.OpsRunbookStepResult, len(existingRun.StepResults))
+		copy(accumulated, existingRun.StepResults)
+	}
 
 	// beforeStep writes a preliminary step result to the DB before execution.
 	// If the server dies mid-step, this entry already exists with the correct
@@ -117,23 +153,21 @@ func Run(ctx context.Context, repo Repo, emit EmitFunc, params RunParams) {
 		})
 		stepResultsJSON, marshalErr := json.Marshal(accumulated)
 		if marshalErr != nil {
-			slog.Warn("runbook runner: failed to marshal step results", "err", marshalErr)
+			slog.Warn("runbook runner: failed to marshal step results", "run", job.ID, "err", marshalErr)
 		}
 		updated, updateErr := repo.UpdateOpsRunbookRun(ctx, store.OpsRunbookRunUpdate{
 			RunID:          job.ID,
-			Status:         runnerStatusRunning,
+			Status:         store.OpsRunbookStatusRunning,
 			CompletedSteps: stepIndex,
 			CurrentStep:    step.Title,
 			StepResults:    string(stepResultsJSON),
-			StartedAt:      now.Format(time.RFC3339),
+			StartedAt:      startedAt,
 		})
 		if updateErr != nil {
-			slog.Warn("runbook runner: failed to update run before step", "err", updateErr)
+			slog.Warn("runbook runner: failed to update run before step", "run", job.ID, "err", updateErr)
+			return
 		}
-		emit("ops.job.updated", map[string]any{
-			keyGlobalRev: time.Now().UTC().UnixMilli(),
-			keyJob:       updated,
-		})
+		emitJobUpdate(emit, time.Now().UTC().UnixMilli(), updated)
 	}
 
 	// progress updates the last step result entry with actual output/error/duration.
@@ -149,56 +183,53 @@ func Run(ctx context.Context, repo Repo, emit EmitFunc, params RunParams) {
 		}
 		stepResultsJSON, marshalErr := json.Marshal(accumulated)
 		if marshalErr != nil {
-			slog.Warn("runbook runner: failed to marshal step results", "err", marshalErr)
+			slog.Warn("runbook runner: failed to marshal step results", "run", job.ID, "err", marshalErr)
 		}
 		updated, updateErr := repo.UpdateOpsRunbookRun(ctx, store.OpsRunbookRunUpdate{
 			RunID:          job.ID,
-			Status:         runnerStatusRunning,
-			CompletedSteps: completed,
+			Status:         store.OpsRunbookStatusRunning,
+			CompletedSteps: startStep + completed,
 			CurrentStep:    stepTitle,
 			StepResults:    string(stepResultsJSON),
-			StartedAt:      now.Format(time.RFC3339),
+			StartedAt:      startedAt,
 		})
 		if updateErr != nil {
-			slog.Warn("runbook runner: failed to update run progress", "err", updateErr)
+			slog.Warn("runbook runner: failed to update run progress", "run", job.ID, "err", updateErr)
+			return
 		}
-		emit("ops.job.updated", map[string]any{
-			keyGlobalRev: time.Now().UTC().UnixMilli(),
-			keyJob:       updated,
-		})
+		emitJobUpdate(emit, time.Now().UTC().UnixMilli(), updated)
 	}
 
-	execResult := executor.ExecuteFrom(ctx, steps, 0, beforeStep, progress)
+	execResult := executor.ExecuteFrom(ctx, definition.Steps, startStep, beforeStep, progress)
 	results := execResult.Results
+	totalCompleted := startStep + len(results)
+	lastStep := ""
+	if len(results) > 0 {
+		lastStep = results[len(results)-1].Title
+	}
+	stepResultsJSON, marshalErr := json.Marshal(accumulated)
+	if marshalErr != nil {
+		slog.Warn("runbook runner: failed to marshal step results", "run", job.ID, "err", marshalErr)
+	}
 
 	// Handle approval pause: update run to waiting_approval and return early.
 	if execResult.NeedsApproval {
-		stepResultsJSON, marshalErr := json.Marshal(accumulated)
-		if marshalErr != nil {
-			slog.Warn("runbook runner: failed to marshal step results for approval", "err", marshalErr)
-		}
-		lastStep := ""
-		if len(results) > 0 {
-			lastStep = results[len(results)-1].Title
-		}
-		if _, err := repo.UpdateOpsRunbookRun(ctx, store.OpsRunbookRunUpdate{
+		if _, updateErr := repo.UpdateOpsRunbookRun(ctx, store.OpsRunbookRunUpdate{
 			RunID:          job.ID,
-			Status:         runnerStatusWaitingApproval,
-			CompletedSteps: len(results),
+			Status:         store.OpsRunbookStatusWaitingApproval,
+			CompletedSteps: totalCompleted,
 			CurrentStep:    lastStep,
 			StepResults:    string(stepResultsJSON),
-			StartedAt:      now.Format(time.RFC3339),
-		}); err != nil {
-			slog.Warn("runbook runner: failed to update run for approval", "err", err)
+			StartedAt:      startedAt,
+		}); updateErr != nil {
+			slog.Warn("runbook runner: failed to update run for approval", "run", job.ID, "err", updateErr)
 		}
 		updatedJob, getErr := repo.GetOpsRunbookRun(ctx, job.ID)
 		if getErr != nil {
-			slog.Warn("runbook runner: failed to get run after approval pause", "err", getErr)
+			slog.Warn("runbook runner: failed to get run after approval pause", "run", job.ID, "err", getErr)
+		} else {
+			emitJobUpdate(emit, time.Now().UTC().UnixMilli(), updatedJob)
 		}
-		emit("ops.job.updated", map[string]any{
-			keyGlobalRev: time.Now().UTC().UnixMilli(),
-			keyJob:       updatedJob,
-		})
 		return
 	}
 
@@ -206,32 +237,27 @@ func Run(ctx context.Context, repo Repo, emit EmitFunc, params RunParams) {
 	if execErr := execResult.Err(); execErr != nil {
 		errMsg = execErr.Error()
 	}
-	lastStep := ""
-	if len(results) > 0 {
-		lastStep = results[len(results)-1].Title
-	}
-	stepResultsJSON, marshalErr := json.Marshal(accumulated)
-	if marshalErr != nil {
-		slog.Warn("runbook runner: failed to marshal final step results", "err", marshalErr)
-	}
 
-	// Use a context detached from cancellation for terminal writes so that
-	// finishRun succeeds even when the execution context has been cancelled
-	// (timeout, server shutdown). context.WithoutCancel preserves Values
-	// (trace IDs) while shedding the done channel.
-	finCtx, finCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	// Use a context detached from cancellation for terminal writes and webhook
+	// delivery so that finishRun succeeds even when the execution context has
+	// been cancelled (timeout, server shutdown). context.WithoutCancel preserves
+	// Values (trace IDs) while shedding the done channel.
+	finCtx, finCancel := context.WithTimeout(context.WithoutCancel(ctx), finalizeWebhookTimeout)
 	defer finCancel()
-	finishRun(finCtx, repo, emit, params, len(results), lastStep, errMsg, string(stepResultsJSON), definition.WebhookURL)
+	finishRun(finCtx, repo, emit, params, totalCompleted, lastStep, errMsg, string(stepResultsJSON), definition.WebhookURL)
 }
 
 func finishRun(ctx context.Context, repo Repo, emit EmitFunc, params RunParams, completed int, lastStep, errMsg, stepResultsJSON, webhookURL string) {
-	status := runnerStatusSucceeded
+	status := store.OpsRunbookStatusSucceeded
 	if errMsg != "" {
-		status = runnerStatusFailed
+		status = store.OpsRunbookStatusFailed
 	}
 
+	dbCtx, dbCancel := context.WithTimeout(ctx, finalizeStoreTimeout)
+	defer dbCancel()
+
 	finished := time.Now().UTC()
-	if _, err := repo.UpdateOpsRunbookRun(ctx, store.OpsRunbookRunUpdate{
+	if _, err := repo.UpdateOpsRunbookRun(dbCtx, store.OpsRunbookRunUpdate{
 		RunID:          params.Job.ID,
 		Status:         status,
 		CompletedSteps: completed,
@@ -240,18 +266,16 @@ func finishRun(ctx context.Context, repo Repo, emit EmitFunc, params RunParams, 
 		StepResults:    stepResultsJSON,
 		FinishedAt:     finished.Format(time.RFC3339),
 	}); err != nil {
-		slog.Warn("runbook runner: failed to update finished run", "err", err)
+		slog.Warn("runbook runner: failed to update finished run", "run", params.Job.ID, "err", err)
 	}
 
 	globalRev := finished.UnixMilli()
-	updatedJob, getErr := repo.GetOpsRunbookRun(ctx, params.Job.ID)
+	updatedJob, getErr := repo.GetOpsRunbookRun(dbCtx, params.Job.ID)
 	if getErr != nil {
-		slog.Warn("runbook runner: failed to get finished run", "err", getErr)
+		slog.Warn("runbook runner: failed to get finished run", "run", params.Job.ID, "err", getErr)
+	} else {
+		emitJobUpdate(emit, globalRev, updatedJob)
 	}
-	emit("ops.job.updated", map[string]any{
-		keyGlobalRev: globalRev,
-		keyJob:       updatedJob,
-	})
 
 	if webhookURL != "" {
 		// notify owns the single delivery policy and deliberately discards the
@@ -263,8 +287,18 @@ func finishRun(ctx context.Context, repo Repo, emit EmitFunc, params RunParams, 
 	}
 
 	if params.OnFinish != nil {
-		params.OnFinish(ctx, status)
+		params.OnFinish(dbCtx, status)
 	}
+}
+
+func emitJobUpdate(emit EmitFunc, globalRev int64, job store.OpsRunbookRun) {
+	if emit == nil {
+		return
+	}
+	emit(events.TypeOpsJob, map[string]any{
+		keyGlobalRev: globalRev,
+		keyJob:       job,
+	})
 }
 
 type webhookPayload struct {
@@ -344,174 +378,6 @@ func buildWebhookPayload(params RunParams, job store.OpsRunbookRun) webhookPaylo
 	}
 }
 
-// ResumeRun continues a paused runbook run from the immutable receipt.
-func ResumeRun(ctx context.Context, repo Repo, emit EmitFunc, params RunParams, resumeFromStep int) {
-	runTimeout := params.RunTimeout
-	if runTimeout <= 0 {
-		runTimeout = defaultRunTimeout
-	}
-	ctx, cancel := context.WithTimeout(ctx, runTimeout)
-	defer cancel()
-
-	job := params.Job
-	now := time.Now().UTC()
-	definition, err := executionDefinition(job)
-	if err != nil {
-		finCtx, finCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer finCancel()
-		finishRun(finCtx, repo, emit, params, resumeFromStep+1, "", err.Error(), "", "")
-		return
-	}
-
-	// Mark as running again. Every update on the resume path leaves StartedAt
-	// empty so the store preserves the original start time recorded by Run —
-	// the receipt must report when the run began, not when it was resumed.
-	runningJob, err := repo.UpdateOpsRunbookRun(ctx, store.OpsRunbookRunUpdate{
-		RunID:          job.ID,
-		Status:         runnerStatusRunning,
-		CompletedSteps: resumeFromStep + 1,
-		CurrentStep:    job.CurrentStep,
-	})
-	if err != nil {
-		slog.Warn("runbook runner: failed to mark resumed run as running", "err", err)
-	}
-	emit("ops.job.updated", map[string]any{
-		keyGlobalRev: now.UnixMilli(),
-		keyJob:       runningJob,
-	})
-
-	steps := executionSteps(definition.Steps)
-
-	stepTimeout := params.StepTimeout
-	if stepTimeout <= 0 {
-		stepTimeout = 30 * time.Second
-	}
-	executor := NewExecutor(params.CommandRunner, stepTimeout, job.ParametersUsed)
-
-	// Recover previous step results from the run record. If this read fails,
-	// continuing would start from an empty set and overwrite the pre-approval
-	// results, so fail the run instead — passing an empty step-results payload
-	// keeps the existing ones (the store preserves step_results on "").
-	existingRun, err := repo.GetOpsRunbookRun(ctx, job.ID)
-	if err != nil {
-		finCtx, finCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer finCancel()
-		finishRun(finCtx, repo, emit, params, resumeFromStep+1, "", fmt.Sprintf("resume failed: %v", err), "", "")
-		return
-	}
-	accumulated := make([]store.OpsRunbookStepResult, len(existingRun.StepResults))
-	copy(accumulated, existingRun.StepResults)
-
-	beforeStep := func(stepIndex int, step Step) {
-		accumulated = append(accumulated, store.OpsRunbookStepResult{
-			StepIndex: stepIndex,
-			Title:     step.Title,
-			Type:      step.Type,
-		})
-		stepResultsJSON, marshalErr := json.Marshal(accumulated)
-		if marshalErr != nil {
-			slog.Warn("runbook runner: failed to marshal step results", "err", marshalErr)
-		}
-		updated, updateErr := repo.UpdateOpsRunbookRun(ctx, store.OpsRunbookRunUpdate{
-			RunID:          job.ID,
-			Status:         runnerStatusRunning,
-			CompletedSteps: stepIndex,
-			CurrentStep:    step.Title,
-			StepResults:    string(stepResultsJSON),
-		})
-		if updateErr != nil {
-			slog.Warn("runbook runner: failed to update run before step", "err", updateErr)
-		}
-		emit("ops.job.updated", map[string]any{
-			keyGlobalRev: time.Now().UTC().UnixMilli(),
-			keyJob:       updated,
-		})
-	}
-
-	progress := func(completed int, stepTitle string, result StepResult) {
-		last := len(accumulated) - 1
-		accumulated[last] = store.OpsRunbookStepResult{
-			StepIndex:  result.StepIndex,
-			Title:      result.Title,
-			Type:       result.Type,
-			Output:     result.Output,
-			Error:      result.Error,
-			DurationMs: result.Duration.Milliseconds(),
-		}
-		stepResultsJSON, marshalErr := json.Marshal(accumulated)
-		if marshalErr != nil {
-			slog.Warn("runbook runner: failed to marshal step results", "err", marshalErr)
-		}
-		// completed here is relative to the resumed steps; adjust for total.
-		totalCompleted := resumeFromStep + 1 + completed
-		updated, updateErr := repo.UpdateOpsRunbookRun(ctx, store.OpsRunbookRunUpdate{
-			RunID:          job.ID,
-			Status:         runnerStatusRunning,
-			CompletedSteps: totalCompleted,
-			CurrentStep:    stepTitle,
-			StepResults:    string(stepResultsJSON),
-		})
-		if updateErr != nil {
-			slog.Warn("runbook runner: failed to update run progress", "err", updateErr)
-		}
-		emit("ops.job.updated", map[string]any{
-			keyGlobalRev: time.Now().UTC().UnixMilli(),
-			keyJob:       updated,
-		})
-	}
-
-	// Resume from the step after the approval step.
-	execResult := executor.ExecuteFrom(ctx, steps, resumeFromStep+1, beforeStep, progress)
-	results := execResult.Results
-
-	// Handle another approval pause.
-	if execResult.NeedsApproval {
-		stepResultsJSON, marshalErr := json.Marshal(accumulated)
-		if marshalErr != nil {
-			slog.Warn("runbook runner: failed to marshal step results for approval", "err", marshalErr)
-		}
-		lastStep := ""
-		if len(results) > 0 {
-			lastStep = results[len(results)-1].Title
-		}
-		if _, err := repo.UpdateOpsRunbookRun(ctx, store.OpsRunbookRunUpdate{
-			RunID:          job.ID,
-			Status:         runnerStatusWaitingApproval,
-			CompletedSteps: resumeFromStep + 1 + len(results),
-			CurrentStep:    lastStep,
-			StepResults:    string(stepResultsJSON),
-		}); err != nil {
-			slog.Warn("runbook runner: failed to update run for approval", "err", err)
-		}
-		updatedJob, getErr := repo.GetOpsRunbookRun(ctx, job.ID)
-		if getErr != nil {
-			slog.Warn("runbook runner: failed to get run after approval pause", "err", getErr)
-		}
-		emit("ops.job.updated", map[string]any{
-			keyGlobalRev: time.Now().UTC().UnixMilli(),
-			keyJob:       updatedJob,
-		})
-		return
-	}
-
-	errMsg := ""
-	if execErr := execResult.Err(); execErr != nil {
-		errMsg = execErr.Error()
-	}
-	lastStep := ""
-	if len(results) > 0 {
-		lastStep = results[len(results)-1].Title
-	}
-	stepResultsJSON, marshalErr := json.Marshal(accumulated)
-	if marshalErr != nil {
-		slog.Warn("runbook runner: failed to marshal final step results", "err", marshalErr)
-	}
-
-	finCtx, finCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer finCancel()
-	finishRun(finCtx, repo, emit, params, resumeFromStep+1+len(results), lastStep, errMsg, string(stepResultsJSON), definition.WebhookURL)
-}
-
 func executionDefinition(job store.OpsRunbookRun) (*store.OpsRunbookExecutionSnapshot, error) {
 	if job.Definition == nil {
 		return nil, errors.New("execution receipt is missing")
@@ -523,22 +389,4 @@ func executionDefinition(job store.OpsRunbookRun) (*store.OpsRunbookExecutionSna
 		return nil, errors.New("execution receipt does not match the runbook")
 	}
 	return job.Definition, nil
-}
-
-func executionSteps(source []store.OpsRunbookStep) []Step {
-	steps := make([]Step, len(source))
-	for i, step := range source {
-		steps[i] = Step{
-			Type:            step.Type,
-			Title:           step.Title,
-			Command:         step.Command,
-			Script:          step.Script,
-			Description:     step.Description,
-			ContinueOnError: step.ContinueOnError,
-			Timeout:         step.Timeout,
-			Retries:         step.Retries,
-			RetryDelay:      step.RetryDelay,
-		}
-	}
-	return steps
 }

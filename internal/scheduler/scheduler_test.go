@@ -2,12 +2,15 @@ package scheduler
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/opus-domini/sentinel/internal/events"
+	"github.com/opus-domini/sentinel/internal/runbook"
 	"github.com/opus-domini/sentinel/internal/store"
 )
 
@@ -22,11 +25,24 @@ func testStore(t *testing.T) *store.Store {
 	return st
 }
 
+func newTestScheduler(t *testing.T, st *store.Store, opts Options) *Service {
+	t.Helper()
+	mgr := runbook.NewManager(st, nil, func(eventType string, payload map[string]any) {
+		if opts.EventHub != nil {
+			opts.EventHub.Publish(events.NewEvent(eventType, payload))
+		}
+	}, 5, func(context.Context, string, ...string) (string, error) {
+		return "ok", nil
+	})
+	t.Cleanup(func() { mgr.Shutdown(context.Background()) })
+	return New(st, mgr, opts)
+}
+
 func TestNew_DefaultTickInterval(t *testing.T) {
 	t.Parallel()
 	st := testStore(t)
 
-	svc := New(st, st, Options{})
+	svc := newTestScheduler(t, st, Options{})
 	if svc.opts.TickInterval != defaultTickInterval {
 		t.Fatalf("expected %v, got %v", defaultTickInterval, svc.opts.TickInterval)
 	}
@@ -36,7 +52,7 @@ func TestNew_CustomTickInterval(t *testing.T) {
 	t.Parallel()
 	st := testStore(t)
 
-	svc := New(st, st, Options{TickInterval: 10 * time.Second})
+	svc := newTestScheduler(t, st, Options{TickInterval: 10 * time.Second})
 	if svc.opts.TickInterval != 10*time.Second {
 		t.Fatalf("expected 10s, got %v", svc.opts.TickInterval)
 	}
@@ -46,7 +62,7 @@ func TestNew_NegativeTickInterval(t *testing.T) {
 	t.Parallel()
 	st := testStore(t)
 
-	svc := New(st, st, Options{TickInterval: -1 * time.Second})
+	svc := newTestScheduler(t, st, Options{TickInterval: -1 * time.Second})
 	if svc.opts.TickInterval != defaultTickInterval {
 		t.Fatalf("expected default %v, got %v", defaultTickInterval, svc.opts.TickInterval)
 	}
@@ -55,7 +71,7 @@ func TestNew_NegativeTickInterval(t *testing.T) {
 func TestComputeNextRun_CronAdvances(t *testing.T) {
 	t.Parallel()
 	st := testStore(t)
-	svc := New(st, st, Options{})
+	svc := newTestScheduler(t, st, Options{})
 
 	sched := store.OpsSchedule{
 		ScheduleType: "cron",
@@ -83,7 +99,7 @@ func TestComputeNextRun_CronAdvances(t *testing.T) {
 func TestComputeNextRun_OnceDisables(t *testing.T) {
 	t.Parallel()
 	st := testStore(t)
-	svc := New(st, st, Options{})
+	svc := newTestScheduler(t, st, Options{})
 
 	sched := store.OpsSchedule{
 		ScheduleType: "once",
@@ -101,7 +117,7 @@ func TestComputeNextRun_OnceDisables(t *testing.T) {
 func TestComputeNextRun_InvalidCron(t *testing.T) {
 	t.Parallel()
 	st := testStore(t)
-	svc := New(st, st, Options{})
+	svc := newTestScheduler(t, st, Options{})
 
 	sched := store.OpsSchedule{
 		ScheduleType: "cron",
@@ -121,7 +137,7 @@ func TestComputeNextRun_InvalidCron(t *testing.T) {
 func TestComputeNextRun_InvalidTimezone(t *testing.T) {
 	t.Parallel()
 	st := testStore(t)
-	svc := New(st, st, Options{})
+	svc := newTestScheduler(t, st, Options{})
 
 	sched := store.OpsSchedule{
 		ScheduleType: "cron",
@@ -146,7 +162,7 @@ const neverFiringCron = "0 0 30 2 *"
 func TestComputeNextRun_NeverFiringCron(t *testing.T) {
 	t.Parallel()
 	st := testStore(t)
-	svc := New(st, st, Options{})
+	svc := newTestScheduler(t, st, Options{})
 
 	sched := store.OpsSchedule{
 		ScheduleType: "cron",
@@ -166,7 +182,7 @@ func TestComputeNextRun_NeverFiringCron(t *testing.T) {
 func TestTick_NeverFiringCronScheduleDisabled(t *testing.T) {
 	t.Parallel()
 	st := testStore(t)
-	svc := New(st, st, Options{})
+	svc := newTestScheduler(t, st, Options{})
 
 	ctx := context.Background()
 
@@ -191,7 +207,7 @@ func TestTick_NeverFiringCronScheduleDisabled(t *testing.T) {
 	}
 
 	svc.tick(ctx)
-	svc.wg.Wait()
+	svc.WaitIdle()
 
 	got := findSchedule(t, st, sched.ID)
 	if got.Enabled {
@@ -205,7 +221,7 @@ func TestTick_NeverFiringCronScheduleDisabled(t *testing.T) {
 func TestRecomputeNextRun_InvalidCronDisables(t *testing.T) {
 	t.Parallel()
 	st := testStore(t)
-	svc := New(st, st, Options{})
+	svc := newTestScheduler(t, st, Options{})
 
 	ctx := context.Background()
 
@@ -241,7 +257,7 @@ func TestRecomputeNextRun_InvalidCronDisables(t *testing.T) {
 func TestExecuteDueSchedule_DisablesOnUnmetRequiredParameters(t *testing.T) {
 	t.Parallel()
 	st := testStore(t)
-	svc := New(st, st, Options{})
+	svc := newTestScheduler(t, st, Options{})
 
 	ctx := context.Background()
 
@@ -270,7 +286,7 @@ func TestExecuteDueSchedule_DisablesOnUnmetRequiredParameters(t *testing.T) {
 	}
 
 	svc.tick(ctx)
-	svc.wg.Wait()
+	svc.WaitIdle()
 
 	runs, err := st.ListOpsRunbookRuns(ctx, 10)
 	if err != nil {
@@ -307,7 +323,7 @@ func findSchedule(t *testing.T, st *store.Store, id string) store.OpsSchedule {
 func TestTick_NoDueSchedules(t *testing.T) {
 	t.Parallel()
 	st := testStore(t)
-	svc := New(st, st, Options{})
+	svc := newTestScheduler(t, st, Options{})
 
 	ctx := context.Background()
 
@@ -331,6 +347,10 @@ func (r *failingScheduleUpdateRepo) ListDueSchedules(context.Context, time.Time,
 	return nil, nil
 }
 
+func (r *failingScheduleUpdateRepo) GetOpsSchedule(context.Context, string) (store.OpsSchedule, error) {
+	return store.OpsSchedule{}, sql.ErrNoRows
+}
+
 func (r *failingScheduleUpdateRepo) GetOpsRunbook(_ context.Context, id string) (store.OpsRunbook, error) {
 	return store.OpsRunbook{ID: id, Name: "runbook"}, nil
 }
@@ -349,38 +369,63 @@ func (r *failingScheduleUpdateRepo) UpdateScheduleLastRun(context.Context, strin
 	return errors.New("update failed")
 }
 
-type schedulerRunbookRepo struct{}
-
-func (schedulerRunbookRepo) UpdateOpsRunbookRun(_ context.Context, update store.OpsRunbookRunUpdate) (store.OpsRunbookRun, error) {
-	return store.OpsRunbookRun{
-		ID:        update.RunID,
-		RunbookID: "runbook-1",
-		Status:    update.Status,
-	}, nil
+type stubRunbookExecutor struct {
+	maxConcurrent int
 }
 
-func (schedulerRunbookRepo) GetOpsRunbook(_ context.Context, id string) (store.OpsRunbook, error) {
-	return store.OpsRunbook{ID: id, Name: "runbook", Enabled: true}, nil
+func (e stubRunbookExecutor) MaxConcurrent() int {
+	if e.maxConcurrent <= 0 {
+		return 5
+	}
+	return e.maxConcurrent
 }
 
-func (schedulerRunbookRepo) GetOpsRunbookRun(_ context.Context, id string) (store.OpsRunbookRun, error) {
-	return store.OpsRunbookRun{ID: id, RunbookID: "runbook-1", Status: "succeeded"}, nil
+func (stubRunbookExecutor) IsStopping() bool { return false }
+
+func (stubRunbookExecutor) StartScheduled(
+	_ context.Context,
+	rb store.OpsRunbook,
+	_ map[string]string,
+	onCreated func(context.Context, store.OpsRunbookRun),
+	onFinish func(context.Context, string, string),
+	onRelease func(),
+) (store.OpsRunbookRun, error) {
+	job := store.OpsRunbookRun{ID: "job-1", RunbookID: rb.ID}
+	if onCreated != nil {
+		onCreated(context.Background(), job)
+	}
+	if onFinish != nil {
+		onFinish(context.Background(), job.ID, store.OpsRunbookStatusSucceeded)
+	}
+	if onRelease != nil {
+		onRelease()
+	}
+	return job, nil
 }
 
-func TestExecuteRunbookHandlesScheduleUpdateError(t *testing.T) {
+func (stubRunbookExecutor) EnqueueScheduled(
+	_ store.OpsRunbookRun,
+	onFinish func(context.Context, string),
+	onRelease func(),
+) error {
+	if onFinish != nil {
+		onFinish(context.Background(), store.OpsRunbookStatusSucceeded)
+	}
+	if onRelease != nil {
+		onRelease()
+	}
+	return nil
+}
+
+func (stubRunbookExecutor) WaitIdle() {}
+
+func TestRecordScheduleCompletionHandlesUpdateError(t *testing.T) {
 	t.Parallel()
 
 	repo := &failingScheduleUpdateRepo{}
-	svc := New(repo, schedulerRunbookRepo{}, Options{})
+	svc := New(repo, stubRunbookExecutor{}, Options{})
 
-	svc.executeRunbook(context.Background(), store.OpsRunbookRun{
-		ID:        "job-1",
-		RunbookID: "runbook-1",
-		Definition: &store.OpsRunbookExecutionSnapshot{
-			SchemaVersion: 1,
-			RunbookID:     "runbook-1",
-		},
-	}, "schedule-1")
+	svc.recordScheduleCompletion(context.Background(), "schedule-1", "job-1", store.OpsRunbookStatusSucceeded)
 
 	if repo.updateCalls != 1 {
 		t.Fatalf("UpdateScheduleLastRun calls = %d, want 1", repo.updateCalls)
@@ -395,6 +440,10 @@ type busyTargetScheduleRepo struct {
 
 func (r *busyTargetScheduleRepo) ListDueSchedules(context.Context, time.Time, int) ([]store.OpsSchedule, error) {
 	return nil, nil
+}
+
+func (r *busyTargetScheduleRepo) GetOpsSchedule(context.Context, string) (store.OpsSchedule, error) {
+	return store.OpsSchedule{}, sql.ErrNoRows
 }
 
 func (r *busyTargetScheduleRepo) GetOpsRunbook(_ context.Context, id string) (store.OpsRunbook, error) {
@@ -423,7 +472,7 @@ func TestDueScheduleRecordsTargetBusyAfterAdvancingNextRun(t *testing.T) {
 	t.Parallel()
 
 	repo := &busyTargetScheduleRepo{}
-	svc := New(repo, schedulerRunbookRepo{}, Options{})
+	svc := New(repo, stubRunbookExecutor{}, Options{})
 	svc.executeDueSchedule(context.Background(), store.OpsSchedule{
 		ID:           "schedule-1",
 		RunbookID:    "runbook-1",
@@ -444,7 +493,7 @@ func TestTick_DueScheduleCreatesRun(t *testing.T) {
 	t.Parallel()
 	st := testStore(t)
 	hub := events.NewHub()
-	svc := New(st, st, Options{EventHub: hub})
+	svc := newTestScheduler(t, st, Options{EventHub: hub})
 
 	ctx := context.Background()
 
@@ -493,13 +542,13 @@ func TestTick_DueScheduleCreatesRun(t *testing.T) {
 	}
 
 	// Wait for the async goroutine to complete so the store can close cleanly.
-	svc.wg.Wait()
+	svc.WaitIdle()
 }
 
 func TestTick_DisabledRunbookIsNotRun(t *testing.T) {
 	t.Parallel()
 	st := testStore(t)
-	svc := New(st, st, Options{})
+	svc := newTestScheduler(t, st, Options{})
 
 	ctx := context.Background()
 
@@ -526,7 +575,7 @@ func TestTick_DisabledRunbookIsNotRun(t *testing.T) {
 	}
 
 	svc.tick(ctx)
-	svc.wg.Wait()
+	svc.WaitIdle()
 
 	runs, err := st.ListOpsRunbookRuns(ctx, 10)
 	if err != nil {
@@ -556,7 +605,7 @@ func TestTick_DisabledRunbookIsNotRun(t *testing.T) {
 func TestTick_SkipsScheduleAlreadyInFlight(t *testing.T) {
 	t.Parallel()
 	st := testStore(t)
-	svc := New(st, st, Options{EventHub: events.NewHub()})
+	svc := newTestScheduler(t, st, Options{EventHub: events.NewHub()})
 	ctx := context.Background()
 
 	rb, err := st.InsertOpsRunbook(ctx, store.OpsRunbookWrite{Name: "overlap-test", Enabled: true})
@@ -602,13 +651,13 @@ func TestTick_SkipsScheduleAlreadyInFlight(t *testing.T) {
 		t.Fatalf("expected exactly one run after release, got %d", len(runs))
 	}
 
-	svc.wg.Wait()
+	svc.WaitIdle()
 }
 
 func TestTick_FutureScheduleNotTriggered(t *testing.T) {
 	t.Parallel()
 	st := testStore(t)
-	svc := New(st, st, Options{})
+	svc := newTestScheduler(t, st, Options{})
 
 	ctx := context.Background()
 
@@ -649,7 +698,7 @@ func TestCatchUpMissedRuns_WithinWindow(t *testing.T) {
 	t.Parallel()
 	st := testStore(t)
 	hub := events.NewHub()
-	svc := New(st, st, Options{EventHub: hub})
+	svc := newTestScheduler(t, st, Options{EventHub: hub})
 
 	ctx := context.Background()
 
@@ -686,13 +735,13 @@ func TestCatchUpMissedRuns_WithinWindow(t *testing.T) {
 		t.Fatal("expected a catch-up run within the 24h window")
 	}
 
-	svc.wg.Wait()
+	svc.WaitIdle()
 }
 
 func TestCatchUpMissedRuns_BeyondWindow(t *testing.T) {
 	t.Parallel()
 	st := testStore(t)
-	svc := New(st, st, Options{})
+	svc := newTestScheduler(t, st, Options{})
 
 	ctx := context.Background()
 
@@ -756,7 +805,7 @@ func TestCatchUpMissedRuns_BeyondWindow(t *testing.T) {
 func TestCatchUpMissedRuns_DisabledScheduleSkipped(t *testing.T) {
 	t.Parallel()
 	st := testStore(t)
-	svc := New(st, st, Options{})
+	svc := newTestScheduler(t, st, Options{})
 
 	ctx := context.Background()
 
@@ -796,7 +845,7 @@ func TestCatchUpMissedRuns_DisabledScheduleSkipped(t *testing.T) {
 func TestCatchUpMissedRuns_OnceScheduleBeyondWindowDisabled(t *testing.T) {
 	t.Parallel()
 	st := testStore(t)
-	svc := New(st, st, Options{})
+	svc := newTestScheduler(t, st, Options{})
 
 	ctx := context.Background()
 
@@ -844,7 +893,7 @@ func TestCronRecurrence_AfterRunCompletion(t *testing.T) {
 	t.Parallel()
 	st := testStore(t)
 	hub := events.NewHub()
-	svc := New(st, st, Options{EventHub: hub})
+	svc := newTestScheduler(t, st, Options{EventHub: hub})
 
 	ctx := context.Background()
 
@@ -875,7 +924,7 @@ func TestCronRecurrence_AfterRunCompletion(t *testing.T) {
 	svc.tick(ctx)
 
 	// Wait for the async run to complete, including its OnFinish store write.
-	svc.wg.Wait()
+	svc.WaitIdle()
 
 	// Verify: schedule must still be enabled AND have a valid future next_run_at.
 	schedules, err := st.ListOpsSchedules(ctx)
@@ -915,7 +964,7 @@ func TestOnceSchedule_DisabledAfterRunCompletion(t *testing.T) {
 	t.Parallel()
 	st := testStore(t)
 	hub := events.NewHub()
-	svc := New(st, st, Options{EventHub: hub})
+	svc := newTestScheduler(t, st, Options{EventHub: hub})
 
 	ctx := context.Background()
 
@@ -941,7 +990,7 @@ func TestOnceSchedule_DisabledAfterRunCompletion(t *testing.T) {
 	}
 
 	svc.tick(ctx)
-	svc.wg.Wait()
+	svc.WaitIdle()
 
 	schedules, err := st.ListOpsSchedules(ctx)
 	if err != nil {
@@ -964,7 +1013,7 @@ func TestOnceSchedule_DisabledAfterRunCompletion(t *testing.T) {
 func TestTick_StaleScheduleRecomputed(t *testing.T) {
 	t.Parallel()
 	st := testStore(t)
-	svc := New(st, st, Options{})
+	svc := newTestScheduler(t, st, Options{})
 
 	ctx := context.Background()
 
@@ -1026,7 +1075,7 @@ func TestPublish_NilHub(t *testing.T) {
 	t.Parallel()
 	st := testStore(t)
 
-	svc := New(st, st, Options{EventHub: nil})
+	svc := newTestScheduler(t, st, Options{EventHub: nil})
 	// Should not panic.
 	svc.publish("test.event", map[string]any{"key": "value"})
 }
@@ -1053,6 +1102,10 @@ func (r *listCountingRepo) ListDueSchedules(context.Context, time.Time, int) ([]
 	return nil, nil
 }
 
+func (r *listCountingRepo) GetOpsSchedule(context.Context, string) (store.OpsSchedule, error) {
+	return store.OpsSchedule{}, sql.ErrNoRows
+}
+
 func (r *listCountingRepo) GetOpsRunbook(_ context.Context, id string) (store.OpsRunbook, error) {
 	return store.OpsRunbook{ID: id}, nil
 }
@@ -1072,7 +1125,7 @@ func (r *listCountingRepo) UpdateScheduleLastRun(context.Context, string, string
 func TestStartStop(t *testing.T) {
 	t.Parallel()
 	repo := &listCountingRepo{calls: make(chan struct{}, 4)}
-	svc := New(repo, schedulerRunbookRepo{}, Options{TickInterval: 10 * time.Millisecond})
+	svc := New(repo, stubRunbookExecutor{}, Options{TickInterval: 10 * time.Millisecond})
 
 	ctx := context.Background()
 
@@ -1113,7 +1166,7 @@ func TestExecuteDueSchedule_AutoHealsOrphanRunbook(t *testing.T) {
 	ctx := context.Background()
 	hub := events.NewHub()
 
-	svc := New(st, st, Options{TickInterval: time.Hour, EventHub: hub})
+	svc := newTestScheduler(t, st, Options{TickInterval: time.Hour, EventHub: hub})
 
 	// Create a schedule pointing to a nonexistent runbook.
 	due := time.Now().UTC().Add(-1 * time.Minute).Format(time.RFC3339)
@@ -1154,5 +1207,124 @@ func TestExecuteDueSchedule_AutoHealsOrphanRunbook(t *testing.T) {
 	}
 	if got.NextRunAt != "" {
 		t.Fatalf("orphan schedule next_run_at should be empty, got %q", got.NextRunAt)
+	}
+}
+
+func TestTriggerSharesRunbookConcurrencyAndOverlapGuard(t *testing.T) {
+	t.Parallel()
+
+	st := testStore(t)
+	ctx := context.Background()
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var startOnce sync.Once
+	mgr := runbook.NewManager(st, nil, nil, 1, func(runCtx context.Context, _ string, _ ...string) (string, error) {
+		startOnce.Do(func() { close(started) })
+		select {
+		case <-release:
+			return "ok", nil
+		case <-runCtx.Done():
+			return "", runCtx.Err()
+		}
+	})
+	t.Cleanup(func() {
+		close(release)
+		mgr.Shutdown(context.Background())
+	})
+	svc := New(st, mgr, Options{EventHub: events.NewHub()})
+
+	rb1, err := st.InsertOpsRunbook(ctx, store.OpsRunbookWrite{
+		Name:    "manual-holder",
+		Enabled: true,
+		Steps:   []store.OpsRunbookStep{{Type: "run", Title: "Hold", Command: "true"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rb2, err := st.InsertOpsRunbook(ctx, store.OpsRunbookWrite{
+		Name:    "scheduled-target",
+		Enabled: true,
+		Steps:   []store.OpsRunbookStep{{Type: "run", Title: "Run", Command: "true"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sched, err := st.InsertOpsSchedule(ctx, store.OpsScheduleWrite{
+		RunbookID:    rb2.ID,
+		Name:         "shared-limit-sched",
+		ScheduleType: "cron",
+		CronExpr:     "*/5 * * * *",
+		Timezone:     "UTC",
+		Enabled:      true,
+		NextRunAt:    time.Now().UTC().Add(time.Hour).Format(time.RFC3339),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Occupy the single concurrency slot via a manual run.
+	if _, err := mgr.Start(ctx, rb1.ID, nil); err != nil {
+		t.Fatalf("mgr.Start: %v", err)
+	}
+	<-started
+
+	// Triggering a schedule must respect the shared limit and fail immediately.
+	if _, err := svc.Trigger(ctx, sched.ID); !errors.Is(err, runbook.ErrTooManyExecutions) {
+		t.Fatalf("Trigger() while slot busy error = %v, want ErrTooManyExecutions", err)
+	}
+
+	// Overlap guard: while the schedule is claimed, Trigger returns ErrScheduleBusy.
+	if !svc.claimSchedule(sched.ID) {
+		t.Fatal("claimSchedule failed")
+	}
+	if _, err := svc.Trigger(ctx, sched.ID); !errors.Is(err, ErrScheduleBusy) {
+		t.Fatalf("Trigger() while schedule in flight error = %v, want ErrScheduleBusy", err)
+	}
+	svc.releaseSchedule(sched.ID)
+}
+
+func TestTriggerDisablesNeverFiringCron(t *testing.T) {
+	t.Parallel()
+
+	st := testStore(t)
+	ctx := context.Background()
+	svc := newTestScheduler(t, st, Options{EventHub: events.NewHub()})
+
+	rb, err := st.InsertOpsRunbook(ctx, store.OpsRunbookWrite{
+		Name:    "never-fires-manual",
+		Enabled: true,
+		Steps:   []store.OpsRunbookStep{{Type: "run", Title: "Run", Command: "true"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sched, err := st.InsertOpsSchedule(ctx, store.OpsScheduleWrite{
+		RunbookID:    rb.ID,
+		Name:         "never-fires-manual-sched",
+		ScheduleType: "cron",
+		CronExpr:     neverFiringCron,
+		Timezone:     "UTC",
+		Enabled:      true,
+		NextRunAt:    time.Now().UTC().Add(time.Hour).Format(time.RFC3339),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := svc.Trigger(ctx, sched.ID); err != nil {
+		t.Fatalf("Trigger: %v", err)
+	}
+	svc.WaitIdle()
+
+	got, err := st.GetOpsSchedule(ctx, sched.ID)
+	if err != nil {
+		t.Fatalf("GetOpsSchedule: %v", err)
+	}
+	if got.Enabled {
+		t.Fatal("never-firing cron schedule should be disabled after manual trigger")
+	}
+	if got.NextRunAt != "" {
+		t.Fatalf("next_run_at = %q, want empty", got.NextRunAt)
 	}
 }

@@ -121,7 +121,7 @@ func TestManagerSharesValidationExecutionAndEventOrdering(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if finished.Status != runnerStatusSucceeded {
+	if finished.Status != store.OpsRunbookStatusSucceeded {
 		t.Fatalf("run status = %q, want succeeded", finished.Status)
 	}
 	if finished.Source != store.OpsRunbookRunSourceRunbooks ||
@@ -144,7 +144,7 @@ func TestManagerSharesValidationExecutionAndEventOrdering(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	if len(statuses) < 2 || statuses[0] != "queued" || statuses[len(statuses)-1] != runnerStatusSucceeded {
+	if len(statuses) < 2 || statuses[0] != "queued" || statuses[len(statuses)-1] != store.OpsRunbookStatusSucceeded {
 		t.Fatalf("event statuses = %q", statuses)
 	}
 }
@@ -211,8 +211,8 @@ func TestManagerApprovePreservesOriginalStartedAt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if finished.Status != runnerStatusSucceeded {
-		t.Fatalf("finished status = %q, want %q", finished.Status, runnerStatusSucceeded)
+	if finished.Status != store.OpsRunbookStatusSucceeded {
+		t.Fatalf("finished status = %q, want %q", finished.Status, store.OpsRunbookStatusSucceeded)
 	}
 	if finished.StartedAt != originalStart {
 		t.Fatalf("startedAt = %q, want %q preserved across approval", finished.StartedAt, originalStart)
@@ -311,5 +311,41 @@ func TestManagerRejectsSecondActiveExecutionForSameTarget(t *testing.T) {
 	}
 	if len(runs) != 1 {
 		t.Fatalf("runs = %d, want 1", len(runs))
+	}
+}
+
+func TestManagerRejectsRunsAfterShutdown(t *testing.T) {
+	t.Parallel()
+
+	st, err := store.New(filepath.Join(t.TempDir(), "sentinel.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	manager := NewManager(st, nil, nil, 1, func(context.Context, string, ...string) (string, error) {
+		return "ok", nil
+	})
+	rb, _, err := manager.Create(context.Background(), store.OpsRunbookWrite{
+		Name:  "Shutdown test",
+		Steps: []store.OpsRunbookStep{{Type: "run", Title: "Run", Command: "true"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	manager.Shutdown(context.Background())
+
+	if !manager.IsStopping() {
+		t.Fatal("IsStopping() = false after Shutdown")
+	}
+	if _, err := manager.Start(context.Background(), rb.ID, nil); !errors.Is(err, ErrShuttingDown) {
+		t.Fatalf("Start() after Shutdown error = %v, want ErrShuttingDown", err)
+	}
+	if _, err := manager.StartScheduled(context.Background(), rb, nil, nil, nil, nil); !errors.Is(err, ErrShuttingDown) {
+		t.Fatalf("StartScheduled() after Shutdown error = %v, want ErrShuttingDown", err)
+	}
+	if err := manager.EnqueueScheduled(store.OpsRunbookRun{ID: "run-1"}, nil, nil); !errors.Is(err, ErrShuttingDown) {
+		t.Fatalf("EnqueueScheduled() after Shutdown error = %v, want ErrShuttingDown", err)
 	}
 }

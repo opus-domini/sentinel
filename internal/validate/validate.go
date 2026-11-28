@@ -60,21 +60,24 @@ var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month 
 // CronExpression validates a 5-field cron expression (or @descriptor).
 // Returns nil when the expression is valid.
 func CronExpression(expr string) error {
+	_, err := ParseCron(expr)
+	return err
+}
+
+// ParseCron validates and parses a 5-field cron expression (or @descriptor).
+// Unsupported schedule prefixes (@every, TZ=, CRON_TZ=) are rejected so every
+// caller enforces the same policy as CronExpression.
+func ParseCron(expr string) (cron.Schedule, error) {
 	trimmed := strings.TrimSpace(expr)
 	upper := strings.ToUpper(trimmed)
 	if strings.HasPrefix(trimmed, "@every") || strings.HasPrefix(upper, "TZ=") || strings.HasPrefix(upper, "CRON_TZ=") {
-		return fmt.Errorf("invalid cron expression: unsupported schedule prefix")
+		return nil, fmt.Errorf("invalid cron expression: unsupported schedule prefix")
 	}
-	_, err := cronParser.Parse(expr)
+	sched, err := cronParser.Parse(expr)
 	if err != nil {
-		return fmt.Errorf("invalid cron expression: %w", err)
+		return nil, fmt.Errorf("invalid cron expression: %w", err)
 	}
-	return nil
-}
-
-// ParseCron parses a cron expression and returns the schedule.
-func ParseCron(expr string) (cron.Schedule, error) {
-	return cronParser.Parse(expr)
+	return sched, nil
 }
 
 // Timezone validates an IANA timezone string.

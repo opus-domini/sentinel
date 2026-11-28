@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/opus-domini/sentinel/internal/events"
+	"github.com/opus-domini/sentinel/internal/runbook"
+	"github.com/opus-domini/sentinel/internal/scheduler"
 	"github.com/opus-domini/sentinel/internal/security"
 	opsplane "github.com/opus-domini/sentinel/internal/services"
 	"github.com/opus-domini/sentinel/internal/store"
@@ -319,19 +321,23 @@ func TestNowRoutesRequireAuthenticationAndRestrictMethods(t *testing.T) {
 	mux := http.NewServeMux()
 	guard := security.New("secret", nil, security.CookieSecureAuto)
 	st := newTestStore(t)
+	hub := events.NewHub()
+	ops := &mockOpsControlPlane{}
+	rbMgr := runbook.NewManager(st, ops, func(eventType string, payload map[string]any) {
+		hub.Publish(events.NewEvent(eventType, payload))
+	}, 1, nil)
 	configService, settings := newTestSettings(t, nil)
-	h := Register(
-		mux,
-		guard,
-		st,
-		&mockOpsControlPlane{},
-		events.NewHub(),
-		"test",
-		configService,
-		settings,
-		1,
-		nil,
-	)
+	h := Register(mux, Options{
+		Guard:         guard,
+		Store:         st,
+		Ops:           ops,
+		Events:        hub,
+		Version:       "test",
+		ConfigService: configService,
+		Settings:      settings,
+		Runbooks:      rbMgr,
+		Schedules:     scheduler.New(st, rbMgr, scheduler.Options{EventHub: hub}),
+	})
 	h.tmux = &mockTmux{}
 	t.Cleanup(func() { h.Shutdown(context.Background()) })
 

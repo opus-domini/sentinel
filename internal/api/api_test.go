@@ -21,6 +21,7 @@ import (
 	"github.com/opus-domini/sentinel/internal/daemon"
 	"github.com/opus-domini/sentinel/internal/events"
 	"github.com/opus-domini/sentinel/internal/runbook"
+	"github.com/opus-domini/sentinel/internal/scheduler"
 	"github.com/opus-domini/sentinel/internal/security"
 	opsplane "github.com/opus-domini/sentinel/internal/services"
 	"github.com/opus-domini/sentinel/internal/store"
@@ -461,8 +462,6 @@ func newTestHandler(t *testing.T, tm *mockTmux) (*Handler, *store.Store) {
 	if tm == nil {
 		tm = &mockTmux{}
 	}
-	runCtx, runCancel := context.WithCancel(context.Background())
-	t.Cleanup(runCancel)
 	configService, settings := newTestSettings(t, nil)
 	h := &Handler{
 		guard:         guard,
@@ -474,10 +473,9 @@ func newTestHandler(t *testing.T, tm *mockTmux) (*Handler, *store.Store) {
 		deployments: func() ([]daemon.Deployment, error) {
 			return nil, nil
 		},
-		runCtx:    runCtx,
-		runCancel: runCancel,
 	}
-	h.runbooks = runbook.NewManager(st, h.ops, h.emitEvent, 5, testRunbookCommandRunner)
+	h.runbooks = runbook.NewManager(st, h.ops, h.emit, 5, testRunbookCommandRunner)
+	h.schedules = scheduler.New(st, h.runbooks, scheduler.Options{})
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
@@ -489,7 +487,8 @@ func newTestHandler(t *testing.T, tm *mockTmux) (*Handler, *store.Store) {
 func replaceRunbookManager(t *testing.T, h *Handler, st *store.Store, maxConcurrent int) {
 	t.Helper()
 	h.runbooks.Shutdown(context.Background())
-	h.runbooks = runbook.NewManager(st, h.ops, h.emitEvent, maxConcurrent, testRunbookCommandRunner)
+	h.runbooks = runbook.NewManager(st, h.ops, h.emit, maxConcurrent, testRunbookCommandRunner)
+	h.schedules = scheduler.New(st, h.runbooks, scheduler.Options{EventHub: h.events})
 }
 
 func testRunbookCommandRunner(_ context.Context, _ string, args ...string) (string, error) {
@@ -505,20 +504,24 @@ func TestRegisterRoutesThroughMux(t *testing.T) {
 	mux := http.NewServeMux()
 	guard := security.New("secret", []string{"http://allowed.test"}, security.CookieSecureAuto)
 	st := newTestStore(t)
+	hub := events.NewHub()
+	ops := &mockOpsControlPlane{}
+	rbMgr := runbook.NewManager(st, ops, func(eventType string, payload map[string]any) {
+		hub.Publish(events.NewEvent(eventType, payload))
+	}, 1, nil)
 	settingsContent := "[server]\ntimezone = \"America/Sao_Paulo\"\nlocale = \"pt-BR\"\n"
 	configService, settings := newTestSettings(t, &settingsContent)
-	h := Register(
-		mux,
-		guard,
-		st,
-		&mockOpsControlPlane{},
-		events.NewHub(),
-		"test-version",
-		configService,
-		settings,
-		1,
-		nil,
-	)
+	h := Register(mux, Options{
+		Guard:         guard,
+		Store:         st,
+		Ops:           ops,
+		Events:        hub,
+		Version:       "test-version",
+		ConfigService: configService,
+		Settings:      settings,
+		Runbooks:      rbMgr,
+		Schedules:     scheduler.New(st, rbMgr, scheduler.Options{EventHub: hub}),
+	})
 	t.Cleanup(func() {
 		h.Shutdown(context.Background())
 	})
@@ -3976,7 +3979,7 @@ func TestRunOpsRunbookReturnsTargetBusyConflict(t *testing.T) {
 	h.runbooks.Shutdown(context.Background())
 	started := make(chan struct{})
 	release := make(chan struct{})
-	h.runbooks = runbook.NewManager(st, h.ops, h.emitEvent, 2, func(ctx context.Context, _ string, _ ...string) (string, error) {
+	h.runbooks = runbook.NewManager(st, h.ops, h.emit, 2, func(ctx context.Context, _ string, _ ...string) (string, error) {
 		select {
 		case <-started:
 		default:
@@ -5080,7 +5083,7 @@ func TestTriggerScheduleFinalisesState(t *testing.T) {
 	}
 
 	// Wait for async run to complete.
-	h.wg.Wait()
+	h.runbooks.WaitIdle()
 
 	// Reload schedule and verify state is terminal.
 	schedules, err := st.ListOpsSchedules(ctx)
@@ -5098,10 +5101,10 @@ func TestTriggerScheduleFinalisesState(t *testing.T) {
 		t.Fatal("schedule not found after trigger")
 		return // unreachable; helps staticcheck prove got != nil
 	}
-	if got.LastRunStatus == stateRunning {
+	if got.LastRunStatus == store.OpsRunbookStatusRunning {
 		t.Fatalf("schedule stuck in running; expected terminal status")
 	}
-	if got.LastRunStatus != stateSucceeded && got.LastRunStatus != stateFailed {
+	if got.LastRunStatus != store.OpsRunbookStatusSucceeded && got.LastRunStatus != store.OpsRunbookStatusFailed {
 		t.Fatalf("schedule last_run_status = %q, want succeeded or failed", got.LastRunStatus)
 	}
 	if !got.Enabled {
@@ -5169,7 +5172,7 @@ func TestTriggerOnceScheduleDisabledAfterManualRun(t *testing.T) {
 		t.Fatalf("triggerSchedule status = %d, want 202; body=%s", w.Code, w.Body.String())
 	}
 
-	h.wg.Wait()
+	h.runbooks.WaitIdle()
 
 	schedules, err := st.ListOpsSchedules(ctx)
 	if err != nil {
@@ -5186,7 +5189,7 @@ func TestTriggerOnceScheduleDisabledAfterManualRun(t *testing.T) {
 		t.Fatal("schedule not found after trigger")
 		return // unreachable; helps staticcheck prove got != nil
 	}
-	if got.LastRunStatus == stateRunning {
+	if got.LastRunStatus == store.OpsRunbookStatusRunning {
 		t.Fatalf("once schedule stuck in running; expected terminal status")
 	}
 }
@@ -5308,7 +5311,7 @@ func TestTriggerCronScheduleRecomputesNextRunAt(t *testing.T) {
 		t.Fatalf("triggerSchedule status = %d, want 202; body=%s", w.Code, w.Body.String())
 	}
 
-	h.wg.Wait()
+	h.runbooks.WaitIdle()
 
 	// Verify next_run_at was recomputed to the future (not the stale value).
 	schedules, err := st.ListOpsSchedules(ctx)

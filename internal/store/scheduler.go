@@ -88,7 +88,7 @@ func (s *Store) InsertOpsSchedule(ctx context.Context, w OpsScheduleWrite) (OpsS
 	if err != nil {
 		return OpsSchedule{}, err
 	}
-	return s.getOpsScheduleByID(ctx, id)
+	return s.GetOpsSchedule(ctx, id)
 }
 
 // UpdateOpsSchedule updates an existing schedule.
@@ -108,7 +108,7 @@ func (s *Store) UpdateOpsSchedule(ctx context.Context, w OpsScheduleWrite) (OpsS
 	if n == 0 {
 		return OpsSchedule{}, sql.ErrNoRows
 	}
-	return s.getOpsScheduleByID(ctx, w.ID)
+	return s.GetOpsSchedule(ctx, w.ID)
 }
 
 // DeleteOpsSchedule removes a schedule by ID.
@@ -148,7 +148,8 @@ func (s *Store) UpdateScheduleLastRun(ctx context.Context, id, lastRunAt, lastRu
 	return err
 }
 
-func (s *Store) getOpsScheduleByID(ctx context.Context, id string) (OpsSchedule, error) {
+// GetOpsSchedule returns one schedule by ID.
+func (s *Store) GetOpsSchedule(ctx context.Context, id string) (OpsSchedule, error) {
 	row := s.db.QueryRowContext(ctx,
 		`SELECT id, runbook_id, name, schedule_type, cron_expr, timezone,
 		        run_at, enabled, last_run_at, last_run_status, next_run_at,
@@ -160,17 +161,10 @@ func (s *Store) getOpsScheduleByID(ctx context.Context, id string) (OpsSchedule,
 func scanOpsSchedules(rows *sql.Rows) ([]OpsSchedule, error) {
 	var out []OpsSchedule
 	for rows.Next() {
-		var sched OpsSchedule
-		var enabled int
-		if err := rows.Scan(
-			&sched.ID, &sched.RunbookID, &sched.Name,
-			&sched.ScheduleType, &sched.CronExpr, &sched.Timezone,
-			&sched.RunAt, &enabled, &sched.LastRunAt, &sched.LastRunStatus,
-			&sched.NextRunAt, &sched.CreatedAt, &sched.UpdatedAt,
-		); err != nil {
+		sched, err := scanOpsSchedule(rows)
+		if err != nil {
 			return nil, err
 		}
-		sched.Enabled = enabled != 0
 		out = append(out, sched)
 	}
 	return out, rows.Err()

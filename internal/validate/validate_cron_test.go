@@ -62,6 +62,9 @@ func TestParseCron(t *testing.T) {
 	}{
 		{"valid_every_minute", "* * * * *", false},
 		{"valid_descriptor", "@hourly", false},
+		{"descriptor_every_rejected", "@every 1h", true},
+		{"tz_rejected", "TZ=UTC 0 0 * * *", true},
+		{"cron_tz_rejected", "CRON_TZ=UTC 0 0 * * *", true},
 		{"invalid_expression", "bad", true},
 		{"empty", "", true},
 	}

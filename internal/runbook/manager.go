@@ -15,9 +15,13 @@ import (
 
 const defaultMaxConcurrentRuns = 5
 
-// ErrTooManyExecutions is returned when the shared manual-execution limit is
-// full across HTTP and MCP callers.
+// ErrTooManyExecutions is returned when the shared execution limit is full
+// across HTTP, MCP, and schedule triggers.
 var ErrTooManyExecutions = errors.New("too many concurrent runbook executions")
+
+// ErrShuttingDown is returned when a run cannot start because the manager is
+// shutting down.
+var ErrShuttingDown = errors.New("runbook manager is shutting down")
 
 // ErrInvalidDefinition is returned when a runbook definition is not valid.
 var ErrInvalidDefinition = errors.New("invalid runbook definition")
@@ -56,9 +60,11 @@ type ManagerRepo interface {
 	UpdateOpsRunbook(ctx context.Context, write store.OpsRunbookWrite) (store.OpsRunbook, error)
 	CreateOpsRunbookRun(ctx context.Context, write store.OpsRunbookRunWrite) (store.OpsRunbookRun, error)
 	DeleteOpsRunbook(ctx context.Context, id, expectedName string) (store.OpsRunbookDeleteResult, error)
+	DeleteOpsRunbookRun(ctx context.Context, runID string) error
 }
 
-// Manager owns the shared manual runbook control plane used by HTTP and MCP.
+// Manager owns the single runbook control plane shared by HTTP, MCP, and the
+// periodic scheduler.
 type Manager struct {
 	repo          ManagerRepo
 	targets       TargetCatalog
@@ -68,6 +74,12 @@ type Manager struct {
 	cancel        context.CancelFunc
 	sem           chan struct{}
 	wg            sync.WaitGroup
+
+	// stopping (under stoppingMu) makes wg.Add and Shutdown's wg.Wait mutually
+	// exclusive, so no concurrent request or schedule tick can register a new
+	// run after Shutdown began waiting.
+	stoppingMu sync.Mutex
+	stopping   bool
 }
 
 // NewManager creates a shared runbook manager.
@@ -85,6 +97,35 @@ func NewManager(repo ManagerRepo, targets TargetCatalog, emit EmitFunc, maxConcu
 		cancel:        cancel,
 		sem:           make(chan struct{}, maxConcurrent),
 	}
+}
+
+// MaxConcurrent returns the configured concurrency limit shared by manual and
+// scheduled executions.
+func (m *Manager) MaxConcurrent() int {
+	if m == nil {
+		return defaultMaxConcurrentRuns
+	}
+	return cap(m.sem)
+}
+
+// IsStopping reports whether Shutdown has been initiated.
+func (m *Manager) IsStopping() bool {
+	if m == nil {
+		return true
+	}
+	m.stoppingMu.Lock()
+	defer m.stoppingMu.Unlock()
+	return m.stopping
+}
+
+func (m *Manager) beginRun() bool {
+	m.stoppingMu.Lock()
+	defer m.stoppingMu.Unlock()
+	if m.stopping {
+		return false
+	}
+	m.wg.Add(1)
+	return true
 }
 
 // List returns every persisted runbook.
@@ -182,6 +223,15 @@ func (m *Manager) GetRun(ctx context.Context, id string) (store.OpsRunbookRun, e
 	return m.repo.GetOpsRunbookRun(ctx, id)
 }
 
+// DeleteRun removes a completed runbook execution. Active runs are rejected by
+// the store with store.ErrOpsRunbookActive.
+func (m *Manager) DeleteRun(ctx context.Context, id string) error {
+	if m == nil || m.repo == nil {
+		return errors.New("runbook manager is unavailable")
+	}
+	return m.repo.DeleteOpsRunbookRun(ctx, id)
+}
+
 // Start validates parameters, persists a run, and launches it asynchronously.
 func (m *Manager) Start(ctx context.Context, runbookID string, params map[string]string) (store.OpsRunbookRun, error) {
 	return m.start(ctx, runbookID, params, store.OpsRunbookRunSourceRunbooks)
@@ -193,9 +243,121 @@ func (m *Manager) StartFromNow(ctx context.Context, runbookID string, params map
 	return m.start(ctx, runbookID, params, store.OpsRunbookRunSourceNow)
 }
 
+// StartScheduled creates and launches a manually triggered scheduled run under
+// the shared concurrency limit. It fails immediately with ErrTooManyExecutions
+// when all slots are busy or ErrShuttingDown when Shutdown is active. When
+// onCreated is non-nil it runs synchronously after the run is persisted and
+// before the execution goroutine starts.
+func (m *Manager) StartScheduled(
+	ctx context.Context,
+	rb store.OpsRunbook,
+	params map[string]string,
+	onCreated func(context.Context, store.OpsRunbookRun),
+	onFinish func(context.Context, string, string),
+	onRelease func(),
+) (store.OpsRunbookRun, error) {
+	if m == nil || m.repo == nil {
+		return store.OpsRunbookRun{}, errors.New("runbook manager is unavailable")
+	}
+	if m.IsStopping() {
+		return store.OpsRunbookRun{}, ErrShuttingDown
+	}
+	if !m.acquire() {
+		return store.OpsRunbookRun{}, ErrTooManyExecutions
+	}
+	release := true
+	defer func() {
+		if release {
+			m.release()
+		}
+	}()
+
+	now := time.Now().UTC()
+	job, err := m.repo.CreateOpsRunbookRun(ctx, store.OpsRunbookRunWrite{
+		Definition: rb,
+		Source:     store.OpsRunbookRunSourceScheduler,
+		Parameters: params,
+		At:         now,
+	})
+	if err != nil {
+		if errors.Is(err, store.ErrOpsRunbookTargetBusy) {
+			return store.OpsRunbookRun{}, ErrTargetBusy
+		}
+		return store.OpsRunbookRun{}, err
+	}
+
+	if !m.beginRun() {
+		return store.OpsRunbookRun{}, ErrShuttingDown
+	}
+	if onCreated != nil {
+		onCreated(ctx, job)
+	}
+	emitJobUpdate(m.emitEvent, now.UnixMilli(), job)
+	go func() {
+		defer m.wg.Done()
+		defer m.release()
+		if onRelease != nil {
+			defer onRelease()
+		}
+		var finishCb func(context.Context, string)
+		if onFinish != nil {
+			finishCb = func(finishCtx context.Context, status string) {
+				onFinish(finishCtx, job.ID, status)
+			}
+		}
+		Run(m.ctx, m.repo, m.emitEvent, RunParams{
+			Job:           job,
+			StepTimeout:   defaultStepTimeout,
+			CommandRunner: m.commandRunner,
+			OnFinish:      finishCb,
+		})
+	}()
+	release = false
+	return job, nil
+}
+
+// EnqueueScheduled runs a periodic scheduled run under the manager's shared
+// concurrency semaphore (waiting for capacity until the run starts or the
+// manager shuts down). When EnqueueScheduled returns nil, onRelease is
+// guaranteed to run when the spawned goroutine exits.
+func (m *Manager) EnqueueScheduled(
+	job store.OpsRunbookRun,
+	onFinish func(context.Context, string),
+	onRelease func(),
+) error {
+	if m == nil || m.repo == nil {
+		return errors.New("runbook manager is unavailable")
+	}
+	if !m.beginRun() {
+		return ErrShuttingDown
+	}
+	go func() {
+		defer m.wg.Done()
+		if onRelease != nil {
+			defer onRelease()
+		}
+		select {
+		case m.sem <- struct{}{}:
+			defer m.release()
+		case <-m.ctx.Done():
+			return
+		}
+		Run(m.ctx, m.repo, m.emitEvent, RunParams{
+			Job:           job,
+			StepTimeout:   defaultStepTimeout,
+			CommandRunner: m.commandRunner,
+			OnFinish:      onFinish,
+		})
+	}()
+	return nil
+}
+
 func (m *Manager) start(ctx context.Context, runbookID string, params map[string]string, source string) (store.OpsRunbookRun, error) {
 	if m == nil || m.repo == nil {
 		return store.OpsRunbookRun{}, errors.New("runbook manager is unavailable")
+	}
+	if m.IsStopping() {
+		return store.OpsRunbookRun{}, ErrShuttingDown
 	}
 	if !m.acquire() {
 		return store.OpsRunbookRun{}, ErrTooManyExecutions
@@ -232,17 +394,16 @@ func (m *Manager) start(ctx context.Context, runbookID string, params map[string
 		return store.OpsRunbookRun{}, err
 	}
 
-	m.emitEvent("ops.job.updated", map[string]any{
-		keyGlobalRev: now.UnixMilli(),
-		keyJob:       job,
-	})
-	m.wg.Add(1)
+	if !m.beginRun() {
+		return store.OpsRunbookRun{}, ErrShuttingDown
+	}
+	emitJobUpdate(m.emitEvent, now.UnixMilli(), job)
 	go func() {
 		defer m.wg.Done()
 		defer m.release()
 		Run(m.ctx, m.repo, m.emitEvent, RunParams{
 			Job:           job,
-			StepTimeout:   30 * time.Second,
+			StepTimeout:   defaultStepTimeout,
 			CommandRunner: m.commandRunner,
 		})
 	}()
@@ -254,6 +415,9 @@ func (m *Manager) start(ctx context.Context, runbookID string, params map[string
 func (m *Manager) Approve(ctx context.Context, runID string) (store.OpsRunbookRun, error) {
 	if m == nil || m.repo == nil {
 		return store.OpsRunbookRun{}, errors.New("runbook manager is unavailable")
+	}
+	if m.IsStopping() {
+		return store.OpsRunbookRun{}, ErrShuttingDown
 	}
 	job, err := m.repo.GetOpsRunbookRun(ctx, runID)
 	if err != nil {
@@ -281,7 +445,7 @@ func (m *Manager) Approve(ctx context.Context, runID string) (store.OpsRunbookRu
 	// the receipt must report when the run began, not when it was approved.
 	running, err := m.repo.UpdateOpsRunbookRun(ctx, store.OpsRunbookRunUpdate{
 		RunID:          job.ID,
-		Status:         runnerStatusRunning,
+		Status:         store.OpsRunbookStatusRunning,
 		CompletedSteps: approvalStep + 1,
 		CurrentStep:    job.CurrentStep,
 		FromStatus:     store.OpsRunbookStatusWaitingApproval,
@@ -293,17 +457,16 @@ func (m *Manager) Approve(ctx context.Context, runID string) (store.OpsRunbookRu
 		return store.OpsRunbookRun{}, err
 	}
 
-	m.emitEvent("ops.job.updated", map[string]any{
-		keyGlobalRev: now.UnixMilli(),
-		keyJob:       running,
-	})
-	m.wg.Add(1)
+	if !m.beginRun() {
+		return store.OpsRunbookRun{}, ErrShuttingDown
+	}
+	emitJobUpdate(m.emitEvent, now.UnixMilli(), running)
 	go func() {
 		defer m.wg.Done()
 		defer m.release()
 		ResumeRun(m.ctx, m.repo, m.emitEvent, RunParams{
 			Job:           running,
-			StepTimeout:   30 * time.Second,
+			StepTimeout:   defaultStepTimeout,
 			CommandRunner: m.commandRunner,
 		}, approvalStep)
 	}()
@@ -326,7 +489,7 @@ func (m *Manager) Reject(ctx context.Context, runID string) (store.OpsRunbookRun
 	now := time.Now().UTC()
 	updated, err := m.repo.UpdateOpsRunbookRun(ctx, store.OpsRunbookRunUpdate{
 		RunID:          runID,
-		Status:         runnerStatusFailed,
+		Status:         store.OpsRunbookStatusFailed,
 		CompletedSteps: job.CompletedSteps,
 		CurrentStep:    job.CurrentStep,
 		Error:          "approval rejected",
@@ -339,10 +502,7 @@ func (m *Manager) Reject(ctx context.Context, runID string) (store.OpsRunbookRun
 		}
 		return store.OpsRunbookRun{}, err
 	}
-	m.emitEvent("ops.job.updated", map[string]any{
-		keyGlobalRev: now.UnixMilli(),
-		keyJob:       updated,
-	})
+	emitJobUpdate(m.emitEvent, now.UnixMilli(), updated)
 	return updated, nil
 }
 
@@ -427,11 +587,15 @@ func (m *Manager) WaitIdle() {
 	}
 }
 
-// Shutdown cancels manager-owned executions and waits for them to finish.
+// Shutdown stops accepting new runs, cancels manager-owned executions, and
+// waits for them to finish.
 func (m *Manager) Shutdown(ctx context.Context) {
 	if m == nil {
 		return
 	}
+	m.stoppingMu.Lock()
+	m.stopping = true
+	m.stoppingMu.Unlock()
 	m.cancel()
 	done := make(chan struct{})
 	go func() {
@@ -447,12 +611,12 @@ func (m *Manager) Shutdown(ctx context.Context) {
 // IsTerminalStatus reports whether a run no longer executes or waits for
 // approval.
 func IsTerminalStatus(status string) bool {
-	return status == runnerStatusSucceeded || status == runnerStatusFailed
+	return status == store.OpsRunbookStatusSucceeded || status == store.OpsRunbookStatusFailed
 }
 
 // IsWaitingApproval reports whether a run is paused for human approval.
 func IsWaitingApproval(status string) bool {
-	return status == runnerStatusWaitingApproval
+	return status == store.OpsRunbookStatusWaitingApproval
 }
 
 var _ ManagerRepo = (*store.Store)(nil)

@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/opus-domini/sentinel/internal/events"
+	"github.com/opus-domini/sentinel/internal/runbook"
+	"github.com/opus-domini/sentinel/internal/scheduler"
 	"github.com/opus-domini/sentinel/internal/security"
 	"github.com/opus-domini/sentinel/internal/store"
 	"github.com/opus-domini/sentinel/internal/tmux"
@@ -332,8 +334,23 @@ func TestRegisterAddsRoutesAndShutsDown(t *testing.T) {
 	mux := http.NewServeMux()
 	guard := security.New("", nil, security.CookieSecureAuto)
 	st := newTestStore(t)
+	hub := events.NewHub()
+	ops := &mockOpsControlPlane{}
+	rbMgr := runbook.NewManager(st, ops, func(eventType string, payload map[string]any) {
+		hub.Publish(events.NewEvent(eventType, payload))
+	}, 2, nil)
 	configService, settings := newTestSettings(t, nil)
-	h := Register(mux, guard, st, &mockOpsControlPlane{}, events.NewHub(), "v1", configService, settings, 2, nil)
+	h := Register(mux, Options{
+		Guard:         guard,
+		Store:         st,
+		Ops:           ops,
+		Events:        hub,
+		Version:       "v1",
+		ConfigService: configService,
+		Settings:      settings,
+		Runbooks:      rbMgr,
+		Schedules:     scheduler.New(st, rbMgr, scheduler.Options{EventHub: hub}),
+	})
 	if h == nil {
 		t.Fatal("Register returned nil handler")
 	}

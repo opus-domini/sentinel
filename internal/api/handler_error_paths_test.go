@@ -1075,7 +1075,7 @@ func TestTriggerScheduleRefusedAfterShutdown(t *testing.T) {
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want 503; body=%s", w.Code, w.Body.String())
 	}
-	if !h.stopping {
+	if !h.runbooks.IsStopping() {
 		t.Fatal("Shutdown did not latch the stopping gate")
 	}
 }

@@ -5,13 +5,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/opus-domini/sentinel/internal/events"
 	"github.com/opus-domini/sentinel/internal/runbook"
+	"github.com/opus-domini/sentinel/internal/scheduler"
 	"github.com/opus-domini/sentinel/internal/store"
 	"github.com/opus-domini/sentinel/internal/validate"
 )
@@ -34,52 +34,39 @@ func (h *Handler) listSchedules(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (h *Handler) createSchedule(w http.ResponseWriter, r *http.Request) {
-	if h.repo == nil {
-		writeError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "store is unavailable", nil)
-		return
-	}
+type scheduleUpsertRequest struct {
+	RunbookID    string `json:"runbookId"`
+	Name         string `json:"name"`
+	ScheduleType string `json:"scheduleType"`
+	CronExpr     string `json:"cronExpr"`
+	Timezone     string `json:"timezone"`
+	RunAt        string `json:"runAt"`
+	Enabled      bool   `json:"enabled"`
+}
 
-	var req struct {
-		RunbookID    string `json:"runbookId"`
-		Name         string `json:"name"`
-		ScheduleType string `json:"scheduleType"`
-		CronExpr     string `json:"cronExpr"`
-		Timezone     string `json:"timezone"`
-		RunAt        string `json:"runAt"`
-		Enabled      bool   `json:"enabled"`
-	}
+func decodeAndValidateScheduleWrite(ctx context.Context, r *http.Request, repo runbookLookup, id string) (store.OpsScheduleWrite, error) {
+	var req scheduleUpsertRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)
-		return
+		return store.OpsScheduleWrite{}, err
 	}
-
 	if strings.TrimSpace(req.RunbookID) == "" {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "runbookId is required", nil)
-		return
+		return store.OpsScheduleWrite{}, errors.New("runbookId is required")
 	}
 	if strings.TrimSpace(req.Name) == "" {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "name is required", nil)
-		return
+		return store.OpsScheduleWrite{}, errors.New("name is required")
 	}
 	if req.ScheduleType != scheduleTypeCron && req.ScheduleType != scheduleTypeOnce {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "scheduleType must be \"cron\" or \"once\"", nil)
-		return
+		return store.OpsScheduleWrite{}, errors.New("scheduleType must be \"cron\" or \"once\"")
 	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
-	defer cancel()
-
-	nextRunAt, err := validateScheduleRequest(ctx, h.repo, req.RunbookID, req.ScheduleType, req.CronExpr, req.Timezone, req.RunAt)
+	nextRunAt, err := validateScheduleRequest(ctx, repo, req.RunbookID, req.ScheduleType, req.CronExpr, req.Timezone, req.RunAt)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)
-		return
+		return store.OpsScheduleWrite{}, err
 	}
 	if req.Timezone == "" && req.ScheduleType == scheduleTypeCron {
 		req.Timezone = defaultTimezoneUTC
 	}
-
-	schedule, err := h.repo.InsertOpsSchedule(ctx, store.OpsScheduleWrite{
+	return store.OpsScheduleWrite{
+		ID:           id,
 		RunbookID:    req.RunbookID,
 		Name:         req.Name,
 		ScheduleType: req.ScheduleType,
@@ -88,7 +75,25 @@ func (h *Handler) createSchedule(w http.ResponseWriter, r *http.Request) {
 		RunAt:        req.RunAt,
 		Enabled:      req.Enabled,
 		NextRunAt:    nextRunAt,
-	})
+	}, nil
+}
+
+func (h *Handler) createSchedule(w http.ResponseWriter, r *http.Request) {
+	if h.repo == nil {
+		writeError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "store is unavailable", nil)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+
+	write, err := decodeAndValidateScheduleWrite(ctx, r, h.repo, "")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)
+		return
+	}
+
+	schedule, err := h.repo.InsertOpsSchedule(ctx, write)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "STORE_ERROR", "failed to create schedule", nil)
 		return
@@ -115,56 +120,16 @@ func (h *Handler) updateSchedule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req struct {
-		RunbookID    string `json:"runbookId"`
-		Name         string `json:"name"`
-		ScheduleType string `json:"scheduleType"`
-		CronExpr     string `json:"cronExpr"`
-		Timezone     string `json:"timezone"`
-		RunAt        string `json:"runAt"`
-		Enabled      bool   `json:"enabled"`
-	}
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)
-		return
-	}
-
-	if strings.TrimSpace(req.RunbookID) == "" {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "runbookId is required", nil)
-		return
-	}
-	if strings.TrimSpace(req.Name) == "" {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "name is required", nil)
-		return
-	}
-	if req.ScheduleType != scheduleTypeCron && req.ScheduleType != scheduleTypeOnce {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "scheduleType must be \"cron\" or \"once\"", nil)
-		return
-	}
-
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 
-	nextRunAt, err := validateScheduleRequest(ctx, h.repo, req.RunbookID, req.ScheduleType, req.CronExpr, req.Timezone, req.RunAt)
+	write, err := decodeAndValidateScheduleWrite(ctx, r, h.repo, scheduleID)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)
 		return
 	}
-	if req.Timezone == "" && req.ScheduleType == scheduleTypeCron {
-		req.Timezone = defaultTimezoneUTC
-	}
 
-	schedule, err := h.repo.UpdateOpsSchedule(ctx, store.OpsScheduleWrite{
-		ID:           scheduleID,
-		RunbookID:    req.RunbookID,
-		Name:         req.Name,
-		ScheduleType: req.ScheduleType,
-		CronExpr:     req.CronExpr,
-		Timezone:     req.Timezone,
-		RunAt:        req.RunAt,
-		Enabled:      req.Enabled,
-		NextRunAt:    nextRunAt,
-	})
+	schedule, err := h.repo.UpdateOpsSchedule(ctx, write)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			writeError(w, http.StatusNotFound, "SCHEDULE_NOT_FOUND", "schedule not found", nil)
@@ -218,8 +183,8 @@ func (h *Handler) deleteSchedule(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) triggerSchedule(w http.ResponseWriter, r *http.Request) {
-	if h.repo == nil {
-		writeError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "store is unavailable", nil)
+	if h.schedules == nil {
+		writeError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "scheduler is unavailable", nil)
 		return
 	}
 	scheduleID := strings.TrimSpace(r.PathValue(keySchedule))
@@ -231,123 +196,28 @@ func (h *Handler) triggerSchedule(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
 	defer cancel()
 
-	// Fetch the schedule to get the runbook ID.
-	schedules, err := h.repo.ListOpsSchedules(ctx)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "STORE_ERROR", "failed to load schedules", nil)
-		return
-	}
-	var sched *store.OpsSchedule
-	for i := range schedules {
-		if schedules[i].ID == scheduleID {
-			sched = &schedules[i]
-			break
-		}
-	}
-	if sched == nil {
-		writeError(w, http.StatusNotFound, "SCHEDULE_NOT_FOUND", "schedule not found", nil)
-		return
-	}
-
-	now := time.Now().UTC()
-	rb, err := h.repo.GetOpsRunbook(ctx, sched.RunbookID)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "OPS_RUNBOOK_NOT_FOUND", "runbook not found", nil)
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "STORE_ERROR", "failed to load runbook", nil)
-		return
-	}
-	params := runbook.ResolveParams(rb.Parameters, nil)
-	if err := runbook.ValidateParams(rb.Parameters, params); err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_PARAMETERS", err.Error(), nil)
-		return
-	}
-	job, err := h.repo.CreateOpsRunbookRun(ctx, store.OpsRunbookRunWrite{
-		Definition: rb,
-		Source:     store.OpsRunbookRunSourceScheduler,
-		Parameters: params,
-		At:         now,
-	})
+	job, err := h.schedules.Trigger(ctx, scheduleID)
 	if err != nil {
 		switch {
+		case errors.Is(err, scheduler.ErrScheduleNotFound):
+			writeError(w, http.StatusNotFound, "SCHEDULE_NOT_FOUND", "schedule not found", nil)
 		case errors.Is(err, sql.ErrNoRows):
 			writeError(w, http.StatusNotFound, "OPS_RUNBOOK_NOT_FOUND", "runbook not found", nil)
-		case errors.Is(err, store.ErrOpsRunbookTargetBusy):
+		case errors.Is(err, runbook.ErrInvalidParameters):
+			writeError(w, http.StatusBadRequest, "INVALID_PARAMETERS", err.Error(), nil)
+		case errors.Is(err, scheduler.ErrScheduleBusy):
+			writeError(w, http.StatusConflict, "SCHEDULE_BUSY", "schedule is already running", nil)
+		case errors.Is(err, runbook.ErrTargetBusy):
 			writeError(w, http.StatusConflict, "RUNBOOK_TARGET_BUSY", "target service already has an active execution", nil)
+		case errors.Is(err, runbook.ErrTooManyExecutions):
+			writeError(w, http.StatusTooManyRequests, "TOO_MANY_REQUESTS", err.Error(), nil)
+		case errors.Is(err, runbook.ErrShuttingDown):
+			writeError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "server is shutting down", nil)
 		default:
 			writeError(w, http.StatusInternalServerError, "STORE_ERROR", "failed to trigger schedule run", nil)
 		}
 		return
 	}
-
-	// Recompute next_run_at/enabled using the same policy as the scheduler
-	// to avoid re-triggering from a stale past-due value.
-	var finalNextRunAt string
-	var finalEnabled bool
-	switch sched.ScheduleType {
-	case scheduleTypeOnce:
-		finalNextRunAt = ""
-		finalEnabled = false
-	case scheduleTypeCron:
-		loc, locErr := time.LoadLocation(sched.Timezone)
-		if locErr != nil {
-			loc = time.UTC
-		}
-		cronSched, cronErr := validate.ParseCron(sched.CronExpr)
-		if cronErr != nil {
-			slog.Warn("trigger schedule: invalid cron, disabling", keySchedule, scheduleID, "err", cronErr)
-			finalNextRunAt = ""
-			finalEnabled = false
-		} else {
-			finalNextRunAt = cronSched.Next(time.Now().In(loc)).UTC().Format(time.RFC3339)
-			finalEnabled = true
-		}
-	}
-
-	if err := h.repo.UpdateScheduleAfterRun(ctx, scheduleID, now.Format(time.RFC3339), stateRunning, finalNextRunAt, finalEnabled); err != nil {
-		slog.Warn("trigger schedule: update after run failed", keySchedule, scheduleID, "err", err)
-	}
-
-	if !h.beginBackgroundRun() {
-		// The run row stays queued and is reconciled by FailOrphanedRuns on the
-		// next boot, exactly as it would be if the process died here.
-		writeError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "server is shutting down", nil)
-		return
-	}
-	go func() {
-		defer h.wg.Done()
-		runbook.Run(h.runCtx, h.repo, h.emitEvent, runbook.RunParams{
-			Job:         job,
-			StepTimeout: 30 * time.Second,
-			OnFinish: func(ctx context.Context, status string) {
-				finished := time.Now().UTC()
-				// Update only last_run_*; next_run_at/enabled were set at dispatch
-				// and may have been edited during the run.
-				if err := h.repo.UpdateScheduleLastRun(ctx, scheduleID, finished.Format(time.RFC3339), status); err != nil {
-					slog.Warn("trigger schedule: update after completion", keySchedule, scheduleID, "err", err)
-				}
-				h.emit(events.TypeScheduleUpdated, map[string]any{
-					keyAction:   "run_completed",
-					keySchedule: scheduleID,
-					keyJobID:    job.ID,
-					keyStatus:   status,
-				})
-			},
-		})
-	}()
-
-	globalRev := now.UnixMilli()
-	h.emit(events.TypeOpsJob, map[string]any{
-		keyGlobalRev: globalRev,
-		keyJob:       job,
-	})
-	h.emit(events.TypeScheduleUpdated, map[string]any{
-		keyAction:   "triggered",
-		keySchedule: scheduleID,
-		keyJobID:    job.ID,
-	})
 
 	writeData(w, http.StatusAccepted, map[string]any{
 		keyJob: job,
@@ -368,15 +238,9 @@ func validateScheduleRequest(ctx context.Context, repo runbookLookup, runbookID,
 
 	switch scheduleType {
 	case scheduleTypeCron:
-		if err := validate.CronExpression(cronExpr); err != nil {
-			return "", fmt.Errorf("invalid cron expression")
-		}
 		tz := timezone
 		if tz == "" {
 			tz = defaultTimezoneUTC
-		}
-		if err := validate.Timezone(tz); err != nil {
-			return "", fmt.Errorf("invalid timezone")
 		}
 		loc, locErr := time.LoadLocation(tz)
 		if locErr != nil {
@@ -386,7 +250,11 @@ func validateScheduleRequest(ctx context.Context, repo runbookLookup, runbookID,
 		if cronErr != nil {
 			return "", fmt.Errorf("invalid cron expression")
 		}
-		return sched.Next(time.Now().In(loc)).UTC().Format(time.RFC3339), nil
+		next := sched.Next(time.Now().In(loc))
+		if next.IsZero() {
+			return "", fmt.Errorf("cron expression has no upcoming run")
+		}
+		return next.UTC().Format(time.RFC3339), nil
 	case scheduleTypeOnce:
 		parsed, parseErr := time.Parse(time.RFC3339, runAt)
 		if parseErr != nil {

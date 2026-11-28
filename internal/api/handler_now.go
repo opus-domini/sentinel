@@ -273,6 +273,8 @@ func (h *Handler) runNowServiceRunbook(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "NOW_RUNBOOK_NOT_FOUND", "associated runbook no longer exists", nil)
 		case errors.Is(err, runbook.ErrTooManyExecutions):
 			writeError(w, http.StatusTooManyRequests, "TOO_MANY_REQUESTS", err.Error(), nil)
+		case errors.Is(err, runbook.ErrShuttingDown):
+			writeError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "server is shutting down", nil)
 		case errors.Is(err, runbook.ErrInvalidParameters):
 			writeError(w, http.StatusBadRequest, "INVALID_PARAMETERS", err.Error(), nil)
 		case errors.Is(err, runbook.ErrTargetBusy):
@@ -292,7 +294,7 @@ func (h *Handler) runNowServiceRunbook(w http.ResponseWriter, r *http.Request) {
 func isNowServiceFailed(services []opsplane.ServiceStatus, name string) bool {
 	for _, service := range services {
 		if service.Name == name {
-			return strings.EqualFold(strings.TrimSpace(service.ActiveState), stateFailed)
+			return strings.EqualFold(strings.TrimSpace(service.ActiveState), "failed")
 		}
 	}
 	return false

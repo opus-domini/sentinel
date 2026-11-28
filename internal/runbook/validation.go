@@ -155,18 +155,3 @@ func validateWebhookURL(raw string) error {
 	}
 	return nil
 }
-
-// ShellWarnings returns non-blocking shell syntax warnings for persisted
-// runbook steps.
-func ShellWarnings(steps []store.OpsRunbookStep) []ShellWarning {
-	inputs := make([]ShellCheckInput, 0, len(steps))
-	for index, step := range steps {
-		switch step.Type {
-		case stepTypeRun:
-			inputs = append(inputs, ShellCheckInput{Step: index, Type: stepTypeRun, Source: step.Command})
-		case stepTypeScript:
-			inputs = append(inputs, ShellCheckInput{Step: index, Type: stepTypeScript, Source: step.Script})
-		}
-	}
-	return ValidateShellSyntaxFromStrings(inputs)
-}

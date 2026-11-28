@@ -9,6 +9,8 @@ import (
 	"os"
 	"os/exec"
 	"time"
+
+	"github.com/opus-domini/sentinel/internal/store"
 )
 
 // StepResult holds the outcome of a single executed step.
@@ -33,18 +35,8 @@ type ProgressFunc func(completedSteps int, currentStep string, result StepResult
 // CommandRunner executes an external command and returns its combined output.
 type CommandRunner func(ctx context.Context, name string, args ...string) (string, error)
 
-// Step describes a single runbook step to execute.
-type Step struct {
-	Type            string `json:"type"`
-	Title           string `json:"title"`
-	Command         string `json:"command,omitempty"`
-	Script          string `json:"script,omitempty"`
-	Description     string `json:"description,omitempty"`
-	ContinueOnError bool   `json:"continueOnError,omitempty"`
-	Timeout         int    `json:"timeout,omitempty"`
-	Retries         int    `json:"retries,omitempty"`
-	RetryDelay      int    `json:"retryDelay,omitempty"`
-}
+// Step is an alias for the canonical persisted runbook step definition.
+type Step = store.OpsRunbookStep
 
 // ExecuteResult holds the outcome of an Execute call, including whether
 // the execution was paused waiting for approval.

@@ -139,8 +139,8 @@ func TestRunPersistsTerminalStateOnCancelledContext(t *testing.T) {
 	// The final update must have a terminal status and finished_at,
 	// even though the context was cancelled before execution started.
 	last := repo.lastUpdate()
-	if last.Status != runnerStatusFailed {
-		t.Errorf("last update status = %q, want %q", last.Status, runnerStatusFailed)
+	if last.Status != store.OpsRunbookStatusFailed {
+		t.Errorf("last update status = %q, want %q", last.Status, store.OpsRunbookStatusFailed)
 	}
 	if last.FinishedAt == "" {
 		t.Error("last update FinishedAt is empty, want non-empty timestamp")
@@ -172,8 +172,8 @@ func TestRunPersistsTerminalStateOnTimeout(t *testing.T) {
 	})
 
 	last := repo.lastUpdate()
-	if last.Status != runnerStatusFailed {
-		t.Errorf("last update status = %q, want %q", last.Status, runnerStatusFailed)
+	if last.Status != store.OpsRunbookStatusFailed {
+		t.Errorf("last update status = %q, want %q", last.Status, store.OpsRunbookStatusFailed)
 	}
 	if last.FinishedAt == "" {
 		t.Error("last update FinishedAt is empty, want non-empty timestamp")
@@ -218,8 +218,8 @@ func TestRunOnFinishReceivesFinalizeContext(t *testing.T) {
 	if onFinishCtxErr != nil {
 		t.Errorf("OnFinish ctx.Err() = %v, want nil (finalize context should not be cancelled)", onFinishCtxErr)
 	}
-	if onFinishStatus != runnerStatusFailed {
-		t.Errorf("OnFinish status = %q, want %q", onFinishStatus, runnerStatusFailed)
+	if onFinishStatus != store.OpsRunbookStatusFailed {
+		t.Errorf("OnFinish status = %q, want %q", onFinishStatus, store.OpsRunbookStatusFailed)
 	}
 }
 
@@ -254,8 +254,8 @@ func TestRunSuccessfulEndToEnd(t *testing.T) {
 	})
 
 	last := repo.lastUpdate()
-	if last.Status != runnerStatusSucceeded {
-		t.Errorf("last update status = %q, want %q", last.Status, runnerStatusSucceeded)
+	if last.Status != store.OpsRunbookStatusSucceeded {
+		t.Errorf("last update status = %q, want %q", last.Status, store.OpsRunbookStatusSucceeded)
 	}
 	if last.FinishedAt == "" {
 		t.Error("last update FinishedAt is empty, want non-empty timestamp")
@@ -263,8 +263,8 @@ func TestRunSuccessfulEndToEnd(t *testing.T) {
 	if last.CurrentStep != "step-1" {
 		t.Errorf("last update CurrentStep = %q, want %q", last.CurrentStep, "step-1")
 	}
-	if onFinishStatus != runnerStatusSucceeded {
-		t.Errorf("OnFinish status = %q, want %q", onFinishStatus, runnerStatusSucceeded)
+	if onFinishStatus != store.OpsRunbookStatusSucceeded {
+		t.Errorf("OnFinish status = %q, want %q", onFinishStatus, store.OpsRunbookStatusSucceeded)
 	}
 }
 
@@ -283,8 +283,8 @@ func TestRunFailsTerminallyWithoutExecutionReceipt(t *testing.T) {
 	})
 
 	last := repo.lastUpdate()
-	if last.Status != runnerStatusFailed {
-		t.Errorf("status = %q, want %q", last.Status, runnerStatusFailed)
+	if last.Status != store.OpsRunbookStatusFailed {
+		t.Errorf("status = %q, want %q", last.Status, store.OpsRunbookStatusFailed)
 	}
 	if last.Error == "" {
 		t.Error("error should be set when the receipt is missing")
@@ -358,8 +358,8 @@ func TestRunDefaultTimeouts(t *testing.T) {
 	})
 
 	last := repo.lastUpdate()
-	if last.Status != runnerStatusSucceeded {
-		t.Errorf("status = %q, want %q", last.Status, runnerStatusSucceeded)
+	if last.Status != store.OpsRunbookStatusSucceeded {
+		t.Errorf("status = %q, want %q", last.Status, store.OpsRunbookStatusSucceeded)
 	}
 }
 
@@ -534,8 +534,8 @@ func TestResumeRunUsesImmutableReceiptAfterDefinitionChanges(t *testing.T) {
 	}, 0)
 
 	last := repo.lastUpdate()
-	if last.Status != runnerStatusSucceeded {
-		t.Fatalf("last status = %q, want %q", last.Status, runnerStatusSucceeded)
+	if last.Status != store.OpsRunbookStatusSucceeded {
+		t.Fatalf("last status = %q, want %q", last.Status, store.OpsRunbookStatusSucceeded)
 	}
 	if last.CompletedSteps != 2 {
 		t.Fatalf("completed steps = %d, want 2", last.CompletedSteps)
@@ -751,7 +751,7 @@ func TestRunApprovalStepPauses(t *testing.T) {
 
 	// The run should be paused at waiting_approval, not finished.
 	last := repo.lastUpdate()
-	if last.Status != runnerStatusWaitingApproval {
-		t.Errorf("last update status = %q, want %q", last.Status, runnerStatusWaitingApproval)
+	if last.Status != store.OpsRunbookStatusWaitingApproval {
+		t.Errorf("last update status = %q, want %q", last.Status, store.OpsRunbookStatusWaitingApproval)
 	}
 }

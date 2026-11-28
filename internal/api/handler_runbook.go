@@ -77,6 +77,8 @@ func (h *Handler) runOpsRunbook(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "OPS_RUNBOOK_NOT_FOUND", "runbook not found", nil)
 		case errors.Is(err, runbook.ErrTooManyExecutions):
 			writeError(w, http.StatusTooManyRequests, "TOO_MANY_REQUESTS", err.Error(), nil)
+		case errors.Is(err, runbook.ErrShuttingDown):
+			writeError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "server is shutting down", nil)
 		case errors.Is(err, runbook.ErrInvalidParameters):
 			writeError(w, http.StatusBadRequest, "INVALID_PARAMETERS", err.Error(), nil)
 		case errors.Is(err, runbook.ErrTargetBusy):
@@ -91,10 +93,6 @@ func (h *Handler) runOpsRunbook(w http.ResponseWriter, r *http.Request) {
 		keyJob:       job,
 		keyGlobalRev: time.Now().UTC().UnixMilli(),
 	})
-}
-
-func (h *Handler) emitEvent(eventType string, payload map[string]any) {
-	h.emit(eventType, payload)
 }
 
 func (h *Handler) opsJob(w http.ResponseWriter, r *http.Request) {
@@ -125,7 +123,7 @@ func (h *Handler) opsJob(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) deleteOpsJob(w http.ResponseWriter, r *http.Request) {
-	if h.repo == nil {
+	if h.repo == nil || h.runbooks == nil {
 		writeError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "store is unavailable", nil)
 		return
 	}
@@ -137,7 +135,7 @@ func (h *Handler) deleteOpsJob(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 
-	if err := h.repo.DeleteOpsRunbookRun(ctx, jobID); err != nil {
+	if err := h.runbooks.DeleteRun(ctx, jobID); err != nil {
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			writeError(w, http.StatusNotFound, "OPS_JOB_NOT_FOUND", "job not found", nil)
@@ -289,6 +287,8 @@ func (h *Handler) approveOpsRunbookRun(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, "INVALID_STATE", err.Error(), nil)
 		case errors.Is(err, runbook.ErrTooManyExecutions):
 			writeError(w, http.StatusTooManyRequests, "TOO_MANY_REQUESTS", err.Error(), nil)
+		case errors.Is(err, runbook.ErrShuttingDown):
+			writeError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "server is shutting down", nil)
 		default:
 			writeError(w, http.StatusInternalServerError, "STORE_ERROR", "failed to resume run", nil)
 		}

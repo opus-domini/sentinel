@@ -3,12 +3,15 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/opus-domini/sentinel/internal/events"
+	"github.com/opus-domini/sentinel/internal/runbook"
+	"github.com/opus-domini/sentinel/internal/scheduler"
 	"github.com/opus-domini/sentinel/internal/security"
 )
 
@@ -145,19 +148,25 @@ func TestContractRemovedSettingsRoutesAreNotMounted(t *testing.T) {
 func newContractMux(t *testing.T) *http.ServeMux {
 	t.Helper()
 	mux := http.NewServeMux()
+	st := newTestStore(t)
+	hub := events.NewHub()
+	ops := &mockOpsControlPlane{}
+	rbMgr := runbook.NewManager(st, ops, func(eventType string, payload map[string]any) {
+		hub.Publish(events.NewEvent(eventType, payload))
+	}, 5, nil)
+	t.Cleanup(func() { rbMgr.Shutdown(context.Background()) })
 	configService, settings := newTestSettings(t, nil)
-	handler := Register(
-		mux,
-		security.New("", nil, security.CookieSecureAuto),
-		newTestStore(t),
-		&mockOpsControlPlane{},
-		events.NewHub(),
-		"test",
-		configService,
-		settings,
-		5,
-		nil,
-	)
+	handler := Register(mux, Options{
+		Guard:         security.New("", nil, security.CookieSecureAuto),
+		Store:         st,
+		Ops:           ops,
+		Events:        hub,
+		Version:       "test",
+		ConfigService: configService,
+		Settings:      settings,
+		Runbooks:      rbMgr,
+		Schedules:     scheduler.New(st, rbMgr, scheduler.Options{EventHub: hub}),
+	})
 	handler.tmux = &mockTmux{}
 	return mux
 }

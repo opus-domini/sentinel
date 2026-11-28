@@ -11,19 +11,15 @@ import (
 )
 
 const (
-	opsRunbookStatusQueued    = "queued"
-	opsRunbookStatusRunning   = "running"
-	opsRunbookStatusSucceeded = "succeeded"
-	opsRunbookStatusFailed    = "failed"
 	// OpsRunbookStatusQueued identifies a run waiting to start.
-	OpsRunbookStatusQueued = opsRunbookStatusQueued
+	OpsRunbookStatusQueued = "queued"
 	// OpsRunbookStatusRunning identifies a run currently executing.
-	OpsRunbookStatusRunning = opsRunbookStatusRunning
+	OpsRunbookStatusRunning = "running"
 	// OpsRunbookStatusSucceeded identifies a completed successful run.
-	OpsRunbookStatusSucceeded = opsRunbookStatusSucceeded
+	OpsRunbookStatusSucceeded = "succeeded"
 	// OpsRunbookStatusFailed identifies a completed failed run.
-	OpsRunbookStatusFailed = opsRunbookStatusFailed
-	// OpsRunbookStatusWaitingApproval identifies the ops runbook status waiting approval value.
+	OpsRunbookStatusFailed = "failed"
+	// OpsRunbookStatusWaitingApproval identifies a run paused for operator approval.
 	OpsRunbookStatusWaitingApproval = "waiting_approval"
 
 	// OpsRunbookRunSourceRunbooks identifies runs started from the Runbooks surface or MCP.
@@ -542,7 +538,7 @@ func (s *Store) DeleteOpsRunbook(ctx context.Context, id, expectedName string) (
 	var active int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM ops_runbook_runs
 		WHERE runbook_id = ? AND status IN (?, ?, ?)`,
-		id, opsRunbookStatusQueued, opsRunbookStatusRunning, OpsRunbookStatusWaitingApproval,
+		id, OpsRunbookStatusQueued, OpsRunbookStatusRunning, OpsRunbookStatusWaitingApproval,
 	).Scan(&active); err != nil {
 		return OpsRunbookDeleteResult{}, err
 	}
@@ -680,7 +676,7 @@ func (s *Store) CreateOpsRunbookRun(ctx context.Context, write OpsRunbookRunWrit
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO ops_runbook_runs (
 		id, runbook_id, runbook_name, status, total_steps, completed_steps, current_step, error, step_results, parameters_used, source, target_kind, target_name, definition_snapshot, created_at, started_at, finished_at
 	) VALUES (?, ?, ?, ?, ?, 0, ?, '', '[]', ?, ?, ?, ?, ?, ?, '', '')`,
-		runID, runbook.ID, runbook.Name, opsRunbookStatusQueued, totalSteps, currentStep,
+		runID, runbook.ID, runbook.Name, OpsRunbookStatusQueued, totalSteps, currentStep,
 		string(paramsJSON), source, targetKind, targetName, string(definitionJSON), now.Format(time.RFC3339),
 	); err != nil {
 		if isOpsRunbookTargetBusyConstraint(err) {
@@ -720,8 +716,8 @@ func (s *Store) FailOrphanedRuns(ctx context.Context) (int64, error) {
 		`UPDATE ops_runbook_runs
 			SET status = ?, error = ?, finished_at = ?
 		  WHERE status IN (?, ?)`,
-		opsRunbookStatusFailed, opsRunbookOrphanError, now,
-		opsRunbookStatusRunning, opsRunbookStatusQueued,
+		OpsRunbookStatusFailed, opsRunbookOrphanError, now,
+		OpsRunbookStatusRunning, OpsRunbookStatusQueued,
 	)
 	if err != nil {
 		return 0, err
@@ -740,7 +736,7 @@ func (s *Store) FailOrphanedRuns(ctx context.Context) (int64, error) {
 				 WHERE ops_runbook_runs.runbook_id = ops_schedules.runbook_id
 				   AND ops_runbook_runs.status = ?
 			)`,
-		opsRunbookStatusFailed, opsRunbookStatusRunning, OpsRunbookStatusWaitingApproval,
+		OpsRunbookStatusFailed, OpsRunbookStatusRunning, OpsRunbookStatusWaitingApproval,
 	); err != nil {
 		return 0, err
 	}
@@ -775,7 +771,7 @@ func (s *Store) DeleteOpsRunbookRun(ctx context.Context, runID string) error {
 		return err
 	}
 	switch status {
-	case opsRunbookStatusQueued, opsRunbookStatusRunning, OpsRunbookStatusWaitingApproval:
+	case OpsRunbookStatusQueued, OpsRunbookStatusRunning, OpsRunbookStatusWaitingApproval:
 		return ErrOpsRunbookActive
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM ops_runbook_runs WHERE id = ?", runID); err != nil {

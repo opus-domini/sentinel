@@ -1,12 +1,15 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
 
 	"github.com/opus-domini/sentinel/internal/events"
+	"github.com/opus-domini/sentinel/internal/runbook"
+	"github.com/opus-domini/sentinel/internal/scheduler"
 	"github.com/opus-domini/sentinel/internal/security"
 	"github.com/opus-domini/sentinel/internal/store"
 )
@@ -51,17 +54,22 @@ func newPerfMux(tb testing.TB) *http.ServeMux {
 
 	mux := http.NewServeMux()
 	configService, settings := newTestSettings(tb, nil)
-	Register(
-		mux,
-		security.New("", nil, security.CookieSecureAuto),
-		st,
-		&mockOpsControlPlane{},
-		events.NewHub(),
-		"test",
-		configService,
-		settings,
-		5,
-		nil,
-	)
+	hub := events.NewHub()
+	ops := &mockOpsControlPlane{}
+	rbMgr := runbook.NewManager(st, ops, func(eventType string, payload map[string]any) {
+		hub.Publish(events.NewEvent(eventType, payload))
+	}, 5, nil)
+	tb.Cleanup(func() { rbMgr.Shutdown(context.Background()) })
+	Register(mux, Options{
+		Guard:         security.New("", nil, security.CookieSecureAuto),
+		Store:         st,
+		Ops:           ops,
+		Events:        hub,
+		Version:       "test",
+		ConfigService: configService,
+		Settings:      settings,
+		Runbooks:      rbMgr,
+		Schedules:     scheduler.New(st, rbMgr, scheduler.Options{EventHub: hub}),
+	})
 	return mux
 }

@@ -244,8 +244,8 @@ func TestCreateOpsRunbookRunWithParameters(t *testing.T) {
 		if run.ParametersUsed["env"] != "prod" {
 			t.Fatalf("parametersUsed[env] = %q, want prod", run.ParametersUsed["env"])
 		}
-		if run.Status != opsRunbookStatusQueued {
-			t.Fatalf("status = %q, want %q", run.Status, opsRunbookStatusQueued)
+		if run.Status != OpsRunbookStatusQueued {
+			t.Fatalf("status = %q, want %q", run.Status, OpsRunbookStatusQueued)
 		}
 
 		// Verify persisted via GetOpsRunbookRun.

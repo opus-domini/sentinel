@@ -21,6 +21,7 @@ import (
 	"github.com/opus-domini/sentinel/internal/config"
 	"github.com/opus-domini/sentinel/internal/events"
 	"github.com/opus-domini/sentinel/internal/runbook"
+	"github.com/opus-domini/sentinel/internal/scheduler"
 	"github.com/opus-domini/sentinel/internal/security"
 	opsplane "github.com/opus-domini/sentinel/internal/services"
 	"github.com/opus-domini/sentinel/internal/store"
@@ -122,8 +123,6 @@ type presenceRepo interface {
 
 type opsJobRepo interface {
 	GetOpsRunbook(ctx context.Context, id string) (store.OpsRunbook, error)
-	CreateOpsRunbookRun(ctx context.Context, write store.OpsRunbookRunWrite) (store.OpsRunbookRun, error)
-	DeleteOpsRunbookRun(ctx context.Context, runID string) error
 }
 
 type opsServiceContextRepo interface {
@@ -139,9 +138,13 @@ type opsScheduleRepo interface {
 	InsertOpsSchedule(ctx context.Context, w store.OpsScheduleWrite) (store.OpsSchedule, error)
 	UpdateOpsSchedule(ctx context.Context, w store.OpsScheduleWrite) (store.OpsSchedule, error)
 	DeleteOpsSchedule(ctx context.Context, id string) error
-	UpdateScheduleAfterRun(ctx context.Context, id, lastRunAt, lastRunStatus, nextRunAt string, enabled bool) error
-	UpdateScheduleLastRun(ctx context.Context, id, lastRunAt, lastRunStatus string) error
 }
+
+type scheduleTrigger interface {
+	Trigger(ctx context.Context, scheduleID string) (store.OpsRunbookRun, error)
+}
+
+var _ scheduleTrigger = (*scheduler.Service)(nil)
 
 type customServicesRepo interface {
 	InsertCustomService(ctx context.Context, svc store.CustomServiceWrite) (store.CustomService, error)
@@ -258,92 +261,63 @@ type Handler struct {
 	// Populated on session create/launch and from session presets.
 	sessionUsers sync.Map // map[sessionName]string
 
-	// runCtx is the parent context for scheduled runbook executions. Cancelled
-	// during Shutdown to signal in-flight scheduled runs.
-	runCtx    context.Context
-	runCancel context.CancelFunc
-	wg        sync.WaitGroup
 	runbooks  *runbook.Manager
-
-	// stopping (under stoppingMu) makes wg.Add and Shutdown's wg.Wait mutually
-	// exclusive, so a request goroutine cannot register background work after
-	// Shutdown began waiting — which sync.WaitGroup reports as misuse.
-	stoppingMu sync.Mutex
-	stopping   bool
+	schedules scheduleTrigger
 }
 
-// beginBackgroundRun registers a background goroutine with the wait group
-// unless the handler is shutting down. It must wrap the matching wg.Done in
-// the spawned goroutine.
-func (h *Handler) beginBackgroundRun() bool {
-	h.stoppingMu.Lock()
-	defer h.stoppingMu.Unlock()
-	if h.stopping {
-		return false
-	}
-	h.wg.Add(1)
-	return true
+// Options configures the HTTP API handler wired by Register.
+type Options struct {
+	Guard         *security.Guard
+	Store         *store.Store
+	Ops           opsControlPlane
+	Events        *events.Hub
+	Version       string
+	ConfigService *config.Service
+	Settings      settingsRuntime
+	Runbooks      *runbook.Manager
+	Schedules     scheduleTrigger
+	Lifecycle     *tmuxlifecycle.Manager
 }
 
 const (
 	defaultDirectorySuggestLimit = 12
 	maxDirectorySuggestLimit     = 64
 	defaultMetaVersion           = "dev"
-	stateRunning                 = "running"
-	stateSucceeded               = "succeeded"
-	stateFailed                  = "failed"
 	scheduleTypeCron             = "cron"
 	scheduleTypeOnce             = "once"
-	stepTypeApproval             = "approval"
 	defaultTimezoneUTC           = "UTC"
 )
 
 func marshalMetadata(v any) string {
 	b, err := json.Marshal(v)
 	if err != nil {
-		slog.Warn("failed to marshal metadata", "error", err)
+		slog.Warn("failed to marshal metadata", "err", err)
 		return "{}"
 	}
 	return string(b)
 }
 
 // Register wires the package routes into the HTTP mux.
-func Register(
-	mux *http.ServeMux,
-	guard *security.Guard,
-	st *store.Store,
-	ops opsControlPlane,
-	eventsHub *events.Hub,
-	version string,
-	configService *config.Service,
-	settings settingsRuntime,
-	runbookMaxConcurrent int,
-	lifecycle *tmuxlifecycle.Manager,
-) *Handler {
-	if runbookMaxConcurrent <= 0 {
-		runbookMaxConcurrent = 5
-	}
-	runCtx, runCancel := context.WithCancel(context.Background())
+func Register(mux *http.ServeMux, opts Options) *Handler {
 	h := &Handler{
-		guard:              guard,
+		guard:              opts.Guard,
 		tmux:               tmux.Service{},
-		ops:                ops,
-		events:             eventsHub,
-		repo:               st,
-		version:            strings.TrimSpace(version),
-		configService:      configService,
-		settings:           settings,
+		ops:                opts.Ops,
+		events:             opts.Events,
+		repo:               opts.Store,
+		version:            strings.TrimSpace(opts.Version),
+		configService:      opts.ConfigService,
+		settings:           opts.Settings,
 		deployments:        installedDeployments,
 		userSwitchMethod:   tmux.UserSwitchMethod,
 		switchCapabilities: userswitch.Capabilities,
 		settingsBindCheck:  preflightSettingsBind,
 		settingsControl:    controlManagedService,
 		settingsRestartIn:  defaultSettingsRestartDelay,
-		lifecycle:          lifecycle,
-		runCtx:             runCtx,
-		runCancel:          runCancel,
+		lifecycle:          opts.Lifecycle,
+		runbooks:           opts.Runbooks,
+		schedules:          opts.Schedules,
 	}
-	h.runbooks = runbook.NewManager(st, ops, h.emitEvent, runbookMaxConcurrent, nil)
 	h.registerMetaRoutes(mux)
 	h.registerNowRoutes(mux)
 	h.registerTmuxRoutes(mux)
@@ -355,37 +329,15 @@ func Register(
 	return h
 }
 
-// Shutdown cancels in-flight runbook goroutines and waits for them.
+// Shutdown drains runbook work attached to the handler when callers shut down
+// the handler directly (for example in tests).
 func (h *Handler) Shutdown(ctx context.Context) {
 	if h == nil {
 		return
 	}
-	h.stoppingMu.Lock()
-	h.stopping = true
-	h.stoppingMu.Unlock()
-	if h.runCancel != nil {
-		h.runCancel()
-	}
 	if h.runbooks != nil {
 		h.runbooks.Shutdown(ctx)
 	}
-	done := make(chan struct{})
-	go func() {
-		h.wg.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-ctx.Done():
-	}
-}
-
-// RunbookManager returns the shared HTTP/MCP runbook control plane.
-func (h *Handler) RunbookManager() *runbook.Manager {
-	if h == nil {
-		return nil
-	}
-	return h.runbooks
 }
 
 func (h *Handler) emit(eventType string, payload map[string]any) {

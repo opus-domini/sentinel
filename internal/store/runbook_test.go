@@ -46,8 +46,8 @@ func TestOpsRunbooksAndRuns(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateOpsRunbookRun: %v", err)
 	}
-	if run.Status != opsRunbookStatusQueued {
-		t.Fatalf("status = %q, want %q", run.Status, opsRunbookStatusQueued)
+	if run.Status != OpsRunbookStatusQueued {
+		t.Fatalf("status = %q, want %q", run.Status, OpsRunbookStatusQueued)
 	}
 	if run.TotalSteps < 1 {
 		t.Fatalf("total steps = %d, want >= 1", run.TotalSteps)
@@ -405,7 +405,7 @@ func TestDeleteOpsRunbook(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, err := s.UpdateOpsRunbookRun(ctx, OpsRunbookRunUpdate{
-			RunID: run.ID, Status: opsRunbookStatusFailed, Error: "finished", FinishedAt: time.Now().UTC().Format(time.RFC3339),
+			RunID: run.ID, Status: OpsRunbookStatusFailed, Error: "finished", FinishedAt: time.Now().UTC().Format(time.RFC3339),
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -463,8 +463,8 @@ func TestCreateOpsRunbookRun(t *testing.T) {
 		if run.RunbookName != "Run Test Runbook" {
 			t.Fatalf("runbookName = %q, want Run Test Runbook", run.RunbookName)
 		}
-		if run.Status != opsRunbookStatusQueued {
-			t.Fatalf("status = %q, want %q", run.Status, opsRunbookStatusQueued)
+		if run.Status != OpsRunbookStatusQueued {
+			t.Fatalf("status = %q, want %q", run.Status, OpsRunbookStatusQueued)
 		}
 		if run.TotalSteps != 2 {
 			t.Fatalf("totalSteps = %d, want 2", run.TotalSteps)
@@ -745,7 +745,7 @@ func TestUpdateOpsRunbookRun(t *testing.T) {
 
 		updated, err := s.UpdateOpsRunbookRun(ctx, OpsRunbookRunUpdate{
 			RunID:          run.ID,
-			Status:         opsRunbookStatusRunning,
+			Status:         OpsRunbookStatusRunning,
 			CompletedSteps: 1,
 			CurrentStep:    "Step 2",
 			StepResults:    string(resultsJSON),
@@ -754,8 +754,8 @@ func TestUpdateOpsRunbookRun(t *testing.T) {
 		if err != nil {
 			t.Fatalf("UpdateOpsRunbookRun: %v", err)
 		}
-		if updated.Status != opsRunbookStatusRunning {
-			t.Fatalf("status = %q, want %q", updated.Status, opsRunbookStatusRunning)
+		if updated.Status != OpsRunbookStatusRunning {
+			t.Fatalf("status = %q, want %q", updated.Status, OpsRunbookStatusRunning)
 		}
 		if updated.CompletedSteps != 1 {
 			t.Fatalf("completedSteps = %d, want 1", updated.CompletedSteps)
@@ -775,7 +775,7 @@ func TestUpdateOpsRunbookRun(t *testing.T) {
 		finished := now.Add(5 * time.Second).Format(time.RFC3339)
 		updated, err := s.UpdateOpsRunbookRun(ctx, OpsRunbookRunUpdate{
 			RunID:          run.ID,
-			Status:         opsRunbookStatusFailed,
+			Status:         OpsRunbookStatusFailed,
 			CompletedSteps: 1,
 			CurrentStep:    "Step 2",
 			Error:          "command failed: exit 1",
@@ -786,8 +786,8 @@ func TestUpdateOpsRunbookRun(t *testing.T) {
 		if err != nil {
 			t.Fatalf("UpdateOpsRunbookRun(failed): %v", err)
 		}
-		if updated.Status != opsRunbookStatusFailed {
-			t.Fatalf("status = %q, want %q", updated.Status, opsRunbookStatusFailed)
+		if updated.Status != OpsRunbookStatusFailed {
+			t.Fatalf("status = %q, want %q", updated.Status, OpsRunbookStatusFailed)
 		}
 		if updated.Error != "command failed: exit 1" {
 			t.Fatalf("error = %q, want 'command failed: exit 1'", updated.Error)
@@ -804,7 +804,7 @@ func TestUpdateOpsRunbookRun(t *testing.T) {
 		resultsJSON, _ := json.Marshal(stepResults)
 		if _, err := s.UpdateOpsRunbookRun(ctx, OpsRunbookRunUpdate{
 			RunID:       run.ID,
-			Status:      opsRunbookStatusRunning,
+			Status:      OpsRunbookStatusRunning,
 			StepResults: string(resultsJSON),
 		}); err != nil {
 			t.Fatalf("seed step results: %v", err)
@@ -812,7 +812,7 @@ func TestUpdateOpsRunbookRun(t *testing.T) {
 
 		updated, err := s.UpdateOpsRunbookRun(ctx, OpsRunbookRunUpdate{
 			RunID:       run.ID,
-			Status:      opsRunbookStatusSucceeded,
+			Status:      OpsRunbookStatusSucceeded,
 			StepResults: "",
 		})
 		if err != nil {
@@ -829,7 +829,7 @@ func TestUpdateOpsRunbookRun(t *testing.T) {
 	t.Run("explicit empty array clears step results", func(t *testing.T) {
 		updated, err := s.UpdateOpsRunbookRun(ctx, OpsRunbookRunUpdate{
 			RunID:       run.ID,
-			Status:      opsRunbookStatusSucceeded,
+			Status:      OpsRunbookStatusSucceeded,
 			StepResults: "[]",
 		})
 		if err != nil {
@@ -843,7 +843,7 @@ func TestUpdateOpsRunbookRun(t *testing.T) {
 	t.Run("empty run ID returns ErrNoRows", func(t *testing.T) {
 		_, err := s.UpdateOpsRunbookRun(ctx, OpsRunbookRunUpdate{
 			RunID:  "",
-			Status: opsRunbookStatusRunning,
+			Status: OpsRunbookStatusRunning,
 		})
 		if !errors.Is(err, sql.ErrNoRows) {
 			t.Fatalf("error = %v, want sql.ErrNoRows", err)
@@ -855,7 +855,7 @@ func TestUpdateOpsRunbookRun(t *testing.T) {
 		started := now.Format(time.RFC3339)
 		if _, err := s.UpdateOpsRunbookRun(ctx, OpsRunbookRunUpdate{
 			RunID:     run.ID,
-			Status:    opsRunbookStatusRunning,
+			Status:    OpsRunbookStatusRunning,
 			StartedAt: started,
 		}); err != nil {
 			t.Fatalf("set startedAt: %v", err)
@@ -865,7 +865,7 @@ func TestUpdateOpsRunbookRun(t *testing.T) {
 		finished := now.Add(10 * time.Second).Format(time.RFC3339)
 		updated, err := s.UpdateOpsRunbookRun(ctx, OpsRunbookRunUpdate{
 			RunID:      run.ID,
-			Status:     opsRunbookStatusSucceeded,
+			Status:     OpsRunbookStatusSucceeded,
 			FinishedAt: finished,
 		})
 		if err != nil {
@@ -885,7 +885,7 @@ func TestUpdateOpsRunbookRun(t *testing.T) {
 		finished := now.Add(10 * time.Second).Format(time.RFC3339)
 		updated, err := s.UpdateOpsRunbookRun(ctx, OpsRunbookRunUpdate{
 			RunID:      run.ID,
-			Status:     opsRunbookStatusSucceeded,
+			Status:     OpsRunbookStatusSucceeded,
 			FinishedAt: "",
 		})
 		if err != nil {
@@ -928,7 +928,7 @@ func TestUpdateOpsRunbookRunFromStatusGuard(t *testing.T) {
 	// First guarded transition wins.
 	if _, err := s.UpdateOpsRunbookRun(ctx, OpsRunbookRunUpdate{
 		RunID:      run.ID,
-		Status:     opsRunbookStatusRunning,
+		Status:     OpsRunbookStatusRunning,
 		FromStatus: OpsRunbookStatusWaitingApproval,
 	}); err != nil {
 		t.Fatalf("first guarded transition: %v", err)
@@ -938,7 +938,7 @@ func TestUpdateOpsRunbookRunFromStatusGuard(t *testing.T) {
 	// waiting_approval, so a concurrent approve/reject cannot double-run it.
 	if _, err := s.UpdateOpsRunbookRun(ctx, OpsRunbookRunUpdate{
 		RunID:      run.ID,
-		Status:     opsRunbookStatusRunning,
+		Status:     OpsRunbookStatusRunning,
 		FromStatus: OpsRunbookStatusWaitingApproval,
 	}); !errors.Is(err, ErrOpsRunbookRunConflict) {
 		t.Fatalf("second guarded transition err = %v, want ErrOpsRunbookRunConflict", err)
@@ -948,8 +948,8 @@ func TestUpdateOpsRunbookRunFromStatusGuard(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetOpsRunbookRun: %v", err)
 	}
-	if got.Status != opsRunbookStatusRunning {
-		t.Fatalf("status = %q, want %q", got.Status, opsRunbookStatusRunning)
+	if got.Status != OpsRunbookStatusRunning {
+		t.Fatalf("status = %q, want %q", got.Status, OpsRunbookStatusRunning)
 	}
 }
 
@@ -975,8 +975,8 @@ func TestDeleteOpsRunbookRun(t *testing.T) {
 
 	t.Run("delete active run is refused", func(t *testing.T) {
 		for _, status := range []string{
-			opsRunbookStatusQueued,
-			opsRunbookStatusRunning,
+			OpsRunbookStatusQueued,
+			OpsRunbookStatusRunning,
 			OpsRunbookStatusWaitingApproval,
 		} {
 			if _, err := s.UpdateOpsRunbookRun(ctx, OpsRunbookRunUpdate{
@@ -997,7 +997,7 @@ func TestDeleteOpsRunbookRun(t *testing.T) {
 	t.Run("delete existing run", func(t *testing.T) {
 		if _, err := s.UpdateOpsRunbookRun(ctx, OpsRunbookRunUpdate{
 			RunID:  run.ID,
-			Status: opsRunbookStatusSucceeded,
+			Status: OpsRunbookStatusSucceeded,
 		}); err != nil {
 			t.Fatalf("UpdateOpsRunbookRun: %v", err)
 		}
@@ -1062,8 +1062,8 @@ func TestCreateOpsRunbookRunErrorPaths(t *testing.T) {
 		if run.TotalSteps != 0 {
 			t.Fatalf("totalSteps = %d, want 0", run.TotalSteps)
 		}
-		if run.Status != opsRunbookStatusQueued {
-			t.Fatalf("status = %q, want %q", run.Status, opsRunbookStatusQueued)
+		if run.Status != OpsRunbookStatusQueued {
+			t.Fatalf("status = %q, want %q", run.Status, OpsRunbookStatusQueued)
 		}
 		if run.CurrentStep != "" {
 			t.Fatalf("currentStep = %q, want empty", run.CurrentStep)
@@ -1222,7 +1222,7 @@ func updateRunningOrphanRun(ctx context.Context, t *testing.T, s *Store, now tim
 	})
 	if _, err := s.UpdateOpsRunbookRun(ctx, OpsRunbookRunUpdate{
 		RunID:          runID,
-		Status:         opsRunbookStatusRunning,
+		Status:         OpsRunbookStatusRunning,
 		CompletedSteps: 1,
 		CurrentStep:    "Restart service",
 		StartedAt:      now.Format(time.RFC3339),
@@ -1256,7 +1256,7 @@ func updateSucceededRun(ctx context.Context, t *testing.T, s *Store, now time.Ti
 
 	if _, err := s.UpdateOpsRunbookRun(ctx, OpsRunbookRunUpdate{
 		RunID:          runID,
-		Status:         opsRunbookStatusSucceeded,
+		Status:         OpsRunbookStatusSucceeded,
 		CompletedSteps: 2,
 		CurrentStep:    "Restart service",
 		StartedAt:      now.Format(time.RFC3339),
@@ -1284,8 +1284,8 @@ func assertQueuedOrphanedRunFailed(ctx context.Context, t *testing.T, s *Store, 
 	if err != nil {
 		t.Fatalf("GetOpsRunbookRun(queued): %v", err)
 	}
-	if q.Status != opsRunbookStatusFailed {
-		t.Fatalf("queued run status = %q, want %q", q.Status, opsRunbookStatusFailed)
+	if q.Status != OpsRunbookStatusFailed {
+		t.Fatalf("queued run status = %q, want %q", q.Status, OpsRunbookStatusFailed)
 	}
 	if q.Error != opsRunbookOrphanError {
 		t.Fatalf("queued run error = %q, want 'interrupted by server restart'", q.Error)
@@ -1305,8 +1305,8 @@ func assertRunningOrphanedRunFailed(ctx context.Context, t *testing.T, s *Store,
 	if err != nil {
 		t.Fatalf("GetOpsRunbookRun(running): %v", err)
 	}
-	if r.Status != opsRunbookStatusFailed {
-		t.Fatalf("running run status = %q, want %q", r.Status, opsRunbookStatusFailed)
+	if r.Status != OpsRunbookStatusFailed {
+		t.Fatalf("running run status = %q, want %q", r.Status, OpsRunbookStatusFailed)
 	}
 	if r.Error != opsRunbookOrphanError {
 		t.Fatalf("running run error = %q, want %q", r.Error, opsRunbookOrphanError)
@@ -1362,8 +1362,8 @@ func assertSucceededRunUntouched(ctx context.Context, t *testing.T, s *Store, ru
 	if err != nil {
 		t.Fatalf("GetOpsRunbookRun(succeeded): %v", err)
 	}
-	if su.Status != opsRunbookStatusSucceeded {
-		t.Fatalf("succeeded run status = %q, want %q", su.Status, opsRunbookStatusSucceeded)
+	if su.Status != OpsRunbookStatusSucceeded {
+		t.Fatalf("succeeded run status = %q, want %q", su.Status, OpsRunbookStatusSucceeded)
 	}
 	if su.Error != "" {
 		t.Fatalf("succeeded run error = %q, want empty", su.Error)
@@ -1412,7 +1412,7 @@ func TestFailOrphanedRunsReconcilesScheduleLastRunStatus(t *testing.T) {
 
 	// Both schedules were stamped "running" at dispatch and the process died.
 	for _, id := range []string{stuck.ID, pending.ID} {
-		if err := s.UpdateScheduleLastRun(ctx, id, now.Format(time.RFC3339), opsRunbookStatusRunning); err != nil {
+		if err := s.UpdateScheduleLastRun(ctx, id, now.Format(time.RFC3339), OpsRunbookStatusRunning); err != nil {
 			t.Fatalf("UpdateScheduleLastRun(%s): %v", id, err)
 		}
 	}
@@ -1441,10 +1441,10 @@ func TestFailOrphanedRunsReconcilesScheduleLastRunStatus(t *testing.T) {
 	for _, sched := range schedules {
 		byID[sched.ID] = sched
 	}
-	if got := byID[stuck.ID].LastRunStatus; got != opsRunbookStatusFailed {
-		t.Fatalf("stuck schedule lastRunStatus = %q, want %q", got, opsRunbookStatusFailed)
+	if got := byID[stuck.ID].LastRunStatus; got != OpsRunbookStatusFailed {
+		t.Fatalf("stuck schedule lastRunStatus = %q, want %q", got, OpsRunbookStatusFailed)
 	}
-	if got := byID[pending.ID].LastRunStatus; got != opsRunbookStatusRunning {
-		t.Fatalf("approval-paused schedule lastRunStatus = %q, want %q", got, opsRunbookStatusRunning)
+	if got := byID[pending.ID].LastRunStatus; got != OpsRunbookStatusRunning {
+		t.Fatalf("approval-paused schedule lastRunStatus = %q, want %q", got, OpsRunbookStatusRunning)
 	}
 }

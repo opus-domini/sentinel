@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -22,85 +23,91 @@ const (
 )
 
 const (
-	defaultTickInterval  = 5 * time.Second
-	defaultMaxConcurrent = 5
-	stepTimeout          = 30 * time.Second
-	catchUpWindow        = 24 * time.Hour
+	defaultTickInterval = 5 * time.Second
+	catchUpWindow       = 24 * time.Hour
+)
+
+var (
+	// ErrScheduleNotFound is returned when a triggered schedule does not exist.
+	ErrScheduleNotFound = errors.New("schedule not found")
+	// ErrScheduleBusy is returned when a schedule already has a run in flight.
+	ErrScheduleBusy = errors.New("schedule is already running")
 )
 
 type schedulerRepo interface {
 	ListDueSchedules(ctx context.Context, now time.Time, limit int) ([]store.OpsSchedule, error)
+	GetOpsSchedule(ctx context.Context, id string) (store.OpsSchedule, error)
 	GetOpsRunbook(ctx context.Context, id string) (store.OpsRunbook, error)
 	CreateOpsRunbookRun(ctx context.Context, write store.OpsRunbookRunWrite) (store.OpsRunbookRun, error)
 	UpdateScheduleAfterRun(ctx context.Context, scheduleID, lastRunAt, lastRunStatus, nextRunAt string, enabled bool) error
 	UpdateScheduleLastRun(ctx context.Context, scheduleID, lastRunAt, lastRunStatus string) error
 }
 
-// Options configures the scheduler service.
-type Options struct {
-	TickInterval  time.Duration
-	MaxConcurrent int
-	EventHub      *events.Hub
+// runbookExecutor is the single shared runbook control plane used for both
+// periodic schedule ticks and manual triggers.
+type runbookExecutor interface {
+	MaxConcurrent() int
+	IsStopping() bool
+	StartScheduled(
+		ctx context.Context,
+		rb store.OpsRunbook,
+		params map[string]string,
+		onCreated func(context.Context, store.OpsRunbookRun),
+		onFinish func(context.Context, string, string),
+		onRelease func(),
+	) (store.OpsRunbookRun, error)
+	EnqueueScheduled(job store.OpsRunbookRun, onFinish func(context.Context, string), onRelease func()) error
+	WaitIdle()
 }
 
-// Service runs scheduled runbook executions on a tick loop.
-type Service struct {
-	repo        schedulerRepo
-	runbookRepo runbook.Repo
-	opts        Options
-	startOnce   sync.Once
-	stopOnce    sync.Once
-	stopFn      context.CancelFunc
-	doneCh      chan struct{}
+var _ runbookExecutor = (*runbook.Manager)(nil)
 
-	// runCtx is the parent context for all spawned runbook goroutines.
-	// Cancelled on Stop to signal in-flight runs.
-	runCtx    context.Context
-	runCancel context.CancelFunc
-	sem       chan struct{}
-	wg        sync.WaitGroup
+// Options configures the scheduler service.
+type Options struct {
+	TickInterval time.Duration
+	EventHub     *events.Hub
+}
+
+// Service runs scheduled runbook executions on a tick loop and exposes manual
+// schedule triggering through the same shared runbook control plane.
+type Service struct {
+	repo      schedulerRepo
+	runbooks  runbookExecutor
+	opts      Options
+	startOnce sync.Once
+	stopOnce  sync.Once
+	stopFn    context.CancelFunc
+	doneCh    chan struct{}
 
 	// inFlight guards against overlapping runs of the same schedule: a schedule
-	// stays claimed for the lifetime of its run, so a tick that sees it still
-	// due (cron interval shorter than the run) skips it instead of double-firing.
-	// stopping (under the same lock) makes wg.Add and Stop's wg.Wait mutually
-	// exclusive, so a tick cannot register a new run after Stop began waiting.
+	// stays claimed for the lifetime of its run, so a tick or manual trigger
+	// that sees it still running skips/rejects instead of double-firing.
+	// stopping (under the same lock) rejects new triggers once Stop begins.
 	inFlightMu sync.Mutex
 	inFlight   map[string]struct{}
 	stopping   bool
 }
 
-// beginRun registers a run goroutine with the wait group unless the scheduler
-// is stopping. It must wrap the matching wg.Done in the spawned goroutine.
-func (s *Service) beginRun() bool {
-	s.inFlightMu.Lock()
-	defer s.inFlightMu.Unlock()
-	if s.stopping {
-		return false
-	}
-	s.wg.Add(1)
-	return true
-}
-
-// New creates a scheduler service.
-func New(r schedulerRepo, rr runbook.Repo, opts Options) *Service {
+// New creates a scheduler service backed by the shared runbook executor.
+func New(r schedulerRepo, runbooks runbookExecutor, opts Options) *Service {
 	if opts.TickInterval <= 0 {
 		opts.TickInterval = defaultTickInterval
 	}
-	maxConc := opts.MaxConcurrent
-	if maxConc <= 0 {
-		maxConc = defaultMaxConcurrent
-	}
-	runCtx, runCancel := context.WithCancel(context.Background())
 	return &Service{
-		repo:        r,
-		runbookRepo: rr,
-		opts:        opts,
-		sem:         make(chan struct{}, maxConc),
-		runCtx:      runCtx,
-		runCancel:   runCancel,
-		inFlight:    make(map[string]struct{}),
+		repo:     r,
+		runbooks: runbooks,
+		opts:     opts,
+		inFlight: make(map[string]struct{}),
 	}
+}
+
+func (s *Service) isStopping() bool {
+	if s == nil {
+		return true
+	}
+	s.inFlightMu.Lock()
+	defer s.inFlightMu.Unlock()
+	return s.stopping
 }
 
 // claimSchedule marks a schedule as running. It returns false when a run for
@@ -131,15 +138,11 @@ func (s *Service) Start(parent context.Context) {
 		ctx, cancel := context.WithCancel(parent)
 		s.stopFn = cancel
 		s.doneCh = make(chan struct{})
-		// Replace default runCtx with one derived from the parent so
-		// that cancellation of the parent propagates to in-flight runs.
-		s.runCancel()
-		s.runCtx, s.runCancel = context.WithCancel(parent)
 
 		go func() {
 			defer close(s.doneCh)
 
-			s.catchUpMissedRuns(ctx)
+			s.processDueSchedules(ctx, true)
 
 			ticker := time.NewTicker(s.opts.TickInterval)
 			defer ticker.Stop()
@@ -148,70 +151,157 @@ func (s *Service) Start(parent context.Context) {
 				case <-ctx.Done():
 					return
 				case <-ticker.C:
-					s.tick(ctx)
+					s.processDueSchedules(ctx, false)
 				}
 			}
 		}()
 	})
 }
 
-// Stop gracefully stops the scheduler service. It cancels the tick loop,
-// signals in-flight runbook goroutines to stop, and waits for them.
+// Stop gracefully stops the scheduler tick loop and prevents further triggers.
+// In-flight runbook executions are drained by the shared runbook.Manager.
 func (s *Service) Stop(ctx context.Context) {
 	if s == nil {
 		return
 	}
 	s.stopOnce.Do(func() {
-		if s.stopFn != nil {
-			s.stopFn()
-		}
-		if s.runCancel != nil {
-			s.runCancel()
-		}
-		// Reject any further run registrations so wg.Add cannot race wg.Wait.
 		s.inFlightMu.Lock()
 		s.stopping = true
 		s.inFlightMu.Unlock()
+		if s.stopFn != nil {
+			s.stopFn()
+		}
 		if s.doneCh == nil {
 			return
 		}
-		// Wait for tick loop.
 		select {
 		case <-s.doneCh:
-		case <-ctx.Done():
-		}
-		// Wait for in-flight runbook goroutines.
-		done := make(chan struct{})
-		go func() {
-			s.wg.Wait()
-			close(done)
-		}()
-		select {
-		case <-done:
 		case <-ctx.Done():
 		}
 	})
 }
 
-func (s *Service) tick(ctx context.Context) {
-	now := time.Now().UTC()
-	maxConc := cap(s.sem)
-	due, err := s.repo.ListDueSchedules(ctx, now, maxConc)
+// WaitIdle waits until all runs launched through the shared runbook executor finish.
+func (s *Service) WaitIdle() {
+	if s != nil && s.runbooks != nil {
+		s.runbooks.WaitIdle()
+	}
+}
+
+// Trigger manually executes one schedule immediately using the same overlap
+// claim, next-run computation, and shared runbook concurrency limit as ticks.
+func (s *Service) Trigger(ctx context.Context, scheduleID string) (store.OpsRunbookRun, error) {
+	if s == nil || s.repo == nil || s.runbooks == nil {
+		return store.OpsRunbookRun{}, errors.New("scheduler is unavailable")
+	}
+	if s.isStopping() || s.runbooks.IsStopping() {
+		return store.OpsRunbookRun{}, runbook.ErrShuttingDown
+	}
+
+	sched, err := s.repo.GetOpsSchedule(ctx, scheduleID)
 	if err != nil {
-		slog.Warn("scheduler list due schedules failed", "err", err)
+		if errors.Is(err, sql.ErrNoRows) {
+			return store.OpsRunbookRun{}, ErrScheduleNotFound
+		}
+		return store.OpsRunbookRun{}, err
+	}
+	if !s.claimSchedule(sched.ID) {
+		return store.OpsRunbookRun{}, ErrScheduleBusy
+	}
+	released := false
+	releaseOnce := func() {
+		if !released {
+			released = true
+			s.releaseSchedule(sched.ID)
+		}
+	}
+	defer func() {
+		if !released {
+			releaseOnce()
+		}
+	}()
+
+	rb, err := s.repo.GetOpsRunbook(ctx, sched.RunbookID)
+	if err != nil {
+		return store.OpsRunbookRun{}, err
+	}
+	params := runbook.ResolveParams(rb.Parameters, nil)
+	if err := runbook.ValidateParams(rb.Parameters, params); err != nil {
+		return store.OpsRunbookRun{}, fmt.Errorf("%w: %w", runbook.ErrInvalidParameters, err)
+	}
+
+	now := time.Now().UTC()
+	nextRunAt, enabled := s.computeNextRun(sched)
+	onCreated := func(createCtx context.Context, job store.OpsRunbookRun) {
+		if updateErr := s.repo.UpdateScheduleAfterRun(createCtx, sched.ID, now.Format(time.RFC3339), store.OpsRunbookStatusRunning, nextRunAt, enabled); updateErr != nil {
+			slog.Warn("trigger schedule: update after run failed", keySchedule, sched.ID, "err", updateErr)
+		}
+		s.publish(events.TypeScheduleUpdated, map[string]any{
+			keyAction:   "triggered",
+			keySchedule: sched.ID,
+			keyJobID:    job.ID,
+		})
+	}
+	onFinish := func(finishCtx context.Context, jobID, status string) {
+		s.recordScheduleCompletion(finishCtx, sched.ID, jobID, status)
+	}
+	// Ownership of the in-flight claim transfers to the spawned goroutine once
+	// StartScheduled succeeds.
+	released = true
+	job, err := s.runbooks.StartScheduled(ctx, rb, params, onCreated, onFinish, func() {
+		s.releaseSchedule(sched.ID)
+	})
+	if err != nil {
+		s.releaseSchedule(sched.ID)
+		return store.OpsRunbookRun{}, err
+	}
+	return job, nil
+}
+
+func (s *Service) tick(ctx context.Context) {
+	s.processDueSchedules(ctx, false)
+}
+
+func (s *Service) catchUpMissedRuns(ctx context.Context) {
+	s.processDueSchedules(ctx, true)
+}
+
+func (s *Service) processDueSchedules(ctx context.Context, logCatchUp bool) {
+	if s.isStopping() || s.runbooks == nil || s.runbooks.IsStopping() {
+		return
+	}
+	now := time.Now().UTC()
+	limit := s.runbooks.MaxConcurrent()
+	due, err := s.repo.ListDueSchedules(ctx, now, limit)
+	if err != nil {
+		if logCatchUp {
+			slog.Warn("scheduler catch-up list failed", "err", err)
+		} else {
+			slog.Warn("scheduler list due schedules failed", "err", err)
+		}
 		return
 	}
 	for _, sched := range due {
 		nextRun, parseErr := time.Parse(time.RFC3339, sched.NextRunAt)
-		if parseErr == nil && now.Sub(nextRun) > catchUpWindow {
+		if parseErr != nil {
+			if logCatchUp {
+				continue
+			}
+		} else if now.Sub(nextRun) > catchUpWindow {
 			s.recomputeNextRun(ctx, sched)
 			continue
+		}
+		if logCatchUp {
+			slog.Info("scheduler catching up missed run", keySchedule, sched.ID, "missed_at", sched.NextRunAt)
 		}
 		s.executeDueSchedule(ctx, sched, now)
 	}
 }
 
 func (s *Service) executeDueSchedule(ctx context.Context, sched store.OpsSchedule, now time.Time) {
+	if s.isStopping() || s.runbooks == nil || s.runbooks.IsStopping() {
+		return
+	}
 	if !s.claimSchedule(sched.ID) {
 		// A previous run for this schedule is still in flight; skip to avoid
 		// overlapping runs of a non-idempotent runbook (restart/deploy/cleanup).
@@ -219,8 +309,7 @@ func (s *Service) executeDueSchedule(ctx context.Context, sched store.OpsSchedul
 	}
 
 	// Resolve the runbook's parameter defaults so scheduled runs substitute
-	// {{PARAM}} placeholders just like manual runs (which were running with the
-	// raw placeholders before).
+	// {{PARAM}} placeholders just like manual runs.
 	rb, rbErr := s.repo.GetOpsRunbook(ctx, sched.RunbookID)
 	if rbErr != nil {
 		s.releaseSchedule(sched.ID)
@@ -257,7 +346,7 @@ func (s *Service) executeDueSchedule(ctx context.Context, sched store.OpsSchedul
 	// duplicate run on restart. If the create below fails the schedule simply
 	// skips this cycle, which is safer than a double run.
 	nextRunAt, enabled := s.computeNextRun(sched)
-	if err := s.repo.UpdateScheduleAfterRun(ctx, sched.ID, now.Format(time.RFC3339), "running", nextRunAt, enabled); err != nil {
+	if err := s.repo.UpdateScheduleAfterRun(ctx, sched.ID, now.Format(time.RFC3339), store.OpsRunbookStatusRunning, nextRunAt, enabled); err != nil {
 		s.releaseSchedule(sched.ID)
 		slog.Warn("scheduler advance schedule failed", keySchedule, sched.ID, "err", err)
 		return
@@ -299,47 +388,32 @@ func (s *Service) executeDueSchedule(ctx context.Context, sched store.OpsSchedul
 		keyJobID:    job.ID,
 	})
 
-	if !s.beginRun() {
-		s.releaseSchedule(sched.ID)
-		return
-	}
-	go func() {
-		defer s.wg.Done()
-		defer s.releaseSchedule(sched.ID)
-		// Acquire semaphore (backpressure).
-		select {
-		case s.sem <- struct{}{}:
-			defer func() { <-s.sem }()
-		case <-s.runCtx.Done():
-			return
-		}
-		s.executeRunbook(s.runCtx, job, sched.ID)
-	}()
-}
-
-func (s *Service) executeRunbook(ctx context.Context, job store.OpsRunbookRun, scheduleID string) {
-	runbook.Run(ctx, s.runbookRepo, s.emitEvent, runbook.RunParams{
-		Job:         job,
-		StepTimeout: stepTimeout,
-		OnFinish: func(ctx context.Context, status string) {
-			finished := time.Now().UTC()
-			// Update only last_run_*; next_run_at/enabled were set at dispatch and
-			// may have been edited during the run.
-			if err := s.repo.UpdateScheduleLastRun(ctx, scheduleID, finished.Format(time.RFC3339), status); err != nil {
-				slog.Warn("scheduler: update schedule after run", "err", err)
-			}
-			s.publish(events.TypeScheduleUpdated, map[string]any{
-				keyAction:   "run_completed",
-				keySchedule: scheduleID,
-				keyJobID:    job.ID,
-				"status":    status,
-			})
+	if err := s.runbooks.EnqueueScheduled(
+		job,
+		func(finishCtx context.Context, status string) {
+			s.recordScheduleCompletion(finishCtx, sched.ID, job.ID, status)
 		},
-	})
+		func() {
+			s.releaseSchedule(sched.ID)
+		},
+	); err != nil {
+		s.releaseSchedule(sched.ID)
+	}
 }
 
-func (s *Service) emitEvent(eventType string, payload map[string]any) {
-	s.publish(eventType, payload)
+func (s *Service) recordScheduleCompletion(ctx context.Context, scheduleID, jobID, status string) {
+	finished := time.Now().UTC()
+	// Update only last_run_*; next_run_at/enabled were set at dispatch and
+	// may have been edited during the run.
+	if err := s.repo.UpdateScheduleLastRun(ctx, scheduleID, finished.Format(time.RFC3339), status); err != nil {
+		slog.Warn("scheduler: update schedule after run", keySchedule, scheduleID, "err", err)
+	}
+	s.publish(events.TypeScheduleUpdated, map[string]any{
+		keyAction:   "run_completed",
+		keySchedule: scheduleID,
+		keyJobID:    jobID,
+		"status":    status,
+	})
 }
 
 // computeNextRun returns the schedule's next fire time. A false second return
@@ -374,31 +448,6 @@ func nextCronRun(sched store.OpsSchedule) (string, bool) {
 		return "", false
 	}
 	return next.UTC().Format(time.RFC3339), true
-}
-
-func (s *Service) catchUpMissedRuns(ctx context.Context) {
-	now := time.Now().UTC()
-	maxConc := cap(s.sem)
-	due, err := s.repo.ListDueSchedules(ctx, now, maxConc)
-	if err != nil {
-		slog.Warn("scheduler catch-up list failed", "err", err)
-		return
-	}
-
-	for _, sched := range due {
-		nextRun, parseErr := time.Parse(time.RFC3339, sched.NextRunAt)
-		if parseErr != nil {
-			continue
-		}
-		// Too old; just recompute to the future.
-		if now.Sub(nextRun) > catchUpWindow {
-			s.recomputeNextRun(ctx, sched)
-			continue
-		}
-
-		slog.Info("scheduler catching up missed run", keySchedule, sched.ID, "missed_at", sched.NextRunAt)
-		s.executeDueSchedule(ctx, sched, now)
-	}
 }
 
 func (s *Service) recomputeNextRun(ctx context.Context, sched store.OpsSchedule) {
