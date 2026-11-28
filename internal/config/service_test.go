@@ -5,10 +5,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 type recordingLiveApplier struct {
@@ -446,6 +448,68 @@ func TestCanonicalValidationRules(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestConfigFieldKeysParityWithStruct(t *testing.T) {
+	t.Parallel()
+
+	structKeys := collectTOMLFieldKeys(reflect.TypeOf(Config{}), "")
+	registeredKeys := FieldKeys()
+
+	slices.Sort(structKeys)
+	sortedRegistered := slices.Clone(registeredKeys)
+	slices.Sort(sortedRegistered)
+
+	if !slices.Equal(structKeys, sortedRegistered) {
+		t.Fatalf("config.FieldKeys() drifted from Config struct TOML tags:\nstruct:     %v\nregistered: %v", structKeys, sortedRegistered)
+	}
+
+	defaults := Default()
+	state := State{
+		Default:    defaults,
+		Persisted:  defaults,
+		Effective:  defaults,
+		fileFields: map[string]bool{},
+		envFields:  map[string]bool{},
+	}
+	fields := buildFieldStates(state, defaults)
+	for _, key := range registeredKeys {
+		if configFieldValue(defaults, key) == nil {
+			t.Errorf("configFieldValue(Default(), %q) returned nil", key)
+		}
+		fs, ok := fields[key]
+		if !ok {
+			t.Errorf("buildFieldStates missing key %q", key)
+			continue
+		}
+		switch fs.ApplyMode {
+		case ApplyModeLive, ApplyModePartial, ApplyModeRestart:
+		default:
+			t.Errorf("field %q has unexpected ApplyMode %q", key, fs.ApplyMode)
+		}
+	}
+}
+
+func collectTOMLFieldKeys(typ reflect.Type, prefix string) []string {
+	var keys []string
+	durationType := reflect.TypeOf(time.Duration(0))
+	for i := range typ.NumField() {
+		field := typ.Field(i)
+		tag := strings.Split(field.Tag.Get("toml"), ",")[0]
+		if tag == "" || tag == "-" {
+			continue
+		}
+		key := tag
+		if prefix != "" {
+			key = prefix + "." + tag
+		}
+		if field.Type.Kind() == reflect.Struct && field.Type != durationType {
+			keys = append(keys, collectTOMLFieldKeys(field.Type, key)...)
+			continue
+		}
+		keys = append(keys, key)
+	}
+	return keys
 }
 
 func assertFieldSource(

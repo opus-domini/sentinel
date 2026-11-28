@@ -11,8 +11,104 @@
   "ignorePatterns": ["dist/**", "public/sw.js", "src/routeTree.gen.ts"],
   "overrides": [
     {
-      "files": ["**/*.test.ts", "**/*.test.tsx"],
+      "files": ["src/types.ts"],
       "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@/*"],
+                "message": "src/types.ts is a leaf domain contract module and must not import internal layers."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/lib/**/*.ts", "src/lib/**/*.tsx"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "react",
+                "message": "src/lib must remain framework-agnostic; move React components or hooks to src/components or src/hooks."
+              },
+              {
+                "name": "react-dom",
+                "message": "src/lib must remain framework-agnostic; move React code to src/components or src/hooks."
+              },
+              {
+                "name": "lucide-react",
+                "message": "src/lib must remain pure; move UI icon components to src/components."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["@/api/*", "@/hooks/*", "@/contexts/*", "@/components/*", "@/routes/*"],
+                "message": "Layer violation: src/lib may only depend on @/types and sibling src/lib modules."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/api/**/*.ts", "src/api/**/*.tsx"],
+      "rules": {
+        "no-restricted-globals": "off",
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@/hooks/*", "@/contexts/*", "@/components/*", "@/routes/*"],
+                "message": "Layer violation: src/api may only depend on @/types, @/lib, and sibling src/api modules."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/contexts/**/*.ts", "src/contexts/**/*.tsx"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@/hooks/*", "@/components/*", "@/routes/*"],
+                "message": "Layer violation: src/contexts must not depend on hooks, components, or routes."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/hooks/**/*.ts", "src/hooks/**/*.tsx"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@/components/*", "@/routes/*"],
+                "message": "Layer violation: src/hooks must not depend on components or routes."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["**/*.test.ts", "**/*.test.tsx", "src/test/**/*.ts", "src/test/**/*.tsx"],
+      "rules": {
+        "no-restricted-globals": "off",
         "react/jsx-no-constructed-context-values": "off"
       }
     }
@@ -49,6 +145,13 @@
     "no-nonoctal-decimal-escape": "error",
     "no-prototype-builtins": "error",
     "no-regex-spaces": "error",
+    "no-restricted-globals": [
+      "error",
+      {
+        "name": "fetch",
+        "message": "Use '@/api/client' (apiRequest/apiRawFetch) instead of raw fetch()."
+      }
+    ],
     "no-self-assign": "error",
     "no-shadow": "warn",
     "no-shadow-restricted-names": "error",
@@ -96,6 +199,7 @@
     "import/consistent-type-specifier-style": ["error", "prefer-top-level"],
     "import/first": "error",
     "import/no-commonjs": "error",
+    "import/no-cycle": "error",
     "import/no-duplicates": "error",
     "import/no-relative-parent-imports": "error",
     "jsx-a11y/alt-text": "error",

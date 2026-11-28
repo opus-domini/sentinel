@@ -8,6 +8,7 @@ linters:
   enable:
     - bodyclose
     - copyloopvar
+    - depguard
     - errcheck
     - errorlint
     - exhaustive
@@ -38,6 +39,44 @@ linters:
           - noctx
           - gosec
   settings:
+    depguard:
+      rules:
+        no-unsafe-cli:
+          files:
+            - "**/internal/cli/**"
+          deny:
+            - pkg: "unsafe"
+              desc: "use github.com/mattn/go-isatty instead of unsafe ioctl syscalls"
+        domain-no-transport:
+          files:
+            - "**/internal/config/**"
+            - "**/internal/daemon/**"
+            - "**/internal/events/**"
+            - "**/internal/humanize/**"
+            - "**/internal/notify/**"
+            - "**/internal/runbook/**"
+            - "**/internal/scheduler/**"
+            - "**/internal/security/**"
+            - "**/internal/services/**"
+            - "**/internal/store/**"
+            - "**/internal/term/**"
+            - "**/internal/tmux/**"
+            - "**/internal/tmuxlifecycle/**"
+            - "**/internal/updater/**"
+            - "**/internal/userswitch/**"
+            - "**/internal/validate/**"
+            - "**/internal/watchtower/**"
+          deny:
+            - pkg: "github.com/opus-domini/sentinel/internal/api"
+              desc: "domain and platform packages must not import HTTP API transport"
+            - pkg: "github.com/opus-domini/sentinel/internal/ui"
+              desc: "domain and platform packages must not import UI transport"
+            - pkg: "github.com/opus-domini/sentinel/internal/mcpserver"
+              desc: "domain and platform packages must not import MCP server transport"
+            - pkg: "github.com/opus-domini/sentinel/internal/server"
+              desc: "domain and platform packages must not import server wiring"
+            - pkg: "github.com/opus-domini/sentinel/internal/cli"
+              desc: "domain and platform packages must not import CLI wiring"
     goconst:
       # Test files legitimately repeat literals across table-driven cases;
       # extracting constants there hurts readability more than it helps.

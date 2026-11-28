@@ -22,11 +22,9 @@ type contractRoute struct {
 	body   string
 }
 
-func TestContractRoutesAreMountedByFeature(t *testing.T) {
-	t.Parallel()
-
-	mux := newContractMux(t)
-	routes := []contractRoute{
+func contractRoutes() []contractRoute {
+	return []contractRoute{
+		{name: "connection-check", method: http.MethodPost, path: "/api/connection/check"},
 		{name: "meta", method: http.MethodGet, path: "/api/meta"},
 		{name: "dirs", method: http.MethodGet, path: "/api/fs/dirs?prefix=/tmp"},
 		{name: "now", method: http.MethodGet, path: "/api/now"},
@@ -93,8 +91,13 @@ func TestContractRoutesAreMountedByFeature(t *testing.T) {
 		{name: "storage-stats", method: http.MethodGet, path: "/api/ops/storage/stats"},
 		{name: "storage-flush", method: http.MethodPost, path: "/api/ops/storage/flush", body: `{"resource":"activity-journal"}`},
 	}
+}
 
-	for _, tc := range routes {
+func TestContractRoutesAreMountedByFeature(t *testing.T) {
+	t.Parallel()
+
+	mux := newContractMux(t)
+	for _, tc := range contractRoutes() {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			var bodyReader *strings.Reader
@@ -145,7 +148,62 @@ func TestContractRemovedSettingsRoutesAreNotMounted(t *testing.T) {
 	}
 }
 
+func TestContractEveryProtectedRouteEnforcesAuthAndOrigin(t *testing.T) {
+	t.Parallel()
+
+	mux := newContractMuxWithGuard(t, security.New("contract-secret", []string{"https://trusted.example"}, security.CookieSecureAuto))
+	for _, tc := range contractRoutes() {
+		tc := tc
+		t.Run(tc.name+"/missing-token", func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+			if tc.body != "" {
+				req.Header.Set("Content-Type", "application/json")
+			}
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			if rec.Code != http.StatusUnauthorized {
+				t.Fatalf("%s %s without token = %d, want 401", tc.method, tc.path, rec.Code)
+			}
+		})
+		t.Run(tc.name+"/untrusted-origin", func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+			if tc.body != "" {
+				req.Header.Set("Content-Type", "application/json")
+			}
+			req.Header.Set("Authorization", "Bearer contract-secret")
+			req.Header.Set("Origin", "https://evil.example")
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			if rec.Code != http.StatusForbidden {
+				t.Fatalf("%s %s with untrusted origin = %d, want 403", tc.method, tc.path, rec.Code)
+			}
+		})
+	}
+
+	publicRoutes := []contractRoute{
+		{name: "auth-token-put", method: http.MethodPut, path: "/api/auth/token", body: `{"token":"contract-secret"}`},
+		{name: "auth-token-delete", method: http.MethodDelete, path: "/api/auth/token"},
+	}
+	for _, tc := range publicRoutes {
+		tc := tc
+		t.Run(tc.name+"/untrusted-origin", func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+			req.Header.Set("Origin", "https://evil.example")
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			if rec.Code != http.StatusForbidden {
+				t.Fatalf("%s %s with untrusted origin = %d, want 403", tc.method, tc.path, rec.Code)
+			}
+		})
+	}
+}
+
 func newContractMux(t *testing.T) *http.ServeMux {
+	t.Helper()
+	return newContractMuxWithGuard(t, security.New("", nil, security.CookieSecureAuto))
+}
+
+func newContractMuxWithGuard(t *testing.T, guard *security.Guard) *http.ServeMux {
 	t.Helper()
 	mux := http.NewServeMux()
 	st := newTestStore(t)
@@ -157,7 +215,7 @@ func newContractMux(t *testing.T) *http.ServeMux {
 	t.Cleanup(func() { rbMgr.Shutdown(context.Background()) })
 	configService, settings := newTestSettings(t, nil)
 	handler := Register(mux, Options{
-		Guard:         security.New("", nil, security.CookieSecureAuto),
+		Guard:         guard,
 		Store:         st,
 		Ops:           ops,
 		Events:        hub,
