@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -127,7 +126,7 @@ func collectMemInfo(_ context.Context) memorySample {
 	used := int64(0)
 	available := int64(0)
 	if foundAvailable {
-		memAvailable = maxInt64(memAvailable, 0)
+		memAvailable = max(memAvailable, 0)
 		used = memTotal - memAvailable
 		available = memAvailable
 	} else {
@@ -163,34 +162,6 @@ func collectLoadAvg(_ context.Context) (avg1, avg5, avg15 float64) {
 	avg5, _ = strconv.ParseFloat(fields[1], 64)
 	avg15, _ = strconv.ParseFloat(fields[2], 64)
 	return avg1, avg5, avg15
-}
-
-func collectDiskUsage(path string) diskSample {
-	var stat syscall.Statfs_t
-	if err := syscall.Statfs(path, &stat); err != nil {
-		return diskSample{}
-	}
-	// Total = blocks * block size, Available = free blocks available to unprivileged users.
-	bsize := uint64(stat.Bsize)
-	total := int64(stat.Blocks * bsize)
-	free := int64(stat.Bavail * bsize)
-	used := total - free
-	if used < 0 {
-		used = 0
-	}
-	inodesTotal := int64(stat.Files)
-	inodesFree := int64(stat.Ffree)
-	inodesUsed := inodesTotal - inodesFree
-	if inodesUsed < 0 {
-		inodesUsed = 0
-	}
-	return diskSample{
-		usedBytes:   used,
-		totalBytes:  total,
-		freeBytes:   free,
-		inodesUsed:  inodesUsed,
-		inodesTotal: inodesTotal,
-	}
 }
 
 func collectNetworkIO() networkIOSample {
@@ -390,11 +361,4 @@ func isNumeric(value string) bool {
 		}
 	}
 	return true
-}
-
-func maxInt64(left, right int64) int64 {
-	if left > right {
-		return left
-	}
-	return right
 }

@@ -8,6 +8,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
+	"github.com/mattn/go-isatty"
 )
 
 func writef(w io.Writer, format string, args ...any) {
@@ -45,7 +46,7 @@ func shouldUsePrettyOutput(w io.Writer) bool {
 	if !ok {
 		return false
 	}
-	return isTerminal(fd)
+	return isatty.IsTerminal(fd)
 }
 
 func renderStyle(w io.Writer, kind textStyle, s string) string {

@@ -1,10 +1,6 @@
 package store
 
-import (
-	"context"
-	"database/sql"
-	"errors"
-)
+import "context"
 
 // SetSessionUser persists the OS user that owns a tmux session.
 func (s *Store) SetSessionUser(ctx context.Context, session, user string) error {
@@ -44,40 +40,9 @@ func (s *Store) ListSessionUsers(ctx context.Context) (map[string]string, error)
 	for rows.Next() {
 		var session, user string
 		if err := rows.Scan(&session, &user); err != nil {
-			continue
+			return nil, err
 		}
 		result[session] = user
 	}
 	return result, rows.Err()
-}
-
-// RenameSessionUser migrates a session-user mapping to a new name.
-func (s *Store) RenameSessionUser(ctx context.Context, oldName, newName string) error {
-	if s == nil || s.db == nil {
-		return nil
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	var user string
-	err = tx.QueryRowContext(ctx, `SELECT user FROM session_users WHERE session_name = ?`, oldName).Scan(&user)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	_, _ = tx.ExecContext(ctx, `DELETE FROM session_users WHERE session_name = ?`, oldName)
-	_, err = tx.ExecContext(ctx,
-		`INSERT INTO session_users (session_name, user, updated_at) VALUES (?, ?, datetime('now'))
-		 ON CONFLICT(session_name) DO UPDATE SET user = excluded.user, updated_at = excluded.updated_at`,
-		newName, user,
-	)
-	if err != nil {
-		return err
-	}
-	return tx.Commit()
 }

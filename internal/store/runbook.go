@@ -213,32 +213,9 @@ func (s *Store) ListOpsRunbooks(ctx context.Context) ([]OpsRunbook, error) {
 
 	runbooks := make([]OpsRunbook, 0, 8)
 	for rows.Next() {
-		var (
-			item       OpsRunbook
-			stepsJSON  string
-			paramsJSON string
-			enabled    int
-		)
-		if err := rows.Scan(
-			&item.ID,
-			&item.Name,
-			&item.Description,
-			&stepsJSON,
-			&enabled,
-			&item.WebhookURL,
-			&item.TargetService,
-			&paramsJSON,
-			&item.CreatedAt,
-			&item.UpdatedAt,
-		); err != nil {
+		item, err := scanOpsRunbook(rows)
+		if err != nil {
 			return nil, err
-		}
-		item.Enabled = enabled == 1
-		if err := json.Unmarshal([]byte(stepsJSON), &item.Steps); err != nil {
-			item.Steps = []OpsRunbookStep{}
-		}
-		if err := json.Unmarshal([]byte(paramsJSON), &item.Parameters); err != nil || item.Parameters == nil {
-			item.Parameters = []RunbookParameter{}
 		}
 		runbooks = append(runbooks, item)
 	}
@@ -351,16 +328,21 @@ func (s *Store) GetOpsRunbook(ctx context.Context, id string) (OpsRunbook, error
 }
 
 func (s *Store) getOpsRunbookByID(ctx context.Context, runbookID string) (OpsRunbook, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT
+		id, name, description, steps_json, enabled, webhook_url, target_service, parameters, created_at, updated_at
+	FROM ops_runbooks
+	WHERE id = ?`, runbookID)
+	return scanOpsRunbook(row)
+}
+
+func scanOpsRunbook(scanner rowScanner) (OpsRunbook, error) {
 	var (
 		out       OpsRunbook
 		stepsRaw  string
 		paramsRaw string
 		enabled   int
 	)
-	err := s.db.QueryRowContext(ctx, `SELECT
-		id, name, description, steps_json, enabled, webhook_url, target_service, parameters, created_at, updated_at
-	FROM ops_runbooks
-	WHERE id = ?`, runbookID).Scan(
+	if err := scanner.Scan(
 		&out.ID,
 		&out.Name,
 		&out.Description,
@@ -371,8 +353,7 @@ func (s *Store) getOpsRunbookByID(ctx context.Context, runbookID string) (OpsRun
 		&paramsRaw,
 		&out.CreatedAt,
 		&out.UpdatedAt,
-	)
-	if err != nil {
+	); err != nil {
 		return OpsRunbook{}, err
 	}
 	out.Enabled = enabled == 1
@@ -385,11 +366,7 @@ func (s *Store) getOpsRunbookByID(ctx context.Context, runbookID string) (OpsRun
 	return out, nil
 }
 
-type opsRunbookRunScanner interface {
-	Scan(dest ...any) error
-}
-
-func scanOpsRunbookRun(scanner opsRunbookRunScanner) (OpsRunbookRun, error) {
+func scanOpsRunbookRun(scanner rowScanner) (OpsRunbookRun, error) {
 	var (
 		out            OpsRunbookRun
 		stepResultsRaw string
@@ -465,14 +442,10 @@ func (s *Store) InsertOpsRunbook(ctx context.Context, w OpsRunbookWrite) (OpsRun
 		return OpsRunbook{}, err
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
-	enabled := 0
-	if w.Enabled {
-		enabled = 1
-	}
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO ops_runbooks (
 		id, name, description, steps_json, enabled, webhook_url, target_service, parameters, created_at, updated_at
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, name, strings.TrimSpace(w.Description), string(stepsJSON), enabled, strings.TrimSpace(w.WebhookURL), strings.TrimSpace(w.TargetService), string(paramsJSON), now, now,
+		id, name, strings.TrimSpace(w.Description), string(stepsJSON), boolToInt(w.Enabled), strings.TrimSpace(w.WebhookURL), strings.TrimSpace(w.TargetService), string(paramsJSON), now, now,
 	); err != nil {
 		return OpsRunbook{}, wrapRunbookWriteErr(err)
 	}
@@ -506,24 +479,13 @@ func (s *Store) UpdateOpsRunbook(ctx context.Context, w OpsRunbookWrite) (OpsRun
 		return OpsRunbook{}, err
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
-	enabled := 0
-	if w.Enabled {
-		enabled = 1
-	}
 	result, err := s.db.ExecContext(ctx, `UPDATE ops_runbooks SET
 		name = ?, description = ?, steps_json = ?, enabled = ?, webhook_url = ?, target_service = ?, parameters = ?, updated_at = ?
 	WHERE id = ?`,
-		name, strings.TrimSpace(w.Description), string(stepsJSON), enabled, strings.TrimSpace(w.WebhookURL), strings.TrimSpace(w.TargetService), string(paramsJSON), now, id,
+		name, strings.TrimSpace(w.Description), string(stepsJSON), boolToInt(w.Enabled), strings.TrimSpace(w.WebhookURL), strings.TrimSpace(w.TargetService), string(paramsJSON), now, id,
 	)
-	if err != nil {
-		return OpsRunbook{}, wrapRunbookWriteErr(err)
-	}
-	affected, err := result.RowsAffected()
-	if err != nil {
+	if err := requireAffectedRow(result, wrapRunbookWriteErr(err)); err != nil {
 		return OpsRunbook{}, err
-	}
-	if affected == 0 {
-		return OpsRunbook{}, sql.ErrNoRows
 	}
 	return s.getOpsRunbookByID(ctx, id)
 }

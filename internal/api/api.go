@@ -162,6 +162,7 @@ type sessionDirectoryRepo interface {
 
 type sessionPresetRepo interface {
 	ListSessionPresets(ctx context.Context) ([]store.SessionPreset, error)
+	GetSessionPreset(ctx context.Context, name string) (store.SessionPreset, error)
 	CreateSessionPreset(ctx context.Context, row store.SessionPresetWrite) (store.SessionPreset, error)
 	UpdateSessionPreset(ctx context.Context, oldName string, row store.SessionPresetWrite) (store.SessionPreset, error)
 	DeleteSessionPreset(ctx context.Context, name string) error

@@ -35,7 +35,7 @@ func Control(action, scopeRaw string) error {
 		return err
 	}
 	scope := deployment.Scope
-	if err := requireScopePrivilege(scope); err != nil {
+	if err := RequireScopeAccess(scope); err != nil {
 		return err
 	}
 	if scope == managerScopeSystem {
@@ -63,7 +63,7 @@ func controlUserLaunchd(action, scopeRaw string) error {
 		return err
 	}
 	scope := deployment.Scope
-	if err := requireScopePrivilege(scope); err != nil {
+	if err := RequireScopeAccess(scope); err != nil {
 		return err
 	}
 	switch action {

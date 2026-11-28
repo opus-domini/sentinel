@@ -23,20 +23,6 @@ func TestNewWithEmptyURLReturnsNil(t *testing.T) {
 	}
 }
 
-func TestNotifierAccessors(t *testing.T) {
-	t.Parallel()
-
-	var disabled *Notifier
-	if got := disabled.URL(); got != "" {
-		t.Fatalf("nil URL() = %q, want empty", got)
-	}
-
-	n := New("http://example.com/hook")
-	if got := n.URL(); got != "http://example.com/hook" {
-		t.Fatalf("URL() = %q, want configured URL", got)
-	}
-}
-
 func TestSendJSONDeliversPayload(t *testing.T) {
 	t.Parallel()
 

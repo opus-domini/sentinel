@@ -7,11 +7,7 @@ import (
 	"os"
 	"syscall"
 	"unsafe"
-
-	"github.com/opus-domini/sentinel/internal/userswitch"
 )
-
-const defaultUserSwitchMethod = userswitch.MethodSystemdRun
 
 func openPTY() (master *os.File, slave *os.File, outErr error) {
 	masterFD, err := syscall.Open("/dev/ptmx", syscall.O_RDWR|syscall.O_CLOEXEC, 0)

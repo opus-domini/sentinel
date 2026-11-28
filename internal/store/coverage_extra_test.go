@@ -33,7 +33,7 @@ func TestBuildWatchtowerPatchHelpers(t *testing.T) {
 		ChangedAt:    now,
 	}}
 
-	inspector := BuildWatchtowerInspectorPatch(patchSession, windows, panes)
+	inspector := BuildWatchtowerInspectorPatchWithManaged(patchSession, windows, panes, nil)
 	if inspector["session"] != patchSession {
 		t.Fatalf("inspector session = %#v, want %s", inspector["session"], patchSession)
 	}

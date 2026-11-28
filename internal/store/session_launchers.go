@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"strings"
 	"time"
@@ -163,15 +162,8 @@ func (s *Store) UpdateSessionLauncher(ctx context.Context, id string, row Sessio
 		normalized.User,
 		id,
 	)
-	if err != nil {
-		return SessionLauncher{}, wrapUniqueErr(err)
-	}
-	affected, err := result.RowsAffected()
-	if err != nil {
+	if err := requireAffectedRow(result, wrapUniqueErr(err)); err != nil {
 		return SessionLauncher{}, err
-	}
-	if affected == 0 {
-		return SessionLauncher{}, sql.ErrNoRows
 	}
 
 	return s.GetSessionLauncher(ctx, id)
@@ -184,17 +176,7 @@ func (s *Store) DeleteSessionLauncher(ctx context.Context, id string) error {
 		return errors.New("session launcher id is required")
 	}
 	result, err := s.db.ExecContext(ctx, `DELETE FROM session_launchers WHERE id = ?`, id)
-	if err != nil {
-		return err
-	}
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if affected == 0 {
-		return sql.ErrNoRows
-	}
-	return nil
+	return requireAffectedRow(result, err)
 }
 
 // ReorderSessionLaunchers reorders session launchers.
@@ -237,17 +219,7 @@ func (s *Store) MarkSessionLauncherUsed(ctx context.Context, id string) error {
 		  WHERE id = ?`,
 		id,
 	)
-	if err != nil {
-		return err
-	}
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if affected == 0 {
-		return sql.ErrNoRows
-	}
-	return nil
+	return requireAffectedRow(result, err)
 }
 
 func normalizeSessionLauncherWrite(row SessionLauncherWrite) (SessionLauncherWrite, error) {
@@ -272,18 +244,5 @@ func normalizeSessionLauncherWrite(row SessionLauncherWrite) (SessionLauncherWri
 }
 
 func normalizeSessionLauncherIDs(ids []string) ([]string, error) {
-	normalized := make([]string, 0, len(ids))
-	seen := make(map[string]struct{}, len(ids))
-	for _, item := range ids {
-		id := strings.TrimSpace(item)
-		if id == "" {
-			return nil, errors.New("session launcher id is required")
-		}
-		if _, exists := seen[id]; exists {
-			return nil, errors.New("duplicate session launcher id")
-		}
-		seen[id] = struct{}{}
-		normalized = append(normalized, id)
-	}
-	return normalized, nil
+	return normalizeUniqueIDs(ids, "session launcher id is required", "duplicate session launcher id")
 }

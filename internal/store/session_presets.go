@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"strings"
 	"time"
@@ -93,7 +92,7 @@ func (s *Store) CreateSessionPreset(ctx context.Context, row SessionPresetWrite)
 		return SessionPreset{}, wrapUniqueErr(err)
 	}
 
-	return s.getSessionPreset(ctx, name)
+	return s.GetSessionPreset(ctx, name)
 }
 
 // UpdateSessionPreset updates session preset.
@@ -115,18 +114,11 @@ func (s *Store) UpdateSessionPreset(ctx context.Context, oldName string, row Ses
 		  WHERE name = ?`,
 		name, cwd, icon, user, oldName,
 	)
-	if err != nil {
-		return SessionPreset{}, wrapUniqueErr(err)
-	}
-	affected, err := result.RowsAffected()
-	if err != nil {
+	if err := requireAffectedRow(result, wrapUniqueErr(err)); err != nil {
 		return SessionPreset{}, err
 	}
-	if affected == 0 {
-		return SessionPreset{}, sql.ErrNoRows
-	}
 
-	return s.getSessionPreset(ctx, name)
+	return s.GetSessionPreset(ctx, name)
 }
 
 // DeleteSessionPreset deletes session preset.
@@ -136,17 +128,7 @@ func (s *Store) DeleteSessionPreset(ctx context.Context, name string) error {
 		return errors.New("session preset name is required")
 	}
 	result, err := s.db.ExecContext(ctx, `DELETE FROM session_presets WHERE name = ?`, name)
-	if err != nil {
-		return err
-	}
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if affected == 0 {
-		return sql.ErrNoRows
-	}
-	return nil
+	return requireAffectedRow(result, err)
 }
 
 // MarkSessionPresetLaunched marks session preset launched.
@@ -163,17 +145,7 @@ func (s *Store) MarkSessionPresetLaunched(ctx context.Context, name string) erro
 		  WHERE name = ?`,
 		name,
 	)
-	if err != nil {
-		return err
-	}
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if affected == 0 {
-		return sql.ErrNoRows
-	}
-	return nil
+	return requireAffectedRow(result, err)
 }
 
 // ReorderSessionPresets reorders session presets.
@@ -202,7 +174,8 @@ func (s *Store) ReorderSessionPresets(ctx context.Context, names []string) error
 	return tx.Commit()
 }
 
-func (s *Store) getSessionPreset(ctx context.Context, name string) (SessionPreset, error) {
+// GetSessionPreset returns a single session preset by name.
+func (s *Store) GetSessionPreset(ctx context.Context, name string) (SessionPreset, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return SessionPreset{}, errors.New("session preset name is required")

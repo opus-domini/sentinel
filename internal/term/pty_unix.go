@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -24,7 +25,7 @@ type PTY struct {
 
 // UserSwitchMethod controls how multi-user tmux attach commands are launched.
 // Set from main.go after config.Load().
-var UserSwitchMethod = defaultUserSwitchMethod // set once at startup from config
+var UserSwitchMethod = userswitch.DefaultMethod(runtime.GOOS) // set once at startup from config
 
 // StartTmuxAttach starts tmux attach.
 func StartTmuxAttach(ctx context.Context, session string, cols, rows int) (*PTY, error) {

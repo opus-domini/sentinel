@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"strings"
 	"time"
@@ -190,15 +189,8 @@ func (s *Store) UpdateTmuxLauncher(ctx context.Context, id string, row TmuxLaunc
 		normalized.UserValue,
 		id,
 	)
-	if err != nil {
-		return TmuxLauncher{}, wrapUniqueErr(err)
-	}
-	affected, err := result.RowsAffected()
-	if err != nil {
+	if err := requireAffectedRow(result, wrapUniqueErr(err)); err != nil {
 		return TmuxLauncher{}, err
-	}
-	if affected == 0 {
-		return TmuxLauncher{}, sql.ErrNoRows
 	}
 
 	return s.GetTmuxLauncher(ctx, id)
@@ -211,33 +203,14 @@ func (s *Store) DeleteTmuxLauncher(ctx context.Context, id string) error {
 		return errors.New("tmux launcher id is required")
 	}
 	result, err := s.db.ExecContext(ctx, `DELETE FROM tmux_launchers WHERE id = ?`, id)
-	if err != nil {
-		return err
-	}
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if affected == 0 {
-		return sql.ErrNoRows
-	}
-	return nil
+	return requireAffectedRow(result, err)
 }
 
 // ReorderTmuxLaunchers reorders tmux launchers.
 func (s *Store) ReorderTmuxLaunchers(ctx context.Context, ids []string) error {
-	normalized := make([]string, 0, len(ids))
-	seen := make(map[string]struct{}, len(ids))
-	for _, item := range ids {
-		id := strings.TrimSpace(item)
-		if id == "" {
-			return errors.New("tmux launcher id is required")
-		}
-		if _, exists := seen[id]; exists {
-			return errors.New("duplicate tmux launcher id")
-		}
-		seen[id] = struct{}{}
-		normalized = append(normalized, id)
+	normalized, err := normalizeUniqueIDs(ids, "tmux launcher id is required", "duplicate tmux launcher id")
+	if err != nil {
+		return err
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -273,17 +246,7 @@ func (s *Store) MarkTmuxLauncherUsed(ctx context.Context, id string) error {
 		  WHERE id = ?`,
 		id,
 	)
-	if err != nil {
-		return err
-	}
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if affected == 0 {
-		return sql.ErrNoRows
-	}
-	return nil
+	return requireAffectedRow(result, err)
 }
 
 const (

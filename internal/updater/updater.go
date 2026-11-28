@@ -184,9 +184,6 @@ func Check(ctx context.Context, opts CheckOptions) (CheckResult, error) {
 		ExpectedSHA256: expectedSHA,
 		CheckedAt:      now,
 	}
-	if result.CurrentVersion == "" {
-		result.CurrentVersion = normalizeVersion(cfg.CurrentVersion)
-	}
 	recordCheckState(cfg.DataDir, result)
 	return result, nil
 }
@@ -700,27 +697,37 @@ func parseChecksums(raw string) map[string]string {
 	return out
 }
 
-func fetchJSON(ctx context.Context, client *http.Client, url string, out any) error {
+func httpGetOK(ctx context.Context, client *http.Client, url, accept string) (*http.Response, error) {
 	if err := requireSecureURL(url); err != nil {
-		return err
+		return nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	req.Header.Set("Accept", "application/vnd.github+json")
+	if accept != "" {
+		req.Header.Set("Accept", accept)
+	}
 	req.Header.Set("User-Agent", "sentinel-updater")
 
 	resp, err := client.Do(req)
 	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		_ = resp.Body.Close()
+		return nil, fmt.Errorf("unexpected response %d from %s: %s", resp.StatusCode, url, strings.TrimSpace(string(body)))
+	}
+	return resp, nil
+}
+
+func fetchJSON(ctx context.Context, client *http.Client, url string, out any) error {
+	resp, err := httpGetOK(ctx, client, url, "application/vnd.github+json")
+	if err != nil {
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return fmt.Errorf("unexpected response %d from %s: %s", resp.StatusCode, url, strings.TrimSpace(string(body)))
-	}
 
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
 		return fmt.Errorf("decode response: %w", err)
@@ -729,25 +736,12 @@ func fetchJSON(ctx context.Context, client *http.Client, url string, out any) er
 }
 
 func downloadToString(ctx context.Context, client *http.Client, url string) (string, error) {
-	if err := requireSecureURL(url); err != nil {
-		return "", err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("User-Agent", "sentinel-updater")
-
-	resp, err := client.Do(req)
+	resp, err := httpGetOK(ctx, client, url, "")
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return "", fmt.Errorf("unexpected response %d from %s: %s", resp.StatusCode, url, strings.TrimSpace(string(body)))
-	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxChecksumSize))
 	if err != nil {
 		return "", err
@@ -756,24 +750,11 @@ func downloadToString(ctx context.Context, client *http.Client, url string) (str
 }
 
 func downloadToFile(ctx context.Context, client *http.Client, url, path string) error {
-	if err := requireSecureURL(url); err != nil {
-		return err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("User-Agent", "sentinel-updater")
-
-	resp, err := client.Do(req)
+	resp, err := httpGetOK(ctx, client, url, "")
 	if err != nil {
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return fmt.Errorf("unexpected response %d from %s: %s", resp.StatusCode, url, strings.TrimSpace(string(body)))
-	}
 
 	file, err := os.Create(path) //nolint:gosec // path is managed by internal updater flow.
 	if err != nil {
@@ -1183,11 +1164,31 @@ func writeState(dataDir string, mutate func(*State)) {
 	if err != nil {
 		return
 	}
-	tmpPath := stPath + ".tmp"
-	if err := os.WriteFile(tmpPath, payload, 0o600); err != nil {
+	tmpFile, err := os.CreateTemp(filepath.Dir(stPath), ".state-*.tmp")
+	if err != nil {
 		return
 	}
-	_ = os.Rename(tmpPath, stPath)
+	tmpPath := tmpFile.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if _, err := tmpFile.Write(payload); err != nil {
+		_ = tmpFile.Close()
+		return
+	}
+	if err := tmpFile.Chmod(0o600); err != nil {
+		_ = tmpFile.Close()
+		return
+	}
+	if err := tmpFile.Close(); err != nil {
+		return
+	}
+	if err := os.Rename(tmpPath, stPath); err == nil {
+		cleanup = false
+	}
 }
 
 func recordCheckState(dataDir string, result CheckResult) {

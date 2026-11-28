@@ -307,18 +307,5 @@ func normalizeSessionOrderNames(names []string) ([]string, error) {
 	if len(names) == 0 {
 		return nil, errors.New("names are required")
 	}
-	normalized := make([]string, 0, len(names))
-	seen := make(map[string]struct{}, len(names))
-	for _, raw := range names {
-		name := strings.TrimSpace(raw)
-		if name == "" {
-			return nil, errors.New("session name is required")
-		}
-		if _, ok := seen[name]; ok {
-			return nil, errors.New("session names must be unique")
-		}
-		seen[name] = struct{}{}
-		normalized = append(normalized, name)
-	}
-	return normalized, nil
+	return normalizeUniqueIDs(names, "session name is required", "session names must be unique")
 }

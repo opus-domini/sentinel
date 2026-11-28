@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"strings"
 	"time"
@@ -186,11 +185,7 @@ func (s *Store) DeleteTmuxSessionLease(ctx context.Context, leaseID string) erro
 	return requireAffectedRow(result, err)
 }
 
-type tmuxSessionLeaseScanner interface {
-	Scan(dest ...any) error
-}
-
-func scanTmuxSessionLease(scanner tmuxSessionLeaseScanner) (TmuxSessionLease, error) {
+func scanTmuxSessionLease(scanner rowScanner) (TmuxSessionLease, error) {
 	var (
 		lease                                                          TmuxSessionLease
 		createdAtRaw, renewedAtRaw, expiresAtRaw, graceRaw, updatedRaw string
@@ -248,18 +243,4 @@ func validTmuxSessionLeaseState(state string) bool {
 	default:
 		return false
 	}
-}
-
-func requireAffectedRow(result sql.Result, err error) error {
-	if err != nil {
-		return err
-	}
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if affected == 0 {
-		return sql.ErrNoRows
-	}
-	return nil
 }

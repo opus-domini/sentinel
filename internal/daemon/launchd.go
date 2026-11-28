@@ -219,7 +219,7 @@ func uninstallUserLaunchd(opts UninstallUserOptions) error {
 		return err
 	}
 	scope := deployment.Scope
-	if err := requireScopePrivilege(scope); err != nil {
+	if err := RequireScopeAccess(scope); err != nil {
 		return err
 	}
 
@@ -518,16 +518,8 @@ func launchdJobTarget(scope, label string) string {
 }
 
 func runLaunchctl(args ...string) error {
-	cmd := exec.CommandContext(context.Background(), "launchctl", args...)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		msg := strings.TrimSpace(string(out))
-		if msg == "" {
-			return fmt.Errorf("launchctl %s failed: %w", strings.Join(args, " "), err)
-		}
-		return fmt.Errorf("launchctl %s failed: %s", strings.Join(args, " "), msg)
-	}
-	return nil
+	_, err := runLaunchctlOutput(args...)
+	return err
 }
 
 func runLaunchctlOutput(args ...string) (string, error) {

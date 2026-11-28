@@ -28,12 +28,6 @@ func BuildWatchtowerSessionActivityPatch(row WatchtowerSession) map[string]any {
 	}
 }
 
-// BuildWatchtowerInspectorPatch returns a full window/pane projection patch for
-// one session, used by ws activity/seen events to avoid inspector polling.
-func BuildWatchtowerInspectorPatch(sessionName string, windows []WatchtowerWindow, panes []WatchtowerPane) map[string]any {
-	return BuildWatchtowerInspectorPatchWithManaged(sessionName, windows, panes, nil)
-}
-
 // BuildWatchtowerInspectorPatchWithManaged builds watchtower inspector patch with managed.
 func BuildWatchtowerInspectorPatchWithManaged(
 	sessionName string,

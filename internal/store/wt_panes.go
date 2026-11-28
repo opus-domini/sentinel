@@ -330,6 +330,11 @@ func recomputeWatchtowerUnreadTx(ctx context.Context, tx *sql.Tx, sessionName st
 	}
 	_ = rows.Close()
 
+	type windowRow struct {
+		idx           int
+		prevUnread    int
+		prevHasUnread int
+	}
 	wRows, err := tx.QueryContext(ctx,
 		`SELECT window_index, unread_panes, has_unread
 		   FROM wt_windows
@@ -339,16 +344,25 @@ func recomputeWatchtowerUnreadTx(ctx context.Context, tx *sql.Tx, sessionName st
 	if err != nil {
 		return err
 	}
-	defer func() { _ = wRows.Close() }()
+	windows := make([]windowRow, 0, 8)
+	for wRows.Next() {
+		var row windowRow
+		if err := wRows.Scan(&row.idx, &row.prevUnread, &row.prevHasUnread); err != nil {
+			_ = wRows.Close()
+			return err
+		}
+		windows = append(windows, row)
+	}
+	if err := wRows.Err(); err != nil {
+		_ = wRows.Close()
+		return err
+	}
+	_ = wRows.Close()
 
 	unreadWindows := 0
 	unreadPanes := 0
-	for wRows.Next() {
-		var idx, prevUnread, prevHasUnread int
-		if err := wRows.Scan(&idx, &prevUnread, &prevHasUnread); err != nil {
-			return err
-		}
-		nextUnread := windowUnread[idx]
+	for _, w := range windows {
+		nextUnread := windowUnread[w.idx]
 		nextHasUnread := 0
 		if nextUnread > 0 {
 			nextHasUnread = 1
@@ -356,7 +370,7 @@ func recomputeWatchtowerUnreadTx(ctx context.Context, tx *sql.Tx, sessionName st
 			unreadPanes += nextUnread
 		}
 
-		if nextUnread != prevUnread || nextHasUnread != prevHasUnread {
+		if nextUnread != w.prevUnread || nextHasUnread != w.prevHasUnread {
 			if _, err := tx.ExecContext(ctx,
 				`UPDATE wt_windows
 				    SET unread_panes = ?,
@@ -368,14 +382,11 @@ func recomputeWatchtowerUnreadTx(ctx context.Context, tx *sql.Tx, sessionName st
 				nextUnread,
 				nextHasUnread,
 				sessionName,
-				idx,
+				w.idx,
 			); err != nil {
 				return err
 			}
 		}
-	}
-	if err := wRows.Err(); err != nil {
-		return err
 	}
 
 	if _, err := tx.ExecContext(ctx,

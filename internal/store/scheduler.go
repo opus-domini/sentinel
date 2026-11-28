@@ -101,12 +101,8 @@ func (s *Store) UpdateOpsSchedule(ctx context.Context, w OpsScheduleWrite) (OpsS
 		 WHERE id = ?`,
 		w.Name, w.ScheduleType, w.CronExpr, w.Timezone,
 		w.RunAt, boolToInt(w.Enabled), w.NextRunAt, w.ID)
-	if err != nil {
+	if err := requireAffectedRow(result, err); err != nil {
 		return OpsSchedule{}, err
-	}
-	n, _ := result.RowsAffected()
-	if n == 0 {
-		return OpsSchedule{}, sql.ErrNoRows
 	}
 	return s.GetOpsSchedule(ctx, w.ID)
 }
@@ -114,14 +110,7 @@ func (s *Store) UpdateOpsSchedule(ctx context.Context, w OpsScheduleWrite) (OpsS
 // DeleteOpsSchedule removes a schedule by ID.
 func (s *Store) DeleteOpsSchedule(ctx context.Context, id string) error {
 	result, err := s.db.ExecContext(ctx, "DELETE FROM ops_schedules WHERE id = ?", id)
-	if err != nil {
-		return err
-	}
-	n, _ := result.RowsAffected()
-	if n == 0 {
-		return sql.ErrNoRows
-	}
-	return nil
+	return requireAffectedRow(result, err)
 }
 
 // UpdateScheduleAfterRun updates the schedule's last run info and next run time.
@@ -170,11 +159,7 @@ func scanOpsSchedules(rows *sql.Rows) ([]OpsSchedule, error) {
 	return out, rows.Err()
 }
 
-type opsScheduleRowScanner interface {
-	Scan(dest ...any) error
-}
-
-func scanOpsSchedule(row opsScheduleRowScanner) (OpsSchedule, error) {
+func scanOpsSchedule(row rowScanner) (OpsSchedule, error) {
 	var sched OpsSchedule
 	var enabled int
 	if err := row.Scan(

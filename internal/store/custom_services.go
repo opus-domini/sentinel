@@ -102,15 +102,5 @@ func (s *Store) DeleteCustomService(ctx context.Context, name string) error {
 		return sql.ErrNoRows
 	}
 	result, err := s.db.ExecContext(ctx, "DELETE FROM ops_custom_services WHERE name = ?", name)
-	if err != nil {
-		return err
-	}
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if affected == 0 {
-		return sql.ErrNoRows
-	}
-	return nil
+	return requireAffectedRow(result, err)
 }

@@ -123,7 +123,7 @@ func (h *Handler) launchSessionPreset(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 
-	preset, err := h.findSessionPreset(ctx, presetName)
+	preset, err := h.repo.GetSessionPreset(ctx, presetName)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			writeError(w, http.StatusNotFound, "SESSION_PRESET_NOT_FOUND", "session preset not found", nil)
@@ -177,25 +177,12 @@ func (h *Handler) launchSessionPreset(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (h *Handler) findSessionPreset(ctx context.Context, name string) (store.SessionPreset, error) {
-	presets, err := h.repo.ListSessionPresets(ctx)
-	if err != nil {
-		return store.SessionPreset{}, err
-	}
-	for _, preset := range presets {
-		if preset.Name == name {
-			return preset, nil
-		}
-	}
-	return store.SessionPreset{}, sql.ErrNoRows
-}
-
 func (h *Handler) renameSessionPresetBestEffort(ctx context.Context, oldName, newName string) {
 	if h.repo == nil || strings.TrimSpace(oldName) == strings.TrimSpace(newName) {
 		return
 	}
 
-	preset, err := h.findSessionPreset(ctx, oldName)
+	preset, err := h.repo.GetSessionPreset(ctx, oldName)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
 			slog.Warn("failed to load session preset during rename", "preset", oldName, "err", err)

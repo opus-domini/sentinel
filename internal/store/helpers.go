@@ -2,12 +2,48 @@ package store
 
 import (
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 )
+
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+func requireAffectedRow(result sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
+func normalizeUniqueIDs(ids []string, emptyErr, dupErr string) ([]string, error) {
+	normalized := make([]string, 0, len(ids))
+	seen := make(map[string]struct{}, len(ids))
+	for _, raw := range ids {
+		id := strings.TrimSpace(raw)
+		if id == "" {
+			return nil, errors.New(emptyErr)
+		}
+		if _, exists := seen[id]; exists {
+			return nil, errors.New(dupErr)
+		}
+		seen[id] = struct{}{}
+		normalized = append(normalized, id)
+	}
+	return normalized, nil
+}
 
 // ErrAlreadyExists reports a unique-constraint conflict on insert or update.
 var ErrAlreadyExists = errors.New("record already exists")

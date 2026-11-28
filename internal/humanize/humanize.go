@@ -3,7 +3,6 @@ package humanize
 
 import (
 	"fmt"
-	"math"
 	"strings"
 	"time"
 )
@@ -46,20 +45,6 @@ func Duration(value time.Duration) string {
 		return fmt.Sprintf("%ds", value/time.Second)
 	}
 	return value.String()
-}
-
-// Percent formats a 0-1 ratio as a percent string.
-func Percent(ratio float64, digits int) string {
-	if math.IsNaN(ratio) || ratio < 0 {
-		return "-"
-	}
-	if digits < 0 {
-		digits = 0
-	}
-	if digits > 3 {
-		digits = 3
-	}
-	return fmt.Sprintf("%.*f%%", digits, ratio*100)
 }
 
 // Pluralize returns singular when count is one and plural otherwise.

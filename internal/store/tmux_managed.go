@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"strings"
 	"time"
@@ -126,17 +125,7 @@ func (s *Store) UpdateManagedTmuxWindowRuntime(ctx context.Context, id, tmuxWind
 		lastWindowIndex,
 		id,
 	)
-	if err != nil {
-		return err
-	}
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if affected == 0 {
-		return sql.ErrNoRows
-	}
-	return nil
+	return requireAffectedRow(result, err)
 }
 
 // UpdateManagedTmuxWindowName updates managed tmux window name.
@@ -156,17 +145,7 @@ func (s *Store) UpdateManagedTmuxWindowName(ctx context.Context, id, windowName 
 		windowName,
 		id,
 	)
-	if err != nil {
-		return err
-	}
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if affected == 0 {
-		return sql.ErrNoRows
-	}
-	return nil
+	return requireAffectedRow(result, err)
 }
 
 // UpdateManagedTmuxWindowSortOrder updates managed tmux window sort order.
@@ -185,17 +164,7 @@ func (s *Store) UpdateManagedTmuxWindowSortOrder(ctx context.Context, id string,
 		sortOrder,
 		id,
 	)
-	if err != nil {
-		return err
-	}
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if affected == 0 {
-		return sql.ErrNoRows
-	}
-	return nil
+	return requireAffectedRow(result, err)
 }
 
 // DeleteManagedTmuxWindow deletes managed tmux window.
@@ -205,17 +174,7 @@ func (s *Store) DeleteManagedTmuxWindow(ctx context.Context, id string) error {
 		return errors.New("managed tmux window id is required")
 	}
 	result, err := s.db.ExecContext(ctx, `DELETE FROM managed_tmux_windows WHERE id = ?`, id)
-	if err != nil {
-		return err
-	}
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if affected == 0 {
-		return sql.ErrNoRows
-	}
-	return nil
+	return requireAffectedRow(result, err)
 }
 
 // DeleteManagedTmuxWindowsMissingRuntime deletes managed tmux windows missing runtime.
@@ -299,11 +258,7 @@ func (s *Store) getManagedTmuxWindow(ctx context.Context, id string) (ManagedTmu
 	return scanManagedTmuxWindow(row)
 }
 
-type managedTmuxWindowScanner interface {
-	Scan(dest ...any) error
-}
-
-func scanManagedTmuxWindow(scanner managedTmuxWindowScanner) (ManagedTmuxWindow, error) {
+func scanManagedTmuxWindow(scanner rowScanner) (ManagedTmuxWindow, error) {
 	var (
 		row          ManagedTmuxWindow
 		createdAtRaw string

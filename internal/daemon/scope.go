@@ -82,12 +82,6 @@ func resolveServiceScopeForEUID(euid int) (string, error) {
 	return deployment.Scope, err
 }
 
-// requireScopePrivilege errors when acting on scope needs a privilege the
-// caller lacks — modifying a system unit requires root.
-func requireScopePrivilege(scope string) error {
-	return RequireScopeAccess(scope)
-}
-
 // ServiceStatus reports the status of every scope where a Sentinel service
 // unit is installed. The slice is empty when nothing is installed.
 func ServiceStatus() ([]ScopedServiceStatus, error) {

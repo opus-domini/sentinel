@@ -112,7 +112,6 @@ type ServiceStatus struct {
 	Exists       bool   `json:"exists"`
 	EnabledState string `json:"enabledState"`
 	ActiveState  string `json:"activeState"`
-	LastRunState string `json:"lastRunState,omitempty"`
 	UpdatedAt    string `json:"updatedAt"`
 }
 
@@ -836,23 +835,6 @@ func (m *Manager) systemdScopes() []string {
 		return []string{scopeSystem}
 	}
 	return []string{scopeUser, scopeSystem}
-}
-
-func detectScope(path string, uidFn func() int) string {
-	cleaned := strings.ToLower(strings.TrimSpace(path))
-	switch {
-	case strings.Contains(cleaned, "/etc/systemd/system/"),
-		strings.Contains(cleaned, "/library/launchdaemons/"):
-		return scopeSystem
-	case strings.Contains(cleaned, "/.config/systemd/user/"),
-		strings.Contains(cleaned, "/library/launchagents/"):
-		return scopeUser
-	default:
-		if uidFn != nil && uidFn() == 0 {
-			return scopeSystem
-		}
-		return scopeUser
-	}
 }
 
 func normalizeState(raw string) string {

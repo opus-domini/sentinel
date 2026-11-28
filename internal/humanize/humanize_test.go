@@ -48,27 +48,6 @@ func TestDuration(t *testing.T) {
 	}
 }
 
-func TestPercent(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		ratio  float64
-		digits int
-		want   string
-	}{
-		{0, 0, "0%"},
-		{0.5, 0, "50%"},
-		{0.552, 1, "55.2%"},
-		{0.552, 99, "55.200%"},
-		{-1, 1, "-"},
-	}
-	for _, tt := range tests {
-		if got := Percent(tt.ratio, tt.digits); got != tt.want {
-			t.Fatalf("Percent(%f, %d) = %q, want %q", tt.ratio, tt.digits, got, tt.want)
-		}
-	}
-}
-
 func TestPluralize(t *testing.T) {
 	t.Parallel()
 

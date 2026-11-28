@@ -361,6 +361,11 @@ func InitPathForDeployment(path, dataDir, logPath string, force bool) (string, e
 	return path, nil
 }
 
+// RenderTOML renders the complete canonical Sentinel config document.
+func RenderTOML(cfg Config) []byte {
+	return defaultConfigTOML(cfg)
+}
+
 // Ensure loads the config, creates it when missing, and creates local dirs.
 func Ensure() (Config, string, error) {
 	path := Path()

@@ -40,14 +40,6 @@ func New(url string) *Notifier {
 	}
 }
 
-// URL returns the configured webhook URL, or "" if the notifier is nil/disabled.
-func (n *Notifier) URL() string {
-	if n == nil {
-		return ""
-	}
-	return n.url
-}
-
 // SendJSON delivers an arbitrary JSON payload to the webhook URL.
 // It bypasses event filtering — the caller decides when to call it.
 // Transport failures and 5xx responses are retried with exponential backoff;

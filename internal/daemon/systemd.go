@@ -868,8 +868,12 @@ func isSystemdUserBusUnavailable(err error) bool {
 		strings.Contains(msg, "xdg_runtime_dir not defined")
 }
 
-func readSystemctlState(args ...string) string {
-	cmd := exec.CommandContext(context.Background(), "systemctl", append([]string{"--user"}, args...)...)
+func readSystemctlScopedState(scope string, args ...string) string {
+	cmdArgs := args
+	if scope == managerScopeUser {
+		cmdArgs = append([]string{"--user"}, args...)
+	}
+	cmd := exec.CommandContext(context.Background(), "systemctl", cmdArgs...)
 	out, err := cmd.CombinedOutput()
 	state := strings.TrimSpace(string(out))
 	if err != nil {
@@ -881,17 +885,12 @@ func readSystemctlState(args ...string) string {
 	return state
 }
 
+func readSystemctlState(args ...string) string {
+	return readSystemctlScopedState(managerScopeUser, args...)
+}
+
 func readSystemctlSystemState(args ...string) string {
-	cmd := exec.CommandContext(context.Background(), "systemctl", args...)
-	out, err := cmd.CombinedOutput()
-	state := strings.TrimSpace(string(out))
-	if err != nil {
-		return normalizeSystemctlErrorState(state)
-	}
-	if state == "" {
-		return "-"
-	}
-	return state
+	return readSystemctlScopedState(managerScopeSystem, args...)
 }
 
 func normalizeSystemctlErrorState(state string) string {
