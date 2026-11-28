@@ -1,5 +1,44 @@
 # Changelog
 
+## [0.12.0](https://github.com/opus-domini/sentinel/compare/v0.11.4...v0.12.0) (2026-11-28)
+
+
+### ⚠ BREAKING CHANGES
+
+* GET /api/ops/services/discover and the /ops SPA redirect route have been removed. Use GET /api/ops/services/browse and /services instead.
+
+### Features
+
+* remove legacy services/discover API and /ops route; align repository guidelines ([05cbefa](https://github.com/opus-domini/sentinel/commit/05cbefada8c7c24f56d693f592f1a05affa561b2))
+* **store,watchtower,api:** add multi-user session scope to SQLite schema and projections ([af68bcd](https://github.com/opus-domini/sentinel/commit/af68bcd4515d8e42a34150d655468c05ec3bf716))
+
+
+### Bug Fixes
+
+* **ci:** align release and vulnerability workflow pins ([#271](https://github.com/opus-domini/sentinel/issues/271)) ([5849a94](https://github.com/opus-domini/sentinel/commit/5849a94f88ece8992b7d28324191240cd81cba2e))
+* **daemon,services:** harmonize macOS launchd lifecycle semantics and system log path ([87e998b](https://github.com/opus-domini/sentinel/commit/87e998b1bd4150d05190a09bc21a6baab333cce4))
+
+
+### Refactors
+
+* **api,store,validate,security:** enforce typed error sentinels and canonical input validation ([ee230f6](https://github.com/opus-domini/sentinel/commit/ee230f6644ba45e54266da2e42cd885537d03b45))
+* **api:** split settings handler into cohesive domain files ([16be081](https://github.com/opus-domini/sentinel/commit/16be081d8b9a6bb65ba5af9e0c854121fd042378))
+* **frontend:** consolidate help dialogs, settings editor chrome, WS transport, storage stats, and log tokens ([e2544c2](https://github.com/opus-domini/sentinel/commit/e2544c25bf15661455091b15321bd1c559e885c8))
+* **frontend:** decompose metrics route, inspector hook, and terminal runtime into cohesive modules ([3147556](https://github.com/opus-domini/sentinel/commit/3147556d906dc9bcaf2d18b9eee8812a9e6d9a49))
+* **frontend:** establish canonical API client, consolidate query keys, and eliminate layer inversions ([c704560](https://github.com/opus-domini/sentinel/commit/c704560ac9c5265faddcd208d36035b1ad036df9))
+* **frontend:** purify lib layer, remove formatter shims and dead code, stabilize ToastContext ([823490e](https://github.com/opus-domini/sentinel/commit/823490ebee7e64a64070c54da0ac32ed42e46fcd))
+* **frontend:** unify tmux and ops real-time events onto one shared bidirectional WebSocket ([a66a0aa](https://github.com/opus-domini/sentinel/commit/a66a0aae4fbb9a492abed33d3faf019b3d39b69d))
+* **runbook,scheduler,api:** unify runbook execution control plane and schedule dispatch ([558770c](https://github.com/opus-domini/sentinel/commit/558770c4534d38a439e1f5637a90d95e2b721728))
+* **security,api,mcpserver,ui:** unify HTTP JSON error envelope and origin/auth helpers ([460930c](https://github.com/opus-domini/sentinel/commit/460930cf5997daf78167a4208f932a646d43f8cb))
+* **store,services,daemon,cli,updater:** deduplicate persistence and platform helpers and remove unsafe tty ioctl ([92e019d](https://github.com/opus-domini/sentinel/commit/92e019dc710d3e433d4c8de7ba556b7bc9aa8cc9))
+* **tmux,watchtower,api,ui:** extract session registry and unify watchtower presence and seen workflows ([4993519](https://github.com/opus-domini/sentinel/commit/49935190125b682bbb045691296e07601925dd38))
+
+
+### Build
+
+* **deps:** update Go to 1.27.4 ([d4744cf](https://github.com/opus-domini/sentinel/commit/d4744cf3f90e9d634f26a922b780febf4dc3d5d3))
+* **deps:** update govulncheck to 1.10.0 ([cfc3b66](https://github.com/opus-domini/sentinel/commit/cfc3b66fd31f1f699cfb799ba3fa017d913f14a5))
+
 ## [0.11.4](https://github.com/opus-domini/sentinel/compare/v0.11.3...v0.11.4) (2026-11-09)
 
 
