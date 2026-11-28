@@ -15,10 +15,10 @@ interface LogViewerProps {
 }
 
 const levelColors: Record<LogLevel, string> = {
-  error: 'text-red-400',
-  warn: 'text-yellow-400',
+  error: 'text-log-error',
+  warn: 'text-log-warn',
   info: 'text-log-info',
-  debug: 'text-neutral-500',
+  debug: 'text-log-debug',
   notice: 'text-log-notice',
   unknown: 'text-secondary-foreground',
 }
@@ -79,7 +79,10 @@ function highlightMatch(text: string, regex: RegExp | null): React.ReactNode {
     offset += part.length
 
     return i % 2 === 1 ? (
-      <mark key={`${start}:${part}`} className="rounded-sm bg-yellow-500/30 text-yellow-200">
+      <mark
+        key={`${start}:${part}`}
+        className="rounded-sm bg-log-highlight text-log-highlight-foreground"
+      >
         {part}
       </mark>
     ) : (
@@ -122,7 +125,7 @@ const LogLine = React.memo(function LogLine({
         )}
         {line.timestamp && ' '}
         {line.unit && (
-          <span className="text-purple-400/70">{highlightMatch(line.unit, searchRegex)}</span>
+          <span className="text-log-unit/70">{highlightMatch(line.unit, searchRegex)}</span>
         )}
         {line.unit && ' '}
         <span className={levelClass}>{highlightMatch(line.message, searchRegex)}</span>

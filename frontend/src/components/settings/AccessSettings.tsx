@@ -1,4 +1,3 @@
-import { useBlocker } from '@tanstack/react-router'
 import {
   AlertTriangle,
   Check,
@@ -10,9 +9,7 @@ import {
   Network,
   Plus,
   Router,
-  Save,
   ShieldCheck,
-  Undo2,
   X,
 } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
@@ -35,6 +32,12 @@ import type {
 import RestartPendingNotice from './RestartPendingNotice'
 import SecretSettingControl from './SecretSettingControl'
 import type { SecretIntent } from './SecretSettingControl'
+import {
+  SettingsDiscardDialog,
+  SettingsLoadError,
+  SettingsUnsavedBar,
+  useSettingsUnsavedBlocker,
+} from './SettingsEditorChrome'
 import {
   EnvironmentOwnership,
   SaveFeedback,
@@ -124,15 +127,7 @@ export default function AccessSettings() {
   const reconnectOrigin =
     editor == null ? '' : candidateReconnectOrigin(browserEndpoint, editor.draft)
   const dirty = changes.length > 0
-  const blocker = useBlocker({
-    shouldBlockFn: useCallback(
-      ({ current, next }: { current: { pathname: string }; next: { pathname: string } }) =>
-        dirty && current.pathname !== next.pathname,
-      [dirty],
-    ),
-    enableBeforeUnload: dirty,
-    withResolver: true,
-  })
+  const blocker = useSettingsUnsavedBlocker(dirty)
 
   const updateDraft = useCallback(
     <Key extends keyof AccessDraft>(key: Key, value: AccessDraft[Key]) => {
@@ -267,19 +262,7 @@ export default function AccessSettings() {
       settingsQuery.error instanceof Error
         ? settingsQuery.error.message
         : 'Access settings could not be loaded.'
-    return (
-      <div role="alert" className="rounded-lg border border-destructive/45 bg-destructive/10 p-4">
-        <p className="text-[11px] text-destructive-foreground">{message}</p>
-        <Button
-          type="button"
-          variant="outline"
-          className="mt-3 min-h-11"
-          onClick={() => void settingsQuery.refetch()}
-        >
-          Retry
-        </Button>
-      </div>
-    )
+    return <SettingsLoadError message={message} onRetry={() => void settingsQuery.refetch()} />
   }
 
   const classification = classifyListenerHost(editor.draft.host)
@@ -544,40 +527,19 @@ export default function AccessSettings() {
       <RecoveryPanel recovery={access.recovery} />
 
       {dirty && (
-        <aside
-          aria-label="Unsaved settings"
-          className="sticky bottom-2 z-20 grid gap-3 rounded-xl border border-warning/40 bg-surface-overlay/95 p-3 shadow-[0_14px_45px_rgba(0,0,0,0.42)] backdrop-blur sm:grid-cols-[minmax(0,1fr)_auto]"
-        >
-          <div className="min-w-0">
-            <p className="text-[11px] font-medium text-warning-foreground">
-              {changes.length} guarded {changes.length === 1 ? 'change' : 'changes'}
-            </p>
+        <SettingsUnsavedBar
+          tone="warning"
+          title={`${changes.length} guarded ${changes.length === 1 ? 'change' : 'changes'}`}
+          details={
             <p className="mt-1 break-all font-mono text-[9px] text-muted-foreground">
               Reconnect · {reconnectOrigin || 'invalid candidate'}
             </p>
-          </div>
-          <div className="flex flex-col gap-2 sm:flex-row sm:self-end">
-            <Button
-              type="button"
-              variant="outline"
-              className="min-h-11 w-full sm:w-auto"
-              onClick={discard}
-              disabled={settingsQuery.isSaving}
-            >
-              <Undo2 className="size-3.5" aria-hidden="true" />
-              Discard
-            </Button>
-            <Button
-              type="button"
-              className="min-h-11 w-full"
-              onClick={reviewSave}
-              disabled={settingsQuery.isSaving}
-            >
-              <Save className="size-3.5" aria-hidden="true" />
-              Review and save
-            </Button>
-          </div>
-        </aside>
+          }
+          saving={settingsQuery.isSaving}
+          saveLabel="Review and save"
+          onDiscard={discard}
+          onSave={reviewSave}
+        />
       )}
 
       <AccessConfirmation
@@ -590,36 +552,12 @@ export default function AccessSettings() {
         onConfirm={() => void confirmSave()}
       />
 
-      <AlertDialog open={blocker.status === 'blocked'}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Discard access changes?</AlertDialogTitle>
-            <AlertDialogDescription>
-              The guarded candidate has not been written. Any replacement token will be removed from
-              this browser.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel
-              className="min-h-11"
-              onClick={() => {
-                if (blocker.status === 'blocked') blocker.reset()
-              }}
-            >
-              Stay
-            </AlertDialogCancel>
-            <AlertDialogAction
-              className="min-h-11"
-              onClick={() => {
-                discard()
-                if (blocker.status === 'blocked') blocker.proceed()
-              }}
-            >
-              Discard and leave
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <SettingsDiscardDialog
+        blocker={blocker}
+        title="Discard access changes?"
+        description="The guarded candidate has not been written. Any replacement token will be removed from this browser."
+        onDiscard={discard}
+      />
     </div>
   )
 }

@@ -1,9 +1,8 @@
 import { useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { ArrowLeft, Database, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react'
 
-import type { StorageFlushResponse, StorageResourceStat, StorageStatsResponse } from '@/types'
+import type { StorageFlushResponse, StorageResourceStat } from '@/types'
 import AppSectionTitle from '@/components/layout/AppSectionTitle'
 import AppShell from '@/components/layout/AppShell'
 import {
@@ -29,7 +28,7 @@ import {
 } from '@/components/ui/select'
 import { apiRequest } from '@/api/client'
 import { useMetaContext } from '@/contexts/MetaContext'
-import { OPS_STORAGE_STATS_QUERY_KEY } from '@/lib/opsQueryCache'
+import { useStorageStats } from '@/hooks/useStorageStats'
 import { formatBytes, formatInteger } from '@/lib/format'
 
 const allResources = 'all'
@@ -55,10 +54,7 @@ export function StorageMaintenancePage() {
   const [flushError, setFlushError] = useState('')
   const [notice, setNotice] = useState('')
 
-  const statsQuery = useQuery({
-    queryKey: OPS_STORAGE_STATS_QUERY_KEY,
-    queryFn: () => api<StorageStatsResponse>('/api/ops/storage/stats'),
-  })
+  const statsQuery = useStorageStats()
   const stats = statsQuery.data ?? null
   const selectedImpact = useMemo(
     () => storageImpact(stats?.resources ?? [], selectedResource),
@@ -94,7 +90,7 @@ export function StorageMaintenancePage() {
   }
 
   return (
-    <main className="grid h-full min-h-0 min-w-0 grid-rows-[40px_1fr] bg-[radial-gradient(circle_at_18%_-8%,var(--section-glow-brand),transparent_34%),var(--background)]">
+    <main className="grid h-full min-h-0 min-w-0 grid-rows-[44px_1fr] bg-[radial-gradient(circle_at_18%_-8%,var(--section-glow-brand),transparent_34%),var(--background)]">
       <header className="flex min-w-0 items-center justify-between gap-2 border-b border-border bg-card px-2.5">
         <div className="flex min-w-0 items-center gap-2">
           <AppSectionTitle hostname={hostname} section="storage maintenance" />

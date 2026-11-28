@@ -14,17 +14,12 @@ import { Badge } from '@/components/ui/badge'
 import { useDateFormat } from '@/hooks/useDateFormat'
 import { serviceStatusSearch } from '@/lib/deepLinks'
 import { opsServiceStatusQueryKey } from '@/lib/opsQueryCache'
+import { runbookJobStatusClass } from '@/lib/runbookPresentation'
 import { cn } from '@/lib/utils'
 
 type RunbookExecutionReceiptProps = {
   job: OpsRunbookRun
   standalone?: boolean
-}
-
-function resultTone(status: string): string {
-  if (status === 'succeeded') return 'text-ok-foreground'
-  if (status === 'failed') return 'text-destructive-foreground'
-  return 'text-warning-foreground'
 }
 
 function sourceLabel(source?: OpsRunbookRun['source']): string {
@@ -118,7 +113,9 @@ export function RunbookExecutionReceipt({ job, standalone = false }: RunbookExec
 
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
         <ReceiptFact label="Execution result">
-          <span className={cn('font-semibold', resultTone(job.status))}>{job.status}</span>
+          <span className={cn('font-semibold', runbookJobStatusClass(job.status))}>
+            {job.status}
+          </span>
         </ReceiptFact>
         <ReceiptFact label="Origin">{sourceLabel(job.source)}</ReceiptFact>
         <ReceiptFact label="Created">{formatDateTime(job.createdAt)}</ReceiptFact>

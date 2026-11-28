@@ -10,6 +10,8 @@ const emptyStateVariants = cva('select-none text-center text-muted-foreground', 
       default:
         'grid h-full place-items-center rounded-md border border-border-subtle bg-surface-sunken',
       inline: 'rounded-md border border-border bg-surface-overlay px-2 py-2',
+      dashed:
+        'rounded-lg border border-dashed border-border-subtle bg-surface-overlay/50 px-4 py-5 text-left text-[11px] leading-4',
     },
   },
   defaultVariants: {

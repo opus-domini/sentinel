@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import type { ConnectionState } from '@/types'
-import { buildWSProtocols } from '@/lib/wsAuth'
+import { buildWSProtocols, buildWSURL } from '@/lib/wsAuth'
 import { createReconnect } from '@/lib/wsReconnect'
 import { useConnectionHealth } from '@/contexts/ConnectionHealthContext'
 
@@ -87,10 +87,7 @@ export function useLogStream({
       clearRetry()
       setConnectionState('connecting')
 
-      const wsURL = new URL(`/ws/logs?${targetQuery}`, window.location.origin)
-      wsURL.protocol = wsURL.protocol === 'https:' ? 'wss:' : 'ws:'
-
-      socket = new WebSocket(wsURL.toString(), buildWSProtocols())
+      socket = new WebSocket(buildWSURL(`/ws/logs?${targetQuery}`), buildWSProtocols())
 
       socket.onopen = () => {
         if (disposed) return

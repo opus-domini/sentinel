@@ -1,17 +1,7 @@
-import { useState } from 'react'
-import { CircleHelp } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { TooltipHelper } from '@/components/TooltipHelper'
-import { cn } from '@/lib/utils'
+import type { ReactNode } from 'react'
+import { HelpDialogShell } from '@/components/HelpDialogShell'
 
-function Kbd({ children }: { children: React.ReactNode }) {
+function Kbd({ children }: { children: ReactNode }) {
   return (
     <kbd className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded border border-border bg-surface-overlay px-1 font-mono text-[10px] text-foreground">
       {children}
@@ -42,71 +32,49 @@ const shellShortcuts: ReadonlyArray<Shortcut> = [
 ]
 
 export default function TmuxHelpDialog({ triggerClassName }: { triggerClassName?: string }) {
-  const [open, setOpen] = useState(false)
-
   return (
-    <>
-      <TooltipHelper content="About Terminal" side="right">
-        <Button
-          variant="ghost"
-          size="icon-lg"
-          className={cn(
-            'w-full cursor-pointer text-secondary-foreground hover:text-foreground',
-            triggerClassName,
-          )}
-          onClick={() => setOpen(true)}
-          aria-label="About Terminal"
-        >
-          <CircleHelp className="size-4" />
-        </Button>
-      </TooltipHelper>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>About Terminal</DialogTitle>
-            <DialogDescription>How the Sentinel terminal interface works.</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 text-sm leading-relaxed text-muted-foreground">
-            <section>
-              <h3 className="mb-1 font-medium text-foreground">Sessions</h3>
-              <p>
-                Each tab maps to a tmux session running on the host. Sessions persist across
-                disconnects — closing a tab detaches without killing the session. Use the sidebar to
-                create, attach, or kill sessions.
-              </p>
-            </section>
-            <section>
-              <h3 className="mb-1 font-medium text-foreground">Terminal</h3>
-              <p>
-                The terminal is rendered with xterm.js and connected to the host via a WebSocket
-                PTY. Input and output are streamed in real time.
-              </p>
-            </section>
-            <section>
-              <h3 className="mb-1 font-medium text-foreground">Keyboard Shortcuts — tmux</h3>
-              <div className="space-y-1.5">
-                {tmuxShortcuts.map(({ keys, desc }) => (
-                  <div key={keys} className="flex items-start gap-2 text-xs">
-                    <Kbd>{keys}</Kbd>
-                    <span className="pt-0.5 text-muted-foreground">{desc}</span>
-                  </div>
-                ))}
-              </div>
-            </section>
-            <section>
-              <h3 className="mb-1 font-medium text-foreground">Keyboard Shortcuts — Shell</h3>
-              <div className="space-y-1.5">
-                {shellShortcuts.map(({ keys, desc }) => (
-                  <div key={keys} className="flex items-start gap-2 text-xs">
-                    <Kbd>{keys}</Kbd>
-                    <span className="pt-0.5 text-muted-foreground">{desc}</span>
-                  </div>
-                ))}
-              </div>
-            </section>
-          </div>
-        </DialogContent>
-      </Dialog>
-    </>
+    <HelpDialogShell
+      title="About Terminal"
+      description="How the Sentinel terminal interface works."
+      triggerClassName={triggerClassName}
+    >
+      <section>
+        <h3 className="mb-1 font-medium text-foreground">Sessions</h3>
+        <p>
+          Each tab maps to a tmux session running on the host. Sessions persist across disconnects —
+          closing a tab detaches without killing the session. Use the sidebar to create, attach, or
+          kill sessions.
+        </p>
+      </section>
+      <section>
+        <h3 className="mb-1 font-medium text-foreground">Terminal</h3>
+        <p>
+          The terminal is rendered with xterm.js and connected to the host via a WebSocket PTY.
+          Input and output are streamed in real time.
+        </p>
+      </section>
+      <section>
+        <h3 className="mb-1 font-medium text-foreground">Keyboard Shortcuts — tmux</h3>
+        <div className="space-y-1.5">
+          {tmuxShortcuts.map(({ keys, desc }) => (
+            <div key={keys} className="flex items-start gap-2 text-xs">
+              <Kbd>{keys}</Kbd>
+              <span className="pt-0.5 text-muted-foreground">{desc}</span>
+            </div>
+          ))}
+        </div>
+      </section>
+      <section>
+        <h3 className="mb-1 font-medium text-foreground">Keyboard Shortcuts — Shell</h3>
+        <div className="space-y-1.5">
+          {shellShortcuts.map(({ keys, desc }) => (
+            <div key={keys} className="flex items-start gap-2 text-xs">
+              <Kbd>{keys}</Kbd>
+              <span className="pt-0.5 text-muted-foreground">{desc}</span>
+            </div>
+          ))}
+        </div>
+      </section>
+    </HelpDialogShell>
   )
 }

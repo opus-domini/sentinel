@@ -507,14 +507,6 @@ function SensorGroupSection({
   )
 }
 
-function SensorEmptyState({ children }: { children: ReactNode }) {
-  return (
-    <div className="rounded-lg border border-dashed border-border-subtle bg-surface-overlay/50 px-4 py-5 text-[11px] leading-4 text-muted-foreground">
-      {children}
-    </div>
-  )
-}
-
 function TemperatureReadingList({ sensors }: { sensors: Array<OpsTemperatureSensor> }) {
   return (
     <div
@@ -1283,9 +1275,9 @@ function MetricsPage() {
                         focused={search.signal === 'temperature'}
                       >
                         {primaryTemperature == null ? (
-                          <SensorEmptyState>
+                          <EmptyState variant="dashed">
                             No compatible temperature sensors are exposed by this host.
-                          </SensorEmptyState>
+                          </EmptyState>
                         ) : (
                           <div
                             className={cn(
@@ -1329,9 +1321,9 @@ function MetricsPage() {
                         focused={search.signal === 'fan'}
                       >
                         {fanSensors.length === 0 ? (
-                          <SensorEmptyState>
+                          <EmptyState variant="dashed">
                             No compatible fan tachometers are exposed by this host.
-                          </SensorEmptyState>
+                          </EmptyState>
                         ) : (
                           <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
                             {fanSensors.map((sensor) => {
@@ -1373,9 +1365,9 @@ function MetricsPage() {
                         focused={search.signal === 'power'}
                       >
                         {powerSensors.length === 0 ? (
-                          <SensorEmptyState>
+                          <EmptyState variant="dashed">
                             No instantaneous or interval-derived power readings are available yet.
-                          </SensorEmptyState>
+                          </EmptyState>
                         ) : (
                           <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
                             {powerSensors.map((sensor) => {

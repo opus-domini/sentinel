@@ -143,9 +143,6 @@ vi.mock('@/lib/touchTerminalSelection', () => ({
     return { dispose: () => undefined }
   },
 }))
-vi.mock('@/lib/wsAuth', () => ({
-  buildWSProtocols: () => ['sentinel.v1'],
-}))
 
 // ---------------------------------------------------------------------------
 // MockWebSocket — same pattern as other WS tests in the project

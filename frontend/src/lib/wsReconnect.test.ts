@@ -44,4 +44,21 @@ describe('createReconnect', () => {
     rc.reset()
     expect(rc.delay).toBe(1_200)
   })
+
+  it('supports custom minDelay, growth, cap, and jitter', () => {
+    const rc = createReconnect({ minDelay: 1_000, maxDelay: 4_000, growth: 2, jitterMax: 300 })
+    const d1 = rc.next()
+    const d2 = rc.next()
+    const d3 = rc.next()
+    const d4 = rc.next()
+
+    expect(d1).toBeGreaterThanOrEqual(1_000)
+    expect(d1).toBeLessThan(1_300)
+    expect(d2).toBeGreaterThanOrEqual(2_000)
+    expect(d2).toBeLessThan(2_300)
+    expect(d3).toBeGreaterThanOrEqual(4_000)
+    expect(d3).toBeLessThan(4_300)
+    expect(d4).toBeGreaterThanOrEqual(4_000)
+    expect(d4).toBeLessThan(4_300)
+  })
 })

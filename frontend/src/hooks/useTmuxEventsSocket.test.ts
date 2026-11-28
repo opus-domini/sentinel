@@ -24,10 +24,6 @@ vi.mock('@/lib/tmuxSessionEvents', () => ({
   })),
 }))
 
-vi.mock('@/lib/wsAuth', () => ({
-  buildWSProtocols: () => ['sentinel.v1'],
-}))
-
 const mockedShouldRefreshSessions = vi.mocked(shouldRefreshSessionsFromEvent)
 
 // ---------------------------------------------------------------------------

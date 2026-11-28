@@ -1,5 +1,4 @@
-import { useBlocker } from '@tanstack/react-router'
-import { Bot, HeartPulse, Plug, Save, Undo2 } from 'lucide-react'
+import { Bot, HeartPulse, Plug } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 
 import HealthReportSettingsPanel from './HealthReportSettingsPanel'
@@ -18,20 +17,16 @@ import type {
 import MCPSettingsPanel from './MCPSettingsPanel'
 import RestartPendingNotice from './RestartPendingNotice'
 import type { SecretIntent } from './SecretSettingControl'
+import {
+  SettingsChangeList,
+  SettingsDiscardDialog,
+  SettingsLoadError,
+  SettingsUnsavedBar,
+  useSettingsUnsavedBlocker,
+} from './SettingsEditorChrome'
 import { SaveFeedback } from './SettingsField'
 import SettingsGroup from './SettingsGroup'
 import SettingsSectionHeader from './SettingsSectionHeader'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
 import { useMetaContext } from '@/contexts/MetaContext'
 import { useToastContext } from '@/contexts/ToastContext'
 import { useSettings } from '@/hooks/useSettings'
@@ -83,16 +78,7 @@ export default function IntegrationsSettings() {
     [editor, integrations],
   )
   const dirty = changes.length > 0
-  const shouldBlock = useCallback(
-    ({ current, next }: { current: { pathname: string }; next: { pathname: string } }) =>
-      dirty && current.pathname !== next.pathname,
-    [dirty],
-  )
-  const blocker = useBlocker({
-    shouldBlockFn: shouldBlock,
-    enableBeforeUnload: dirty,
-    withResolver: true,
-  })
+  const blocker = useSettingsUnsavedBlocker(dirty)
 
   const updateDraft = useCallback(
     <Key extends keyof IntegrationsDraft>(key: Key, value: IntegrationsDraft[Key]) => {
@@ -215,19 +201,7 @@ export default function IntegrationsSettings() {
       settingsQuery.error instanceof Error
         ? settingsQuery.error.message
         : 'Failed to load integration settings'
-    return (
-      <div role="alert" className="rounded-lg border border-destructive/45 bg-destructive/10 p-4">
-        <p className="text-[11px] text-destructive-foreground">{loadError}</p>
-        <Button
-          type="button"
-          variant="outline"
-          className="mt-3 min-h-11"
-          onClick={() => void settingsQuery.refetch()}
-        >
-          Retry
-        </Button>
-      </div>
-    )
+    return <SettingsLoadError message={loadError} onRetry={() => void settingsQuery.refetch()} />
   }
 
   const scheduleChanged = editor.base.schedule !== editor.draft.schedule
@@ -287,78 +261,22 @@ export default function IntegrationsSettings() {
       </SettingsGroup>
 
       {dirty && (
-        <aside
-          aria-label="Unsaved settings"
-          className="sticky bottom-2 z-20 grid gap-3 rounded-xl border border-primary/35 bg-surface-overlay/95 p-3 shadow-[0_14px_45px_rgba(0,0,0,0.42)] backdrop-blur sm:grid-cols-[minmax(0,1fr)_auto]"
-        >
-          <div className="min-w-0">
-            <p className="text-[11px] font-medium text-primary-text-bright">
-              {changes.length} unsaved {changes.length === 1 ? 'change' : 'changes'}
-            </p>
-            <ul className="mt-1.5 grid gap-1 text-[9px] text-muted-foreground">
-              {changes.map((change) => (
-                <li key={change.key} className="min-w-0 break-words">
-                  <span className="font-mono text-secondary-foreground">{change.configKey}</span>
-                  {' · '}
-                  {change.before} → {change.after}
-                </li>
-              ))}
-            </ul>
-          </div>
-          <div className="flex flex-col gap-2 sm:flex-row sm:self-end">
-            <Button
-              type="button"
-              variant="outline"
-              className="min-h-11 w-full sm:w-auto"
-              onClick={discard}
-              disabled={settingsQuery.isSaving}
-            >
-              <Undo2 className="size-3.5" aria-hidden="true" />
-              Discard
-            </Button>
-            <Button
-              type="button"
-              className="min-h-11 w-full sm:w-auto"
-              onClick={() => void save()}
-              disabled={settingsQuery.isSaving}
-            >
-              <Save className="size-3.5" aria-hidden="true" />
-              {settingsQuery.isSaving ? 'Saving…' : 'Save changes'}
-            </Button>
-          </div>
-        </aside>
+        <SettingsUnsavedBar
+          title={`${changes.length} unsaved ${changes.length === 1 ? 'change' : 'changes'}`}
+          details={<SettingsChangeList changes={changes} />}
+          saving={settingsQuery.isSaving}
+          saveLabel={settingsQuery.isSaving ? 'Saving…' : 'Save changes'}
+          onDiscard={discard}
+          onSave={() => void save()}
+        />
       )}
 
-      <AlertDialog open={blocker.status === 'blocked'}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Discard integration changes?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Unsaved values will be removed. Replacement secrets cannot be recovered from the
-              browser.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel
-              className="min-h-11"
-              onClick={() => {
-                if (blocker.status === 'blocked') blocker.reset()
-              }}
-            >
-              Stay
-            </AlertDialogCancel>
-            <AlertDialogAction
-              className="min-h-11"
-              onClick={() => {
-                discard()
-                if (blocker.status === 'blocked') blocker.proceed()
-              }}
-            >
-              Discard and leave
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <SettingsDiscardDialog
+        blocker={blocker}
+        title="Discard integration changes?"
+        description="Unsaved values will be removed. Replacement secrets cannot be recovered from the browser."
+        onDiscard={discard}
+      />
     </div>
   )
 }

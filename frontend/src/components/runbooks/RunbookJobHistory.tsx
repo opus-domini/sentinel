@@ -22,24 +22,10 @@ import {
   isWaitingApprovalRunbookJob,
   runbookJobDurationMs,
   runbookJobProgress,
+  runbookJobStatusClass,
+  runbookJobStatusLabel,
 } from '@/lib/runbookPresentation'
 import { cn } from '@/lib/utils'
-
-function runbookJobStatusClass(status: string): string {
-  const s = status.trim().toLowerCase()
-  if (s === 'succeeded') return 'text-ok-foreground'
-  if (s === 'failed') return 'text-destructive-foreground'
-  if (s === 'running' || s === 'queued' || s === 'waiting_approval') {
-    return 'text-warning-foreground'
-  }
-  return 'text-muted-foreground'
-}
-
-function runbookJobStatusLabel(status: string): string {
-  const s = status.trim().toLowerCase()
-  if (s === 'waiting_approval') return 'Waiting approval'
-  return status
-}
 
 type RunbookJobHistoryProps = {
   jobs: Array<OpsRunbookRun>

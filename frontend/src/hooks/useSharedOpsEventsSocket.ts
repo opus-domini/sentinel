@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ConnectionState } from '@/types'
-import { buildWSProtocols } from '@/lib/wsAuth'
+import { buildWSProtocols, buildWSURL } from '@/lib/wsAuth'
 import { createReconnect } from '@/lib/wsReconnect'
 
 type Subscriber = (message: unknown) => void
@@ -56,10 +56,7 @@ export function useSharedOpsEventsSocket(options: {
       clearRetry()
       setConnectionState('connecting')
 
-      const wsURL = new URL('/ws/events', window.location.origin)
-      wsURL.protocol = wsURL.protocol === 'https:' ? 'wss:' : 'ws:'
-
-      const socket = new WebSocket(wsURL.toString(), buildWSProtocols())
+      const socket = new WebSocket(buildWSURL('/ws/events'), buildWSProtocols())
       socketRef.current = socket
 
       socket.onopen = () => {

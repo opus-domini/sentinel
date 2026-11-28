@@ -1,19 +1,15 @@
-import { useQuery } from '@tanstack/react-query'
 import { ArrowRight, Database, ShieldCheck } from 'lucide-react'
 import { Link } from '@tanstack/react-router'
 
+import { SettingsLoadError } from './SettingsEditorChrome'
 import SettingsSectionHeader from './SettingsSectionHeader'
-import type { StorageStatsResponse } from '@/types'
-import { apiRequest } from '@/api/client'
 import { Button } from '@/components/ui/button'
-import { OPS_STORAGE_STATS_QUERY_KEY } from '@/lib/opsQueryCache'
+import { EmptyState } from '@/components/ui/empty-state'
+import { useStorageStats } from '@/hooks/useStorageStats'
 import { formatBytes } from '@/lib/format'
 
 export default function StorageSettings() {
-  const statsQuery = useQuery({
-    queryKey: OPS_STORAGE_STATS_QUERY_KEY,
-    queryFn: () => apiRequest<StorageStatsResponse>('/api/ops/storage/stats'),
-  })
+  const statsQuery = useStorageStats()
   const stats = statsQuery.data ?? null
   const totalRows = stats?.resources.reduce((sum, resource) => sum + resource.totalRows, 0) ?? 0
   const protectedRows =
@@ -44,23 +40,14 @@ export default function StorageSettings() {
       )}
 
       {statsQuery.isError && stats == null && (
-        <div
-          role="alert"
-          className="grid gap-3 rounded-lg border border-destructive/45 bg-card p-3"
-        >
-          <p className="text-[11px] text-destructive-foreground">
-            {statsQuery.error instanceof Error
+        <SettingsLoadError
+          message={
+            statsQuery.error instanceof Error
               ? statsQuery.error.message
-              : 'Storage overview is unavailable.'}
-          </p>
-          <Button
-            variant="outline"
-            className="min-h-11 w-full sm:w-fit"
-            onClick={() => void statsQuery.refetch()}
-          >
-            Retry
-          </Button>
-        </div>
+              : 'Storage overview is unavailable.'
+          }
+          onRetry={() => void statsQuery.refetch()}
+        />
       )}
 
       {stats && (
@@ -73,9 +60,9 @@ export default function StorageSettings() {
           </section>
 
           {stats.resources.length === 0 && (
-            <p className="rounded-lg border border-dashed border-border p-4 text-[11px] text-muted-foreground">
+            <EmptyState variant="dashed" className="p-4">
               No persisted history resources were reported.
-            </p>
+            </EmptyState>
           )}
 
           <section className="grid gap-3 rounded-lg border border-border-subtle bg-card p-3 sm:p-4">

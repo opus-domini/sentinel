@@ -19,7 +19,7 @@ import {
 } from '@/lib/terminalInput'
 import type { ModifierName, TerminalInput, TerminalModifiers } from '@/lib/terminalInput'
 import { THEME_STORAGE_KEY, getTerminalTheme } from '@/lib/terminalThemes'
-import { buildWSProtocols } from '@/lib/wsAuth'
+import { buildWSProtocols, buildWSURL } from '@/lib/wsAuth'
 import { createReconnect } from '@/lib/wsReconnect'
 import { useConnectionHealth } from '@/contexts/ConnectionHealthContext'
 import { useToastContext } from '@/contexts/ToastContext'
@@ -801,13 +801,12 @@ export function useTerminalTmux({
       }
       setRuntimeStatus(runtime, 'connecting', `${connectingVerb} ${runtime.session}`)
 
-      const wsURL = new URL(wsPath, window.location.origin)
-      wsURL.searchParams.set(wsQueryKey, runtime.session)
+      const params = new URLSearchParams({ [wsQueryKey]: runtime.session })
       if (runtime.cols > 0 && runtime.rows > 0) {
-        wsURL.searchParams.set('cols', String(runtime.cols))
-        wsURL.searchParams.set('rows', String(runtime.rows))
+        params.set('cols', String(runtime.cols))
+        params.set('rows', String(runtime.rows))
       }
-      const socket = new WebSocket(wsURL.toString().replace(/^http/, 'ws'), buildWSProtocols())
+      const socket = new WebSocket(buildWSURL(wsPath, params), buildWSProtocols())
       socket.binaryType = 'arraybuffer'
       runtime.socket = socket
       runtime.lastSentCols = 0

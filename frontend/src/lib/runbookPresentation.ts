@@ -33,6 +33,23 @@ export function isWaitingApprovalRunbookJob(job: Pick<OpsRunbookRun, 'status'>):
   return normalizeRunbookStatus(job.status) === 'waiting_approval'
 }
 
+export function runbookJobStatusClass(status: string): string {
+  const normalized = normalizeRunbookStatus(status)
+  if (normalized === 'succeeded') return 'text-ok-foreground'
+  if (normalized === 'failed') return 'text-destructive-foreground'
+  if (normalized === 'running' || normalized === 'queued' || normalized === 'waiting_approval') {
+    return 'text-warning-foreground'
+  }
+  return 'text-muted-foreground'
+}
+
+export function runbookJobStatusLabel(status: string): string {
+  if (normalizeRunbookStatus(status) === 'waiting_approval') {
+    return 'Waiting approval'
+  }
+  return status
+}
+
 export function latestRunbookJob(
   runbookId: string,
   jobs: Array<OpsRunbookRun>,

@@ -1,5 +1,4 @@
-import { useBlocker } from '@tanstack/react-router'
-import { Check, Search, Save, ShieldAlert, Undo2, UserRoundCog, UsersRound } from 'lucide-react'
+import { Check, Search, ShieldAlert, UserRoundCog, UsersRound } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 
 import {
@@ -11,6 +10,13 @@ import {
 } from './accountsDraft'
 import type { AccountsDraft, AccountsDraftErrors, AccountsDraftKey } from './accountsDraft'
 import RestartPendingNotice from './RestartPendingNotice'
+import {
+  SettingsChangeList,
+  SettingsDiscardDialog,
+  SettingsLoadError,
+  SettingsUnsavedBar,
+  useSettingsUnsavedBlocker,
+} from './SettingsEditorChrome'
 import { EnvironmentOwnership, SaveFeedback, SettingsField, ValidationError } from './SettingsField'
 import SettingsGroup from './SettingsGroup'
 import SettingsSectionHeader from './SettingsSectionHeader'
@@ -27,7 +33,6 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
   Select,
@@ -85,15 +90,7 @@ export default function AccountsSettings() {
     [editor],
   )
   const dirty = changes.length > 0
-  const blocker = useBlocker({
-    shouldBlockFn: useCallback(
-      ({ current, next }: { current: { pathname: string }; next: { pathname: string } }) =>
-        dirty && current.pathname !== next.pathname,
-      [dirty],
-    ),
-    enableBeforeUnload: dirty,
-    withResolver: true,
-  })
+  const blocker = useSettingsUnsavedBlocker(dirty)
 
   const updateDraft = useCallback(
     <Key extends AccountsDraftKey>(key: Key, value: AccountsDraft[Key]) => {
@@ -222,19 +219,7 @@ export default function AccountsSettings() {
       settingsQuery.error instanceof Error
         ? settingsQuery.error.message
         : 'Account settings could not be loaded.'
-    return (
-      <div role="alert" className="rounded-lg border border-destructive/45 bg-destructive/10 p-4">
-        <p className="text-[11px] text-destructive-foreground">{message}</p>
-        <Button
-          type="button"
-          variant="outline"
-          className="mt-3 min-h-11"
-          onClick={() => void settingsQuery.refetch()}
-        >
-          Retry
-        </Button>
-      </div>
-    )
+    return <SettingsLoadError message={message} onRetry={() => void settingsQuery.refetch()} />
   }
 
   const filteredUsers = accounts.users.filter((account) =>
@@ -488,46 +473,14 @@ export default function AccountsSettings() {
       </SettingsGroup>
 
       {dirty && (
-        <aside
-          aria-label="Unsaved settings"
-          className="sticky bottom-2 z-20 grid gap-3 rounded-xl border border-primary/35 bg-surface-overlay/95 p-3 shadow-[0_14px_45px_rgba(0,0,0,0.42)] backdrop-blur sm:grid-cols-[minmax(0,1fr)_auto]"
-        >
-          <div className="min-w-0">
-            <p className="text-[11px] font-medium text-primary-text-bright">
-              {changes.length} unsaved {changes.length === 1 ? 'change' : 'changes'}
-            </p>
-            <ul className="mt-1.5 grid gap-1 text-[9px] text-muted-foreground">
-              {changes.map((change) => (
-                <li key={change.key} className="min-w-0 break-words">
-                  <span className="font-mono text-secondary-foreground">{change.configKey}</span>
-                  {' · '}
-                  {change.before} → {change.after}
-                </li>
-              ))}
-            </ul>
-          </div>
-          <div className="flex flex-col gap-2 sm:flex-row sm:self-end">
-            <Button
-              type="button"
-              variant="outline"
-              className="min-h-11 w-full sm:w-auto"
-              onClick={discard}
-              disabled={settingsQuery.isSaving}
-            >
-              <Undo2 className="size-3.5" aria-hidden="true" />
-              Discard
-            </Button>
-            <Button
-              type="button"
-              className="min-h-11 w-full sm:w-auto"
-              onClick={() => void save()}
-              disabled={settingsQuery.isSaving}
-            >
-              <Save className="size-3.5" aria-hidden="true" />
-              {settingsQuery.isSaving ? 'Saving…' : 'Save changes'}
-            </Button>
-          </div>
-        </aside>
+        <SettingsUnsavedBar
+          title={`${changes.length} unsaved ${changes.length === 1 ? 'change' : 'changes'}`}
+          details={<SettingsChangeList changes={changes} />}
+          saving={settingsQuery.isSaving}
+          saveLabel={settingsQuery.isSaving ? 'Saving…' : 'Save changes'}
+          onDiscard={discard}
+          onSave={() => void save()}
+        />
       )}
 
       <AlertDialog open={rootConfirmationOpen} onOpenChange={setRootConfirmationOpen}>
@@ -548,36 +501,12 @@ export default function AccountsSettings() {
         </AlertDialogContent>
       </AlertDialog>
 
-      <AlertDialog open={blocker.status === 'blocked'}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Discard account changes?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This targeting draft has not been written to the config file. No OS account has been
-              modified.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel
-              className="min-h-11"
-              onClick={() => {
-                if (blocker.status === 'blocked') blocker.reset()
-              }}
-            >
-              Stay
-            </AlertDialogCancel>
-            <AlertDialogAction
-              className="min-h-11"
-              onClick={() => {
-                discard()
-                if (blocker.status === 'blocked') blocker.proceed()
-              }}
-            >
-              Discard and leave
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <SettingsDiscardDialog
+        blocker={blocker}
+        title="Discard account changes?"
+        description="This targeting draft has not been written to the config file. No OS account has been modified."
+        onDiscard={discard}
+      />
     </div>
   )
 }

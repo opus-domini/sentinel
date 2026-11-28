@@ -27,6 +27,7 @@ import {
   isWaitingApprovalRunbookJob,
   runbookJobDurationMs,
   runbookJobProgress,
+  runbookJobStatusLabel,
   runbookStatusMeta,
 } from '@/lib/runbookPresentation'
 
@@ -133,7 +134,7 @@ export function RunbookDetailPanel({
   const activeRun = lastJob != null && isActiveRunbookJob(lastJob)
   const progress = lastJob ? runbookJobProgress(lastJob) : 0
   const waitingApproval = lastJob != null && isWaitingApprovalRunbookJob(lastJob)
-  const lastRunStatusLabel = waitingApproval ? 'Waiting approval' : (lastJob?.status ?? '')
+  const lastRunStatusLabel = lastJob ? runbookJobStatusLabel(lastJob.status) : ''
   const runDuration = lastJob ? formatRunbookDuration(runbookJobDurationMs(lastJob)) : 'n/a'
   const lastRunLabel = lastJob
     ? `${lastRunStatusLabel} · ${formatDateTime(lastJob.createdAt)}`

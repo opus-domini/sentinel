@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { asNonNegativeInt } from './tmuxTypes'
 import type {
   ActivityDeltaResponse,
   ApiFunction,
@@ -12,7 +13,8 @@ import type {
 } from './tmuxTypes'
 import type { SessionActivityPatch, SessionPatchApplyResult } from '@/lib/tmuxSessionEvents'
 import { shouldRefreshSessionsFromEvent } from '@/lib/tmuxSessionEvents'
-import { buildWSProtocols } from '@/lib/wsAuth'
+import { buildWSProtocols, buildWSURL } from '@/lib/wsAuth'
+import { createReconnect } from '@/lib/wsReconnect'
 import { useConnectionHealth } from '@/contexts/ConnectionHealthContext'
 
 type UseTmuxEventsSocketOptions = {
@@ -68,7 +70,9 @@ export function useTmuxEventsSocket(options: UseTmuxEventsSocketOptions) {
   const lastEventIDRef = useRef(0)
   const lastDeltaSyncAtRef = useRef(0)
   const deltaSyncInFlightRef = useRef(false)
-  const wsReconnectAttemptsRef = useRef(0)
+  const reconnectRef = useRef(
+    createReconnect({ minDelay: 1_000, maxDelay: 30_000, growth: 2, jitterMax: 300 }),
+  )
   const socketRef = useRef<WebSocket | null>(null)
   const retryTimerRef = useRef<number>(0)
   const refreshTimerRef = useRef<{
@@ -244,20 +248,6 @@ export function useTmuxEventsSocket(options: UseTmuxEventsSocketOptions) {
 
     let closed = false
 
-    const parseEventID = (value: unknown): number => {
-      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
-        return 0
-      }
-      return Math.trunc(value)
-    }
-
-    const parseGlobalRev = (value: unknown): number => {
-      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
-        return 0
-      }
-      return Math.trunc(value)
-    }
-
     const schedule = (kind: 'sessions' | 'inspector', scheduleOptions?: { minGapMs?: number }) => {
       if (refreshTimerRef.current[kind] !== null) return
       let delay = 180
@@ -285,15 +275,14 @@ export function useTmuxEventsSocket(options: UseTmuxEventsSocketOptions) {
     }
 
     const connect = () => {
-      const wsURL = new URL('/ws/events', window.location.origin)
-      const socket = new WebSocket(wsURL.toString().replace(/^http/, 'ws'), buildWSProtocols())
+      const socket = new WebSocket(buildWSURL('/ws/events'), buildWSProtocols())
       socketRef.current = socket
 
       socket.onopen = () => {
         if (socketRef.current !== socket) return
         lastEventIDRef.current = 0
         runtimeMetricsRef.current.wsOpenCount += 1
-        wsReconnectAttemptsRef.current = 0
+        reconnectRef.current.reset()
         presenceSocketRef.current = socket
         setEventsSocketConnected(true)
         sendPresenceOverWS(true)
@@ -322,7 +311,7 @@ export function useTmuxEventsSocket(options: UseTmuxEventsSocketOptions) {
             }
           }
 
-          const messageEventID = parseEventID(msg.eventId)
+          const messageEventID = asNonNegativeInt(msg.eventId, 0)
           const previousEventID = lastEventIDRef.current
           if (messageEventID > 0 && messageEventID <= previousEventID) {
             return
@@ -333,8 +322,8 @@ export function useTmuxEventsSocket(options: UseTmuxEventsSocketOptions) {
           const hasEventGap = previousEventID > 0 && messageEventID > previousEventID + 1
 
           const messageGlobalRev = Math.max(
-            parseGlobalRev(msg.globalRev),
-            parseGlobalRev(msg.payload?.globalRev),
+            asNonNegativeInt(msg.globalRev, 0),
+            asNonNegativeInt(msg.payload?.globalRev, 0),
           )
           if (messageGlobalRev > lastGlobalRevRef.current) {
             lastGlobalRevRef.current = messageGlobalRev
@@ -445,16 +434,11 @@ export function useTmuxEventsSocket(options: UseTmuxEventsSocketOptions) {
         socketRef.current = null
         setEventsSocketConnected(false)
         if (closed) return
-        wsReconnectAttemptsRef.current += 1
         runtimeMetricsRef.current.wsReconnects += 1
-        const attempt = wsReconnectAttemptsRef.current
-        const expo = Math.min(8, attempt)
-        const baseDelay = Math.min(30_000, 500 * 2 ** expo)
-        const jitter = Math.floor(Math.random() * 300)
         retryTimerRef.current = window.setTimeout(() => {
           retryTimerRef.current = 0
           connect()
-        }, baseDelay + jitter)
+        }, reconnectRef.current.next())
       }
     }
 
@@ -510,7 +494,7 @@ export function useTmuxEventsSocket(options: UseTmuxEventsSocketOptions) {
     window.clearTimeout(retryTimerRef.current)
     retryTimerRef.current = 0
     // Reset backoff
-    wsReconnectAttemptsRef.current = 0
+    reconnectRef.current.reset()
     // Close current socket if open
     if (socketRef.current) {
       const sock = socketRef.current

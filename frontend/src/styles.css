@@ -95,9 +95,15 @@
   --chart-temperature: #f59e0b;
   --chart-fan: #22d3ee;
   --chart-power: #eab308;
+  --log-error-foreground: #f87171;
+  --log-warn-foreground: #facc15;
   --log-info-foreground: #9ee7ff;
+  --log-debug-foreground: #737373;
   --log-notice-foreground: var(--brand-glow);
   --log-timestamp-foreground: #8adff6;
+  --log-unit-foreground: #c084fc;
+  --log-highlight-bg: rgba(234, 179, 8, 0.3);
+  --log-highlight-foreground: #fef08a;
 
   /* Terminal controls */
   --border-bright: #3a3a3a;
@@ -177,9 +183,15 @@
 
   /* Misc */
   --color-link: var(--link);
+  --color-log-error: var(--log-error-foreground);
+  --color-log-warn: var(--log-warn-foreground);
   --color-log-info: var(--log-info-foreground);
+  --color-log-debug: var(--log-debug-foreground);
   --color-log-notice: var(--log-notice-foreground);
   --color-log-timestamp: var(--log-timestamp-foreground);
+  --color-log-unit: var(--log-unit-foreground);
+  --color-log-highlight: var(--log-highlight-bg);
+  --color-log-highlight-foreground: var(--log-highlight-foreground);
   --color-chart-cpu: var(--chart-cpu);
   --color-chart-memory: var(--chart-memory);
   --color-chart-disk: var(--chart-disk);
