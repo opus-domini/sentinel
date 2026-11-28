@@ -1,5 +1,5 @@
 import type { SettingsPatch, SettingsResponse } from '@/api/settings'
-import type { ApiError } from '@/hooks/useTmuxApi'
+import type { ApiError } from '@/api/client'
 import type { SecretIntent } from './SecretSettingControl'
 import { readSettingsIssues } from './settingsIssues'
 

@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
-import { renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { ApiError, useTmuxApi } from './useTmuxApi'
+import { ApiError, apiRequest, apiRequestWithResponse } from './client'
 
-describe('useTmuxApi', () => {
+describe('apiRequest', () => {
   const originalFetch = globalThis.fetch
 
   beforeEach(() => {
@@ -15,10 +14,11 @@ describe('useTmuxApi', () => {
     globalThis.fetch = originalFetch
   })
 
-  function mockFetch(status: number, body: unknown): void {
+  function mockFetch(status: number, body: unknown, headers?: Headers): void {
     ;(globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
       ok: status >= 200 && status < 300,
       status,
+      headers: headers ?? new Headers(),
       json: () => Promise.resolve(body),
     })
   }
@@ -26,17 +26,24 @@ describe('useTmuxApi', () => {
   it('returns unwrapped data on success', async () => {
     mockFetch(200, { data: { sessions: ['a', 'b'] } })
 
-    const { result } = renderHook(() => useTmuxApi())
-    const data = await result.current<{ sessions: Array<string> }>('/api/tmux/sessions')
+    const data = await apiRequest<{ sessions: Array<string> }>('/api/tmux/sessions')
 
     expect(data).toEqual({ sessions: ['a', 'b'] })
+  })
+
+  it('returns response headers via apiRequestWithResponse', async () => {
+    mockFetch(200, { data: { ok: true } }, new Headers({ ETag: '"rev-1"' }))
+
+    const { data, response } = await apiRequestWithResponse<{ ok: boolean }>('/api/ops/settings')
+
+    expect(data).toEqual({ ok: true })
+    expect(response.headers.get('ETag')).toBe('"rev-1"')
   })
 
   it('does not send authorization header', async () => {
     mockFetch(200, { data: {} })
 
-    const { result } = renderHook(() => useTmuxApi())
-    await result.current('/api/tmux/sessions')
+    await apiRequest('/api/tmux/sessions')
 
     const call = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0]
     expect(call[1].headers.Authorization).toBeUndefined()
@@ -45,8 +52,7 @@ describe('useTmuxApi', () => {
   it('sends same-origin credentials', async () => {
     mockFetch(200, { data: {} })
 
-    const { result } = renderHook(() => useTmuxApi())
-    await result.current('/api/test')
+    await apiRequest('/api/test')
 
     const call = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0]
     expect(call[1].credentials).toBe('same-origin')
@@ -55,8 +61,7 @@ describe('useTmuxApi', () => {
   it('throws with error message from response body', async () => {
     mockFetch(400, { error: { message: 'invalid session name' } })
 
-    const { result } = renderHook(() => useTmuxApi())
-    await expect(result.current('/api/tmux/sessions')).rejects.toThrow('invalid session name')
+    await expect(apiRequest('/api/tmux/sessions')).rejects.toThrow('invalid session name')
   })
 
   it('preserves status, code, and details from API errors', async () => {
@@ -68,8 +73,7 @@ describe('useTmuxApi', () => {
       },
     })
 
-    const { result } = renderHook(() => useTmuxApi())
-    const error = await result.current('/api/test').catch((caught: unknown) => caught)
+    const error = await apiRequest('/api/test').catch((caught: unknown) => caught)
 
     expect(error).toBeInstanceOf(ApiError)
     expect(error).toMatchObject({
@@ -82,15 +86,13 @@ describe('useTmuxApi', () => {
   it('throws with HTTP status when no error message in body', async () => {
     mockFetch(500, {})
 
-    const { result } = renderHook(() => useTmuxApi())
-    await expect(result.current('/api/test')).rejects.toThrow('HTTP 500')
+    await expect(apiRequest('/api/test')).rejects.toThrow('HTTP 500')
   })
 
   it('returns full payload when response has no data key', async () => {
     mockFetch(200, { something: 'else' })
 
-    const { result } = renderHook(() => useTmuxApi())
-    const data = await result.current('/api/test')
+    const data = await apiRequest('/api/test')
 
     expect(data).toEqual({ something: 'else' })
   })
@@ -98,8 +100,7 @@ describe('useTmuxApi', () => {
   it('merges custom headers from init', async () => {
     mockFetch(200, { data: {} })
 
-    const { result } = renderHook(() => useTmuxApi())
-    await result.current('/api/test', {
+    await apiRequest('/api/test', {
       headers: { 'X-Custom': 'value' },
     })
 
@@ -111,8 +112,7 @@ describe('useTmuxApi', () => {
   it('passes method and body from init', async () => {
     mockFetch(201, { data: { name: 'new' } })
 
-    const { result } = renderHook(() => useTmuxApi())
-    await result.current('/api/tmux/sessions', {
+    await apiRequest('/api/tmux/sessions', {
       method: 'POST',
       body: JSON.stringify({ name: 'new' }),
     })
@@ -127,8 +127,7 @@ describe('useTmuxApi', () => {
     mockFetch(200, { data: {} })
     const controller = new AbortController()
 
-    const { result } = renderHook(() => useTmuxApi())
-    await result.current('/api/test', { signal: controller.signal })
+    await apiRequest('/api/test', { signal: controller.signal })
 
     const call = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0]
     expect(call[1].signal).toBe(controller.signal)
@@ -138,10 +137,10 @@ describe('useTmuxApi', () => {
     ;(globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
       ok: false,
       status: 502,
+      headers: new Headers(),
       json: () => Promise.reject(new Error('not json')),
     })
 
-    const { result } = renderHook(() => useTmuxApi())
-    await expect(result.current('/api/test')).rejects.toThrow('HTTP 502')
+    await expect(apiRequest('/api/test')).rejects.toThrow('HTTP 502')
   })
 })

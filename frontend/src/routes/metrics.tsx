@@ -40,7 +40,7 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { useMetaContext } from '@/contexts/MetaContext'
 import { useOpsEvents, useOpsEventsReconnect } from '@/hooks/useOpsEvents'
-import { useTmuxApi } from '@/hooks/useTmuxApi'
+import { apiRequest } from '@/api/client'
 import {
   OPS_METRICS_QUERY_KEY,
   OPS_OVERVIEW_QUERY_KEY,
@@ -715,7 +715,7 @@ function MetricsPage() {
   const search = parseMetricsSearch(routeSearch)
   const navigate = Route.useNavigate()
   const { hostname } = useMetaContext()
-  const api = useTmuxApi()
+  const api = apiRequest
   const queryClient = useQueryClient()
 
   const [history, setHistory] = useState<Array<{ snapshot: MetricsSnapshot; timestamp: number }>>(

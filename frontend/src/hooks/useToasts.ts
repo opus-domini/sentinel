@@ -1,20 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { EnqueueToast, ToastLevel, ToastMessage } from '@/contexts/ToastContext'
 
-export type ToastLevel = 'success' | 'error' | 'info'
-
-export type ToastMessage = {
-  id: number
-  level: ToastLevel
-  title: string
-  message: string
-}
-
-type EnqueueToast = {
-  level: ToastLevel
-  title: string
-  message: string
-  ttlMs?: number
-}
+export type { ToastLevel, ToastMessage }
 
 const DEFAULT_TTL_MS = 3600
 const ERROR_TTL_MS = 8000

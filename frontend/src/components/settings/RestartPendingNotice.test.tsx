@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import type * as SettingsAPI from '@/api/settings'
-import type * as SettingsRestart from '@/lib/settingsRestart'
+import type * as SettingsRestart from '@/api/settingsRestart'
 
 import RestartPendingNotice from './RestartPendingNotice'
 import { SETTINGS_QUERY_KEY } from '@/hooks/useSettings'
@@ -29,7 +29,7 @@ vi.mock('@/api/settings', async (importOriginal) => ({
   restartSettings: mocks.restartSettings,
 }))
 
-vi.mock('@/lib/settingsRestart', async (importOriginal) => ({
+vi.mock('@/api/settingsRestart', async (importOriginal) => ({
   ...(await importOriginal<typeof SettingsRestart>()),
   waitForSettingsRestart: mocks.waitForSettingsRestart,
   waitForRestartTarget: mocks.waitForRestartTarget,

@@ -1,4 +1,4 @@
-import { ApiError } from '@/hooks/useTmuxApi'
+import { ApiError, apiRequestWithResponse } from './client'
 
 export type SettingSource = 'default' | 'file' | 'environment'
 export type SettingApplyMode = 'live' | 'partial' | 'restart'
@@ -253,51 +253,19 @@ export type SettingsRestartAccepted = {
   changedKeys: Array<string>
 }
 
-type SettingsEnvelope<T = SettingsResponse> = {
-  data?: T
-  error?: {
-    code?: string
-    message?: string
-    details?: unknown
-  }
-}
-
 async function requestSettings(init?: RequestInit): Promise<SettingsSnapshot> {
-  const response = await fetch('/api/ops/settings', {
-    ...init,
-    credentials: 'same-origin',
-    headers: {
-      'Content-Type': 'application/json',
-      ...headersToRecord(init?.headers),
-    },
-  })
-  let payload: SettingsEnvelope = {}
-  try {
-    payload = (await response.json()) as SettingsEnvelope
-  } catch {
-    payload = {}
-  }
-  if (!response.ok) {
-    throw new ApiError(
-      payload.error?.message ?? `HTTP ${response.status}`,
-      response.status,
-      payload.error?.code ?? '',
-      payload.error?.details,
-    )
-  }
-  if (payload.data == null) {
+  const { data, response } = await apiRequestWithResponse<SettingsResponse | undefined>(
+    '/api/ops/settings',
+    init,
+  )
+  if (data == null || typeof data !== 'object' || !('revision' in data)) {
     throw new ApiError('Settings response did not include data', response.status)
   }
   const etag = response.headers.get('ETag')?.trim() ?? ''
   if (etag === '') {
     throw new ApiError('Settings response did not include an ETag', response.status)
   }
-  return { settings: payload.data, etag }
-}
-
-function headersToRecord(headers: HeadersInit | undefined): Record<string, string> {
-  if (headers == null) return {}
-  return Object.fromEntries(new Headers(headers).entries())
+  return { settings: data, etag }
 }
 
 export function getSettings(): Promise<SettingsSnapshot> {
@@ -315,30 +283,17 @@ export function patchSettings(etag: string, patch: SettingsPatch): Promise<Setti
 }
 
 export async function restartSettings(revision: string): Promise<SettingsRestartAccepted> {
-  const response = await fetch('/api/ops/settings/restart', {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: {
-      'Content-Type': 'application/json',
-      'If-Match': `"${revision}"`,
+  const { data, response } = await apiRequestWithResponse<SettingsRestartAccepted | undefined>(
+    '/api/ops/settings/restart',
+    {
+      method: 'POST',
+      headers: {
+        'If-Match': `"${revision}"`,
+      },
     },
-  })
-  let payload: SettingsEnvelope<SettingsRestartAccepted> = {}
-  try {
-    payload = (await response.json()) as SettingsEnvelope<SettingsRestartAccepted>
-  } catch {
-    payload = {}
-  }
-  if (!response.ok) {
-    throw new ApiError(
-      payload.error?.message ?? `HTTP ${response.status}`,
-      response.status,
-      payload.error?.code ?? '',
-      payload.error?.details,
-    )
-  }
-  if (payload.data?.status !== 'accepted') {
+  )
+  if (data?.status !== 'accepted') {
     throw new ApiError('Restart response was not accepted', response.status)
   }
-  return payload.data
+  return data
 }

@@ -2,7 +2,7 @@
 import { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { authCookieUpdateErrorMessage, updateAuthCookie } from './authToken'
+import { authCookieUpdateErrorMessage, updateAuthCookie } from './auth'
 
 describe('auth token helpers', () => {
   const originalFetch = globalThis.fetch

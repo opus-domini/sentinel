@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 
+import { ApiError } from './client'
 import {
   SettingsRestartTimeoutError,
   settingsReconnectTarget,
   waitForRestartTarget,
   waitForSettingsRestart,
 } from './settingsRestart'
-import { ApiError } from '@/hooks/useTmuxApi'
 import { createSettingsSnapshot } from '@/test/settings'
 
 describe('settings restart recovery', () => {

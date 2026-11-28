@@ -2,8 +2,16 @@ import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Check, Copy, LoaderCircle, RotateCcw } from 'lucide-react'
 
+import { ApiError } from '@/api/client'
 import { restartSettings } from '@/api/settings'
 import type { SettingsResponse } from '@/api/settings'
+import {
+  navigateToRestartTarget,
+  reloadForAuthentication,
+  settingsReconnectTarget,
+  waitForRestartTarget,
+  waitForSettingsRestart,
+} from '@/api/settingsRestart'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -16,16 +24,8 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { useToastContext } from '@/contexts/ToastContext'
-import { SETTINGS_QUERY_KEY } from '@/hooks/useSettings'
-import { ApiError } from '@/hooks/useTmuxApi'
 import { writeClipboardText } from '@/lib/clipboardProvider'
-import {
-  navigateToRestartTarget,
-  reloadForAuthentication,
-  settingsReconnectTarget,
-  waitForRestartTarget,
-  waitForSettingsRestart,
-} from '@/lib/settingsRestart'
+import { META_QUERY_KEY, SETTINGS_QUERY_KEY } from '@/lib/opsQueryCache'
 
 type RestartPendingNoticeProps = {
   revision: string
@@ -69,7 +69,7 @@ function RestartPendingContent({
       }
       onRestartComplete?.()
       queryClient.setQueryData(SETTINGS_QUERY_KEY, result.snapshot)
-      void queryClient.invalidateQueries({ queryKey: ['meta'], exact: true })
+      void queryClient.invalidateQueries({ queryKey: META_QUERY_KEY, exact: true })
       setPhase('idle')
       pushToast({
         level: 'success',

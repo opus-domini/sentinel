@@ -7,7 +7,7 @@ import {
   diffAccountsDraft,
   validateAccountsDraft,
 } from './accountsDraft'
-import { ApiError } from '@/hooks/useTmuxApi'
+import { ApiError } from '@/api/client'
 import { createSettingsSnapshot } from '@/test/settings'
 
 describe('accounts draft', () => {

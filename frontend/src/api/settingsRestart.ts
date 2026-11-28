@@ -1,6 +1,6 @@
-import { getSettings } from '@/api/settings'
-import type { SettingsSnapshot } from '@/api/settings'
-import { ApiError } from '@/hooks/useTmuxApi'
+import { ApiError, apiRawFetch } from './client'
+import { getSettings } from './settings'
+import type { SettingsSnapshot } from './settings'
 
 const restartPollAttempts = 40
 const restartPollIntervalMs = 750
@@ -101,7 +101,7 @@ function delay(delayMs: number): Promise<void> {
 }
 
 async function probeRestartTarget(url: string): Promise<void> {
-  await fetch(url, {
+  await apiRawFetch(url, {
     method: 'GET',
     mode: 'no-cors',
     credentials: 'omit',

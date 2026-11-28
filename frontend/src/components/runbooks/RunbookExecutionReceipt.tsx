@@ -9,10 +9,11 @@ import type {
   OpsRunbookStepResult,
   OpsServiceStatusResponse,
 } from '@/types'
+import { apiRequest } from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { useDateFormat } from '@/hooks/useDateFormat'
-import { useTmuxApi } from '@/hooks/useTmuxApi'
 import { serviceStatusSearch } from '@/lib/deepLinks'
+import { opsServiceStatusQueryKey } from '@/lib/opsQueryCache'
 import { cn } from '@/lib/utils'
 
 type RunbookExecutionReceiptProps = {
@@ -57,7 +58,6 @@ function receiptStepState(
 }
 
 export function RunbookExecutionReceipt({ job, standalone = false }: RunbookExecutionReceiptProps) {
-  const api = useTmuxApi()
   const { formatDateTime, formatRelativeTime } = useDateFormat()
   const targetKind = job.targetKind || job.definition?.targetKind
   const targetName =
@@ -65,9 +65,9 @@ export function RunbookExecutionReceipt({ job, standalone = false }: RunbookExec
       ? job.targetName?.trim() || job.definition?.targetName?.trim() || ''
       : ''
   const targetQuery = useQuery({
-    queryKey: ['ops', 'service-status', targetName],
+    queryKey: opsServiceStatusQueryKey(targetName),
     queryFn: async () => {
-      const data = await api<OpsServiceStatusResponse>(
+      const data = await apiRequest<OpsServiceStatusResponse>(
         `/api/ops/services/${encodeURIComponent(targetName)}/status`,
       )
       return data.status

@@ -18,8 +18,9 @@ import { RunbookRunDialog } from '@/components/RunbookRunDialog'
 import { Button } from '@/components/ui/button'
 import { useMetaContext } from '@/contexts/MetaContext'
 import { useToastContext } from '@/contexts/ToastContext'
+import { ApiError, apiRequest } from '@/api/client'
+import type { ApiRequestFn } from '@/api/client'
 import { useOpsEvents, useOpsEventsReconnect } from '@/hooks/useOpsEvents'
-import { ApiError, useTmuxApi } from '@/hooks/useTmuxApi'
 import { runbookExecutionSearch } from '@/lib/deepLinks'
 import {
   NOW_QUERY_REFRESH_POLICY,
@@ -36,7 +37,7 @@ function IndexRoute() {
   const navigate = Route.useNavigate()
   const { hostname } = useMetaContext()
   const { pushToast } = useToastContext()
-  const api = useTmuxApi()
+  const api = apiRequest
   const queryClient = useQueryClient()
   const forceReconnect = useOpsEventsReconnect()
   const [runTarget, setRunTarget] = useState<NowServiceFailedAttention | null>(null)
@@ -218,10 +219,8 @@ export function NowError({ message, onRetry }: { message: string; onRetry: () =>
   )
 }
 
-type NowProcedureApi = <T>(path: string, init?: RequestInit) => Promise<T>
-
 export async function startNowServiceProcedure(
-  api: NowProcedureApi,
+  api: ApiRequestFn,
   serviceName: string,
   parameters: Record<string, string>,
   onStarted: (job: OpsRunbookRun) => void | Promise<void>,

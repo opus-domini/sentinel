@@ -1,4 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query'
+import { apiRawFetch } from './client'
+import { META_QUERY_KEY } from '@/lib/opsQueryCache'
 
 export type AuthCookieUpdateResult = {
   ok: boolean
@@ -34,7 +36,7 @@ export async function updateAuthCookie(
   let code = ''
   let message = ''
   try {
-    response = await fetch('/api/auth/token', request)
+    response = await apiRawFetch('/api/auth/token', request)
     if (!response.ok) {
       const error = await readErrorPayload(response)
       code = error.code
@@ -45,11 +47,11 @@ export async function updateAuthCookie(
   }
 
   await queryClient.invalidateQueries({
-    queryKey: ['meta'],
+    queryKey: META_QUERY_KEY,
     exact: true,
   })
   await queryClient.refetchQueries({
-    queryKey: ['meta'],
+    queryKey: META_QUERY_KEY,
     exact: true,
     type: 'active',
   })

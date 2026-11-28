@@ -27,8 +27,8 @@ vi.mock('@tanstack/react-router', () => ({
   ),
 }))
 
-vi.mock('@/hooks/useTmuxApi', () => ({
-  useTmuxApi: () => mocks.api,
+vi.mock('@/api/client', () => ({
+  apiRequest: (...args: Array<unknown>) => mocks.api(...args),
 }))
 
 vi.mock('@/hooks/useDateFormat', () => ({

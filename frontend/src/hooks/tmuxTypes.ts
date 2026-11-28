@@ -1,4 +1,5 @@
 import type { MutableRefObject } from 'react'
+import type { ApiRequestFn } from '@/api/client'
 import type { PaneInfo, Session, WindowInfo } from '@/types'
 import type { SessionActivityPatch, SessionPatchApplyResult } from '@/lib/tmuxSessionEvents'
 import type { TabsAction, TabsState } from '@/tabsReducer'
@@ -143,7 +144,7 @@ export type PushToastFn = (entry: {
   message: string
 }) => void
 
-export type ApiFunction = <T>(path: string, init?: RequestInit) => Promise<T>
+export type ApiFunction = ApiRequestFn
 
 // ---------------------------------------------------------------------------
 // Shared hook return types

@@ -1,19 +1,12 @@
 import { useId } from 'react'
 import { X } from 'lucide-react'
 import type { RunbookParameterType } from '@/types'
+import type { RunbookParameterDraft } from '@/lib/runbookDraft'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 
-export type RunbookParameterDraft = {
-  key: string
-  name: string
-  label: string
-  type: RunbookParameterType
-  default: string
-  required: boolean
-  options: string
-}
+export type { RunbookParameterDraft }
 
 type RunbookParameterEditorProps = {
   param: RunbookParameterDraft

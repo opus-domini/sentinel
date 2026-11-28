@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import IntegrationsSettings from './IntegrationsSettings'
-import { ApiError } from '@/hooks/useTmuxApi'
+import { ApiError } from '@/api/client'
 import { createSettingsSnapshot } from '@/test/settings'
 
 const mocks = vi.hoisted(() => ({

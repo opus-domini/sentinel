@@ -1,11 +1,8 @@
 // Custom combobox for free-form working-directory input with server-side
 // filesystem path suggestions fetched (debounced) on each keystroke.
 import { useEffect, useId, useRef, useState } from 'react'
+import { suggestDirectories } from '@/api/meta'
 import { Input } from '@/components/ui/input'
-
-type DirectorySuggestionsResponse = {
-  dirs?: Array<string>
-}
 
 type DirectoryComboboxProps = {
   value: string
@@ -61,25 +58,7 @@ export default function DirectoryCombobox({
       void (async () => {
         setLoading(true)
         try {
-          const response = await fetch(
-            `/api/fs/dirs?prefix=${encodeURIComponent(query)}&limit=${limit}`,
-            {
-              signal: abort.signal,
-              headers: { Accept: 'application/json' },
-              credentials: 'same-origin',
-            },
-          )
-          if (!response.ok) {
-            setSuggestions([])
-            return
-          }
-          const payload = (await response.json()) as {
-            data?: DirectorySuggestionsResponse
-          }
-          const rawDirs = payload.data?.dirs
-          const dirs = Array.isArray(rawDirs)
-            ? rawDirs.filter((item): item is string => typeof item === 'string')
-            : []
+          const dirs = await suggestDirectories(query, limit, abort.signal)
           setSuggestions(dirs)
           setActiveSuggestion(-1)
         } catch {

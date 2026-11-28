@@ -1,14 +1,24 @@
 import { createContext, useContext } from 'react'
-import type { ToastMessage } from '@/hooks/useToasts'
+
+export type ToastLevel = 'success' | 'error' | 'info'
+
+export type ToastMessage = {
+  id: number
+  level: ToastLevel
+  title: string
+  message: string
+}
+
+export type EnqueueToast = {
+  level: ToastLevel
+  title: string
+  message: string
+  ttlMs?: number
+}
 
 type ToastContextValue = {
   toasts: Array<ToastMessage>
-  pushToast: (toast: {
-    level: 'success' | 'error' | 'info'
-    title: string
-    message: string
-    ttlMs?: number
-  }) => void
+  pushToast: (toast: EnqueueToast) => void
   dismissToast: (id: number) => void
 }
 

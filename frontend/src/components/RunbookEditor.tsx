@@ -1,26 +1,17 @@
 import { useEffect, useId, useMemo } from 'react'
 import { ArrowLeft, Plus, Save } from 'lucide-react'
-import type { OpsServiceStatus, RunbookParameterType } from '@/types'
-import type { RunbookParameterDraft } from '@/components/RunbookParameterEditor'
-import type { RunbookStepDraft } from '@/components/RunbookStepEditor'
+import type { OpsServiceStatus } from '@/types'
 import { RunbookParameterEditor } from '@/components/RunbookParameterEditor'
 import { RunbookStepEditor } from '@/components/RunbookStepEditor'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Textarea } from '@/components/ui/textarea'
-import { cn, randomId } from '@/lib/utils'
+import { createBlankParameter, createBlankStep } from '@/lib/runbookDraft'
+import type { RunbookDraft, RunbookParameterDraft, RunbookStepDraft } from '@/lib/runbookDraft'
+import { cn } from '@/lib/utils'
 
-export type RunbookDraft = {
-  id: string | null
-  name: string
-  description: string
-  enabled: boolean
-  webhookURL: string
-  targetService: string
-  parameters: Array<RunbookParameterDraft>
-  steps: Array<RunbookStepDraft>
-}
+export type { RunbookDraft }
 
 type RunbookEditorProps = {
   draft: RunbookDraft
@@ -31,35 +22,6 @@ type RunbookEditorProps = {
   onDraftChange: (draft: RunbookDraft) => void
   onSave: () => void
   onCancel: () => void
-}
-
-function createBlankStep(): RunbookStepDraft {
-  return {
-    key: randomId(),
-    type: 'run',
-    title: '',
-    command: '',
-    script: '',
-    description: '',
-    continueOnError: false,
-    timeout: '',
-    retries: '',
-    retryDelay: '',
-  }
-}
-
-export { createBlankStep }
-
-function createBlankParameter(): RunbookParameterDraft {
-  return {
-    key: randomId(),
-    name: '',
-    label: '',
-    type: 'string' as RunbookParameterType,
-    default: '',
-    required: false,
-    options: '',
-  }
 }
 
 export function RunbookEditor({

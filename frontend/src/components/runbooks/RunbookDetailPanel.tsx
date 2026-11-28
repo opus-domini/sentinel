@@ -13,7 +13,7 @@ import {
   XCircle,
 } from 'lucide-react'
 import type { OpsRunbook, OpsRunbookRun, OpsRunbookStep, OpsSchedule } from '@/types'
-import type { ScheduleDraft } from '@/components/RunbookScheduleEditor'
+import type { ScheduleDraft } from '@/lib/runbookDraft'
 import { RunbookScheduleEditor } from '@/components/RunbookScheduleEditor'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'

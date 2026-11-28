@@ -27,8 +27,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { apiRequest } from '@/api/client'
 import { useMetaContext } from '@/contexts/MetaContext'
-import { useTmuxApi } from '@/hooks/useTmuxApi'
 import { OPS_STORAGE_STATS_QUERY_KEY } from '@/lib/opsQueryCache'
 import { formatBytes } from '@/lib/opsUtils'
 
@@ -48,7 +48,7 @@ function StorageMaintenanceRoute() {
 
 export function StorageMaintenancePage() {
   const { hostname } = useMetaContext()
-  const api = useTmuxApi()
+  const api = apiRequest
   const [selectedResource, setSelectedResource] = useState(allResources)
   const [confirmResource, setConfirmResource] = useState<string | null>(null)
   const [flushingResource, setFlushingResource] = useState('')

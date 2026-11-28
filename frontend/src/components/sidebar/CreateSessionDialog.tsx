@@ -1,5 +1,6 @@
 import { ChevronRight } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { fetchFrequentDirectories } from '@/api/meta'
 import DirectoryCombobox from '@/components/DirectoryCombobox'
 import { Button } from '@/components/ui/button'
 import {
@@ -27,10 +28,6 @@ type CreateSessionDialogProps = {
   onOpenChange: (open: boolean) => void
   defaultCwd: string
   onCreate: (name: string, cwd: string, user?: string) => Promise<void>
-}
-
-type DirectorySuggestionsResponse = {
-  dirs?: Array<string>
 }
 
 export default function CreateSessionDialog({
@@ -84,19 +81,7 @@ export default function CreateSessionDialog({
     const abort = new AbortController()
     void (async () => {
       try {
-        const response = await fetch('/api/tmux/frequent-dirs?limit=5', {
-          signal: abort.signal,
-          headers: { Accept: 'application/json' },
-          credentials: 'same-origin',
-        })
-        if (!response.ok) return
-        const payload = (await response.json()) as {
-          data?: DirectorySuggestionsResponse
-        }
-        const rawDirs = payload.data?.dirs
-        const dirs = Array.isArray(rawDirs)
-          ? rawDirs.filter((item): item is string => typeof item === 'string')
-          : []
+        const dirs = await fetchFrequentDirectories(5, abort.signal)
         setFrequentDirs(dirs)
       } catch {
         // ignore

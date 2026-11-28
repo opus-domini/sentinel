@@ -16,6 +16,7 @@ import {
 import { useMetaContext } from '@/contexts/MetaContext'
 import { useToastContext } from '@/contexts/ToastContext'
 import { useSettings } from '@/hooks/useSettings'
+import { META_QUERY_KEY } from '@/lib/opsQueryCache'
 import { THEME_STORAGE_KEY } from '@/lib/terminalThemes'
 
 type Feedback = {
@@ -63,7 +64,7 @@ export default function ExperienceSettings() {
       try {
         await settingsQuery.save({ experience: { timezone: value } })
         setTimezoneDraft(null)
-        await queryClient.invalidateQueries({ queryKey: ['meta'] })
+        await queryClient.invalidateQueries({ queryKey: META_QUERY_KEY })
         setFeedback({ status: 'success', message: 'Timezone saved.' })
         pushToast({
           level: 'success',
@@ -87,7 +88,7 @@ export default function ExperienceSettings() {
       try {
         await settingsQuery.save({ experience: { locale: candidate } })
         setLocaleDraft(null)
-        await queryClient.invalidateQueries({ queryKey: ['meta'] })
+        await queryClient.invalidateQueries({ queryKey: META_QUERY_KEY })
         setFeedback({ status: 'success', message: 'Date format saved.' })
         pushToast({
           level: 'success',

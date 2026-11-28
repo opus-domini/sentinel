@@ -25,16 +25,10 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { TIMEZONES } from '@/lib/dateFormat'
+import type { ScheduleDraft } from '@/lib/runbookDraft'
 import { cn } from '@/lib/utils'
 
-export type ScheduleDraft = {
-  name: string
-  scheduleType: 'cron' | 'once'
-  cronExpr: string
-  timezone: string
-  runAt: string
-  enabled: boolean
-}
+export type { ScheduleDraft }
 
 type RunbookScheduleEditorProps = {
   runbookId: string

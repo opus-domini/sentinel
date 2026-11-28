@@ -704,3 +704,11 @@ export type OpsWsMessage =
   | { type: 'tmux.sessions.updated'; payload: Record<string, unknown> }
   | { type: 'tmux.inspector.updated'; payload: Record<string, unknown> }
   | { type: 'tmux.activity.updated'; payload: Record<string, unknown> }
+
+export type ConnectionIssue = {
+  code: string
+  title: string
+  message: string
+  configPath: string
+  configuration: string
+}

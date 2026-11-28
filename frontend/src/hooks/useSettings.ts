@@ -1,11 +1,12 @@
 import { useCallback } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { ApiError } from '@/api/client'
 import { getSettings, patchSettings } from '@/api/settings'
 import type { SettingsPatch, SettingsSnapshot } from '@/api/settings'
-import { ApiError } from '@/hooks/useTmuxApi'
+import { SETTINGS_QUERY_KEY } from '@/lib/opsQueryCache'
 
-export const SETTINGS_QUERY_KEY = ['settings'] as const
+export { SETTINGS_QUERY_KEY }
 
 type UseSettingsOptions = {
   enabled?: boolean

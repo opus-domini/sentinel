@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { ApiError } from '@/hooks/useTmuxApi'
+import { ApiError } from '@/api/client'
 import { createSettingsSnapshot } from '@/test/settings'
 import {
   accessDraftFromSettings,

@@ -1,12 +1,7 @@
 import { createContext, useContext } from 'react'
+import type { ConnectionIssue } from '@/types'
 
-export type ConnectionIssue = {
-  code: string
-  title: string
-  message: string
-  configPath: string
-  configuration: string
-}
+export type { ConnectionIssue }
 
 export type ConnectionHealth = {
   ready: boolean

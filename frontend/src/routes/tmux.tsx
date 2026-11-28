@@ -35,7 +35,7 @@ import { useMetaContext } from '@/contexts/MetaContext'
 import { useToastContext } from '@/contexts/ToastContext'
 import { useTokenContext } from '@/contexts/TokenContext'
 import { useTerminalTmux } from '@/hooks/useTerminalTmux'
-import { useTmuxApi } from '@/hooks/useTmuxApi'
+import { apiRequest } from '@/api/client'
 import { usePresence } from '@/hooks/usePresence'
 import { useSeenTracking } from '@/hooks/useSeenTracking'
 import { useInspector } from '@/hooks/useInspector'
@@ -189,7 +189,7 @@ function TmuxPage() {
   }, [queryClient, sessions])
 
   // ---- API ----
-  const api = useTmuxApi()
+  const api = apiRequest
 
   // ---- Toast helpers ----
   const pushErrorToast = useCallback(

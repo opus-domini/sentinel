@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { AuthCookieUpdateResult } from '@/lib/authToken'
+import type { AuthCookieUpdateResult } from '@/api/auth'
 
 type TokenContextValue = {
   authenticated: boolean

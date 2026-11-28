@@ -38,7 +38,7 @@ import { useMetaContext } from '@/contexts/MetaContext'
 import { useToastContext } from '@/contexts/ToastContext'
 import { useTokenContext } from '@/contexts/TokenContext'
 import { useOpsEvents, useOpsEventsReconnect } from '@/hooks/useOpsEvents'
-import { useTmuxApi } from '@/hooks/useTmuxApi'
+import { apiRequest } from '@/api/client'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import {
   defaultOpsBrowseUnitTypes,
@@ -298,7 +298,7 @@ function ServicesPage() {
   const { tokenRequired, hostname } = useMetaContext()
   const { authenticated } = useTokenContext()
   const { pushToast } = useToastContext()
-  const api = useTmuxApi()
+  const api = apiRequest
   const queryClient = useQueryClient()
 
   const [serviceStatusOpen, setServiceStatusOpen] = useState(false)

@@ -5,7 +5,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useSettings } from './useSettings'
-import { ApiError } from '@/hooks/useTmuxApi'
+import { ApiError } from '@/api/client'
 import { createSettingsSnapshot } from '@/test/settings'
 
 const mocks = vi.hoisted(() => ({

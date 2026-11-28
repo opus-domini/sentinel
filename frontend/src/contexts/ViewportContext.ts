@@ -1,5 +1,10 @@
 import { createContext, useContext } from 'react'
-import type { ViewportCapabilities } from '@/hooks/useViewportCapabilities'
+
+export type ViewportCapabilities = {
+  compactLayout: boolean
+  touchCapable: boolean
+  touchOptimized: boolean
+}
 
 export const ViewportContext = createContext<ViewportCapabilities | null>(null)
 

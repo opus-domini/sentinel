@@ -1,22 +1,12 @@
 import { useId, useState } from 'react'
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, X } from 'lucide-react'
+import type { RunbookStepDraft } from '@/lib/runbookDraft'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 
-export type RunbookStepDraft = {
-  key: string
-  type: 'run' | 'script' | 'approval'
-  title: string
-  command: string
-  script: string
-  description: string
-  continueOnError: boolean
-  timeout: string
-  retries: string
-  retryDelay: string
-}
+export type { RunbookStepDraft }
 
 type RunbookStepEditorProps = {
   index: number

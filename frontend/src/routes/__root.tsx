@@ -32,10 +32,11 @@ import { useShellLayout } from '@/hooks/useShellLayout'
 import { useToasts } from '@/hooks/useToasts'
 import { useVisualViewport } from '@/hooks/useVisualViewport'
 import { useViewportCapabilities } from '@/hooks/useViewportCapabilities'
+import { authCookieUpdateErrorMessage, updateAuthCookie } from '@/api/auth'
+import type { AuthCookieUpdateResult } from '@/api/auth'
 import { applyDocumentAppBrand } from '@/lib/appBrand'
-import { authCookieUpdateErrorMessage, updateAuthCookie } from '@/lib/authToken'
+import { META_QUERY_KEY } from '@/lib/opsQueryCache'
 import { toErrorMessage } from '@/lib/opsUtils'
-import type { AuthCookieUpdateResult } from '@/lib/authToken'
 
 function TokenGateDialog({
   onSubmit,
@@ -165,7 +166,7 @@ function RootComponent() {
   const needsTokenGate = meta.loaded && meta.tokenRequired && meta.unauthorized
 
   const handlePreflightUnauthorized = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: ['meta'], exact: true })
+    void queryClient.invalidateQueries({ queryKey: META_QUERY_KEY, exact: true })
   }, [queryClient])
   const connectionHealth = useConnectionCheck({
     enabled: meta.loaded && authenticated,

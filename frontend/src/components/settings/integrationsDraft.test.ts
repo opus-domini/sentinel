@@ -7,7 +7,7 @@ import {
   integrationsPatchFromChanges,
   validateIntegrationsDraft,
 } from './integrationsDraft'
-import { ApiError } from '@/hooks/useTmuxApi'
+import { ApiError } from '@/api/client'
 import { createSettingsSnapshot } from '@/test/settings'
 
 describe('integrations draft', () => {

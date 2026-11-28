@@ -37,8 +37,8 @@ vi.mock('@/contexts/MetaContext', () => ({
   useMetaContext: () => ({ hostname: 'storage-test' }),
 }))
 
-vi.mock('@/hooks/useTmuxApi', () => ({
-  useTmuxApi: () => mocks.api,
+vi.mock('@/api/client', () => ({
+  apiRequest: (...args: Array<unknown>) => mocks.api(...args),
 }))
 
 const stats: StorageStatsResponse = {

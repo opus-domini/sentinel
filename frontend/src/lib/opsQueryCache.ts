@@ -1,5 +1,7 @@
 import type { OpsMetricsResponse, OpsRunbookRun, OpsWsMessage } from '@/types'
 
+export const META_QUERY_KEY = ['meta'] as const
+export const SETTINGS_QUERY_KEY = ['settings'] as const
 export const OPS_BROWSE_QUERY_KEY = ['ops', 'browse'] as const
 export const OPS_OVERVIEW_QUERY_KEY = ['ops', 'overview'] as const
 export const OPS_SERVICES_QUERY_KEY = ['ops', 'services'] as const
@@ -7,6 +9,10 @@ export const OPS_RUNBOOKS_QUERY_KEY = ['ops', 'runbooks'] as const
 export const OPS_METRICS_QUERY_KEY = ['ops', 'metrics'] as const
 export const OPS_NOW_QUERY_KEY = ['ops', 'now'] as const
 export const OPS_STORAGE_STATS_QUERY_KEY = ['ops', 'storage-stats'] as const
+
+export function opsServiceStatusQueryKey(serviceName: string) {
+  return ['ops', 'service-status', serviceName] as const
+}
 
 const NOW_RELEVANT_EVENT_TYPES = new Set([
   'tmux.sessions.updated',

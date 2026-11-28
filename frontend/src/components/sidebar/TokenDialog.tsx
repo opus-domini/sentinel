@@ -10,8 +10,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { authCookieUpdateErrorMessage } from '@/lib/authToken'
-import type { AuthCookieUpdateResult } from '@/lib/authToken'
+import { authCookieUpdateErrorMessage } from '@/api/auth'
+import type { AuthCookieUpdateResult } from '@/api/auth'
 
 type TokenDialogProps = {
   open: boolean

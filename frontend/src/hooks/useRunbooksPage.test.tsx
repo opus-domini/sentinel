@@ -5,9 +5,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useRunbooksPage } from './useRunbooksPage'
-import { ApiError } from './useTmuxApi'
 import type { ReactNode } from 'react'
 import type { OpsRunbook, OpsRunbookRun, OpsRunbooksResponse } from '@/types'
+import { ApiError } from '@/api/client'
+import type * as ApiClient from '@/api/client'
 
 const mocks = vi.hoisted(() => ({
   api: vi.fn(),
@@ -15,21 +16,13 @@ const mocks = vi.hoisted(() => ({
   opsHandler: undefined as ((message: unknown) => void) | undefined,
 }))
 
-vi.mock('@/hooks/useTmuxApi', () => ({
-  ApiError: class MockApiError extends Error {
-    status: number
-    code: string
-    details: unknown
-
-    constructor(message: string, status: number, code = '', details?: unknown) {
-      super(message)
-      this.status = status
-      this.code = code
-      this.details = details
-    }
-  },
-  useTmuxApi: () => mocks.api,
-}))
+vi.mock('@/api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof ApiClient>()
+  return {
+    ...actual,
+    apiRequest: (...args: Array<unknown>) => mocks.api(...args),
+  }
+})
 
 vi.mock('@/contexts/ToastContext', () => ({
   useToastContext: () => ({ pushToast: mocks.pushToast }),

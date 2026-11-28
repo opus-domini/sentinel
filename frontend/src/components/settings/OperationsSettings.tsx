@@ -42,7 +42,7 @@ import {
 } from '@/components/ui/select'
 import { useToastContext } from '@/contexts/ToastContext'
 import { useSettings } from '@/hooks/useSettings'
-import { ApiError } from '@/hooks/useTmuxApi'
+import { ApiError } from '@/api/client'
 
 type EditorState = {
   base: OperationsDraft

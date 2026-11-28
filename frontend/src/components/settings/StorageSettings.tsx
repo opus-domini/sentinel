@@ -4,16 +4,15 @@ import { Link } from '@tanstack/react-router'
 
 import SettingsSectionHeader from './SettingsSectionHeader'
 import type { StorageStatsResponse } from '@/types'
+import { apiRequest } from '@/api/client'
 import { Button } from '@/components/ui/button'
-import { useTmuxApi } from '@/hooks/useTmuxApi'
 import { OPS_STORAGE_STATS_QUERY_KEY } from '@/lib/opsQueryCache'
 import { formatBytes } from '@/lib/opsUtils'
 
 export default function StorageSettings() {
-  const api = useTmuxApi()
   const statsQuery = useQuery({
     queryKey: OPS_STORAGE_STATS_QUERY_KEY,
-    queryFn: () => api<StorageStatsResponse>('/api/ops/storage/stats'),
+    queryFn: () => apiRequest<StorageStatsResponse>('/api/ops/storage/stats'),
   })
   const stats = statsQuery.data ?? null
   const totalRows = stats?.resources.reduce((sum, resource) => sum + resource.totalRows, 0) ?? 0
