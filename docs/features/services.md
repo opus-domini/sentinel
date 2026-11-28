@@ -236,7 +236,6 @@ The dedicated `/services` route provides a full-page service management experien
 
 - `GET /api/ops/services`
 - `GET /api/ops/services/browse`
-- `GET /api/ops/services/discover`
 - `POST /api/ops/services`
 - `DELETE /api/ops/services/{service}`
 - `POST /api/ops/services/{service}/action`

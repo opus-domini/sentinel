@@ -63,7 +63,6 @@ func contractRoutes() []contractRoute {
 		{name: "ops-service-status", method: http.MethodGet, path: "/api/ops/services/sentinel/status"},
 		{name: "ops-service-action", method: http.MethodPost, path: "/api/ops/services/sentinel/action", body: `{"action":"restart"}`},
 		{name: "ops-services-browse", method: http.MethodGet, path: "/api/ops/services/browse"},
-		{name: "ops-services-discover", method: http.MethodGet, path: "/api/ops/services/discover"},
 		{name: "ops-unit-status", method: http.MethodGet, path: "/api/ops/services/unit/status?unit=ssh.service&scope=system&manager=systemd"},
 		{name: "ops-unit-logs", method: http.MethodGet, path: "/api/ops/services/unit/logs?unit=ssh.service&scope=system&manager=systemd"},
 		{name: "ops-unit-action", method: http.MethodPost, path: "/api/ops/services/unit/action", body: `{"unit":"ssh.service","scope":"system","manager":"systemd","action":"restart"}`},
@@ -126,23 +125,29 @@ func TestContractRemovedSettingsRoutesAreNotMounted(t *testing.T) {
 	t.Parallel()
 
 	mux := newContractMux(t)
-	removed := []contractRoute{
-		{name: "raw-config-get", method: http.MethodGet, path: "/api/ops/config"},
-		{name: "raw-config-patch", method: http.MethodPatch, path: "/api/ops/config"},
-		{name: "timezone", method: http.MethodPatch, path: "/api/ops/settings/timezone"},
-		{name: "locale", method: http.MethodPatch, path: "/api/ops/settings/locale"},
-		{name: "mcp-get", method: http.MethodGet, path: "/api/ops/settings/mcp"},
-		{name: "mcp-patch", method: http.MethodPatch, path: "/api/ops/settings/mcp"},
+	removed := []struct {
+		contractRoute
+		wantStatus int
+	}{
+		{contractRoute: contractRoute{name: "raw-config-get", method: http.MethodGet, path: "/api/ops/config"}, wantStatus: http.StatusNotFound},
+		{contractRoute: contractRoute{name: "raw-config-patch", method: http.MethodPatch, path: "/api/ops/config"}, wantStatus: http.StatusNotFound},
+		{contractRoute: contractRoute{name: "timezone", method: http.MethodPatch, path: "/api/ops/settings/timezone"}, wantStatus: http.StatusNotFound},
+		{contractRoute: contractRoute{name: "locale", method: http.MethodPatch, path: "/api/ops/settings/locale"}, wantStatus: http.StatusNotFound},
+		{contractRoute: contractRoute{name: "mcp-get", method: http.MethodGet, path: "/api/ops/settings/mcp"}, wantStatus: http.StatusNotFound},
+		{contractRoute: contractRoute{name: "mcp-patch", method: http.MethodPatch, path: "/api/ops/settings/mcp"}, wantStatus: http.StatusNotFound},
 		// Removed with the collector telemetry it read: the six runtime keys are
 		// gone, and the endpoint reported counters that survived restarts.
-		{name: "tmux-activity-stats", method: http.MethodGet, path: "/api/tmux/activity/stats"},
+		{contractRoute: contractRoute{name: "tmux-activity-stats", method: http.MethodGet, path: "/api/tmux/activity/stats"}, wantStatus: http.StatusNotFound},
+		// Removed in favor of GET /api/ops/services/browse; DELETE /api/ops/services/{service}
+		// still matches the path shape, so Go's ServeMux returns 405 Method Not Allowed.
+		{contractRoute: contractRoute{name: "ops-services-discover", method: http.MethodGet, path: "/api/ops/services/discover"}, wantStatus: http.StatusMethodNotAllowed},
 	}
 	for _, tc := range removed {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
 			mux.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, nil))
-			if rec.Code != http.StatusNotFound {
-				t.Fatalf("%s %s status = %d, want 404", tc.method, tc.path, rec.Code)
+			if rec.Code != tc.wantStatus {
+				t.Fatalf("%s %s status = %d, want %d", tc.method, tc.path, rec.Code, tc.wantStatus)
 			}
 		})
 	}

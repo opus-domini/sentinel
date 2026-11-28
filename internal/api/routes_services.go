@@ -9,7 +9,6 @@ func (h *Handler) registerServicesRoutes(mux *http.ServeMux) {
 		{pattern: "POST /api/ops/services", handler: h.registerOpsService},
 		{pattern: "DELETE /api/ops/services/{service}", handler: h.unregisterOpsService},
 		{pattern: "GET /api/ops/services/browse", handler: h.browseOpsServices},
-		{pattern: "GET /api/ops/services/discover", handler: h.discoverOpsServices},
 		{pattern: "GET /api/ops/services/{service}/status", handler: h.opsServiceStatus},
 		{pattern: "POST /api/ops/services/{service}/action", handler: h.opsServiceAction},
 		{pattern: "GET /api/ops/services/{service}/logs", handler: h.opsServiceLogs},

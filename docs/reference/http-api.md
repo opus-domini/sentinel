@@ -407,7 +407,6 @@ hardware-provided limits or alarms participate in posture.
 | -------- | ------------------------------------ | ----------------------------------------- |
 | `GET`    | `/api/ops/services`                  | Tracked service list and runtime status   |
 | `GET`    | `/api/ops/services/browse`           | Browse all host units with tracked status |
-| `GET`    | `/api/ops/services/discover`         | Discover available services               |
 | `POST`   | `/api/ops/services`                  | Register custom service                   |
 | `DELETE` | `/api/ops/services/{service}`        | Unregister custom service                 |
 | `POST`   | `/api/ops/services/{service}/action` | Execute a service action and verify it    |

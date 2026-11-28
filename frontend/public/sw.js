@@ -7,7 +7,7 @@ const APP_SHELL_ASSET_PATHS = new Set(['/assets/app.js', '/assets/app.css'])
 const CORE_URLS = [
   APP_SHELL,
   '/tmux',
-  '/ops',
+  '/services',
   '/assets/app.js',
   '/assets/app.css',
   '/assets/favicon.svg',

@@ -11,7 +11,6 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as MetricsRouteImport } from './routes/metrics'
-import { Route as OpsRouteImport } from './routes/ops'
 import { Route as RunbooksRouteImport } from './routes/runbooks'
 import { Route as ServicesRouteImport } from './routes/services'
 import { Route as SettingsRouteImport } from './routes/settings'
@@ -28,11 +27,6 @@ const IndexRoute = IndexRouteImport.update({
 const MetricsRoute = MetricsRouteImport.update({
   id: '/metrics',
   path: '/metrics',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const OpsRoute = OpsRouteImport.update({
-  id: '/ops',
-  path: '/ops',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RunbooksRoute = RunbooksRouteImport.update({
@@ -74,7 +68,6 @@ const SettingsSectionRoute = SettingsSectionRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/metrics': typeof MetricsRoute
-  '/ops': typeof OpsRoute
   '/runbooks': typeof RunbooksRoute
   '/services': typeof ServicesRoute
   '/settings': typeof SettingsRouteWithChildren
@@ -86,7 +79,6 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/metrics': typeof MetricsRoute
-  '/ops': typeof OpsRoute
   '/runbooks': typeof RunbooksRoute
   '/services': typeof ServicesRoute
   '/tmux': typeof TmuxRoute
@@ -98,7 +90,6 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/metrics': typeof MetricsRoute
-  '/ops': typeof OpsRoute
   '/runbooks': typeof RunbooksRoute
   '/services': typeof ServicesRoute
   '/settings': typeof SettingsRouteWithChildren
@@ -112,7 +103,6 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/metrics'
-    | '/ops'
     | '/runbooks'
     | '/services'
     | '/settings'
@@ -124,7 +114,6 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/metrics'
-    | '/ops'
     | '/runbooks'
     | '/services'
     | '/tmux'
@@ -135,7 +124,6 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/metrics'
-    | '/ops'
     | '/runbooks'
     | '/services'
     | '/settings'
@@ -148,7 +136,6 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   MetricsRoute: typeof MetricsRoute
-  OpsRoute: typeof OpsRoute
   RunbooksRoute: typeof RunbooksRoute
   ServicesRoute: typeof ServicesRoute
   SettingsRoute: typeof SettingsRouteWithChildren
@@ -170,13 +157,6 @@ declare module '@tanstack/react-router' {
       path: '/metrics'
       fullPath: '/metrics'
       preLoaderRoute: typeof MetricsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/ops': {
-      id: '/ops'
-      path: '/ops'
-      fullPath: '/ops'
-      preLoaderRoute: typeof OpsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/runbooks': {
@@ -248,7 +228,6 @@ const SettingsRouteWithChildren = SettingsRoute._addFileChildren(
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   MetricsRoute: MetricsRoute,
-  OpsRoute: OpsRoute,
   RunbooksRoute: RunbooksRoute,
   ServicesRoute: ServicesRoute,
   SettingsRoute: SettingsRouteWithChildren,

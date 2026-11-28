@@ -7,6 +7,9 @@
 
 # Top-level files
 !/.gitignore
+!/.editorconfig
+!/AGENTS.md
+!/CLAUDE.md
 !/README.md
 !/CONTRIBUTING.md
 !/CHANGELOG.md

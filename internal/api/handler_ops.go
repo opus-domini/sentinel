@@ -396,28 +396,6 @@ func (h *Handler) opsServiceLogs(w http.ResponseWriter, r *http.Request) {
 	writeData(w, http.StatusOK, response)
 }
 
-func (h *Handler) discoverOpsServices(w http.ResponseWriter, r *http.Request) {
-	if h.ops == nil {
-		writeError(w, http.StatusServiceUnavailable, "OPS_UNAVAILABLE", "ops control plane unavailable", nil)
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
-	defer cancel()
-
-	available, err := h.ops.DiscoverServices(ctx)
-	if err != nil {
-		slog.Warn("ops discover services failed", "err", err)
-		writeError(w, http.StatusInternalServerError, "OPS_DISCOVER_FAILED", "failed to discover services", nil)
-		return
-	}
-	if available == nil {
-		available = []opsplane.AvailableService{}
-	}
-	writeData(w, http.StatusOK, map[string]any{
-		keyServices: available,
-	})
-}
-
 func (h *Handler) browseOpsServices(w http.ResponseWriter, r *http.Request) {
 	if h.ops == nil {
 		writeError(w, http.StatusServiceUnavailable, "OPS_UNAVAILABLE", "ops control plane unavailable", nil)

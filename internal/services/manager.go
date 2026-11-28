@@ -1125,44 +1125,17 @@ func parseSystemdTimestamp(raw string) (string, bool) {
 	return "", false
 }
 
-// AvailableService represents a manageable systemd/launchd unit discovered on
-// the host that is not yet tracked by Sentinel.
-type AvailableService struct {
-	Unit         string `json:"unit"`
-	UnitType     string `json:"unitType"`
-	Description  string `json:"description"`
-	ActiveState  string `json:"activeState"`
-	EnabledState string `json:"enabledState"`
-	Manager      string `json:"manager"`
-	Scope        string `json:"scope"`
+// discoveredUnit holds one raw unit discovered from systemd or launchd before
+// BrowseServices enriches it with Sentinel tracking metadata.
+type discoveredUnit struct {
+	Unit         string
+	UnitType     string
+	Description  string
+	ActiveState  string
+	EnabledState string
 }
 
-// DiscoverServices lists manageable units visible on the host that are not
-// already tracked. On Linux it queries both --user and --system scopes.
-func (m *Manager) DiscoverServices(ctx context.Context) ([]AvailableService, error) {
-	browsed, err := m.BrowseServices(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var out []AvailableService
-	for _, b := range browsed {
-		if b.Tracked {
-			continue
-		}
-		out = append(out, AvailableService{
-			Unit:         b.Unit,
-			UnitType:     b.UnitType,
-			Description:  b.Description,
-			ActiveState:  b.ActiveState,
-			EnabledState: b.EnabledState,
-			Manager:      b.Manager,
-			Scope:        b.Scope,
-		})
-	}
-	return out, nil
-}
-
-func (m *Manager) discoverSystemdUnits(ctx context.Context, scope string) ([]AvailableService, error) {
+func (m *Manager) discoverSystemdUnits(ctx context.Context, scope string) ([]discoveredUnit, error) {
 	args := make([]string, 0, 8)
 	if scope == scopeUser {
 		args = append(args, "--user")
@@ -1181,7 +1154,7 @@ func (m *Manager) discoverSystemdUnits(ctx context.Context, scope string) ([]Ava
 		return nil, err
 	}
 
-	var units []AvailableService
+	var units []discoveredUnit
 	indexByUnit := make(map[string]int)
 	for _, line := range strings.Split(raw, "\n") {
 		line = strings.TrimSpace(line)
@@ -1198,7 +1171,7 @@ func (m *Manager) discoverSystemdUnits(ctx context.Context, scope string) ([]Ava
 		if len(fields) > 4 {
 			desc = strings.Join(fields[4:], " ")
 		}
-		units = append(units, AvailableService{
+		units = append(units, discoveredUnit{
 			Unit:         unit,
 			UnitType:     browseUnitType(managerSystemd, unit),
 			Description:  desc,
@@ -1226,7 +1199,7 @@ func (m *Manager) discoverSystemdUnits(ctx context.Context, scope string) ([]Ava
 	return units, nil
 }
 
-func (m *Manager) discoverSystemdUnitFiles(ctx context.Context, scope string) ([]AvailableService, error) {
+func (m *Manager) discoverSystemdUnitFiles(ctx context.Context, scope string) ([]discoveredUnit, error) {
 	args := make([]string, 0, 8)
 	if scope == scopeUser {
 		args = append(args, "--user")
@@ -1244,7 +1217,7 @@ func (m *Manager) discoverSystemdUnitFiles(ctx context.Context, scope string) ([
 		return nil, err
 	}
 
-	var units []AvailableService
+	var units []discoveredUnit
 	for _, line := range strings.Split(raw, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
@@ -1255,7 +1228,7 @@ func (m *Manager) discoverSystemdUnitFiles(ctx context.Context, scope string) ([
 			continue
 		}
 		unit := fields[0]
-		units = append(units, AvailableService{
+		units = append(units, discoveredUnit{
 			Unit:         unit,
 			UnitType:     browseUnitType(managerSystemd, unit),
 			Description:  unit,
@@ -1266,13 +1239,13 @@ func (m *Manager) discoverSystemdUnitFiles(ctx context.Context, scope string) ([
 	return units, nil
 }
 
-func (m *Manager) discoverLaunchdUnits(ctx context.Context) ([]AvailableService, error) {
+func (m *Manager) discoverLaunchdUnits(ctx context.Context) ([]discoveredUnit, error) {
 	raw, err := m.commandRunner(ctx, "launchctl", "list")
 	if err != nil {
 		return nil, err
 	}
 
-	var units []AvailableService
+	var units []discoveredUnit
 	for i, line := range strings.Split(raw, "\n") {
 		if i == 0 { // skip header
 			continue
@@ -1290,7 +1263,7 @@ func (m *Manager) discoverLaunchdUnits(ctx context.Context) ([]AvailableService,
 		if fields[0] == "-" {
 			state = stateInactive
 		}
-		units = append(units, AvailableService{
+		units = append(units, discoveredUnit{
 			Unit:        label,
 			UnitType:    browseUnitType(managerLaunchd, label),
 			Description: label,

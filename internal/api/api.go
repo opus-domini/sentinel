@@ -65,7 +65,6 @@ type opsControlPlane interface {
 	Inspect(ctx context.Context, name string) (opsplane.ServiceInspect, error)
 	Logs(ctx context.Context, name string, lines int, since time.Time) (string, error)
 	MetricsSnapshot(ctx context.Context) opsplane.MetricsSnapshot
-	DiscoverServices(ctx context.Context) ([]opsplane.AvailableService, error)
 	BrowseServices(ctx context.Context) ([]opsplane.BrowsedService, error)
 	ActByUnit(ctx context.Context, unit, scope, manager, action string) (opsplane.ServiceActionResult, error)
 	InspectByUnit(ctx context.Context, unit, scope, manager string) (opsplane.ServiceInspect, error)

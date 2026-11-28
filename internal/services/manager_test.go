@@ -917,68 +917,7 @@ func TestActLaunchdStopMissingJobIgnored(t *testing.T) {
 	}
 }
 
-func TestDiscoverServicesSystemd(t *testing.T) {
-	t.Parallel()
-
-	m := newTestManager("linux", func(_ context.Context, name string, args ...string) (string, error) {
-		if name == cmdSystemctl && slices.Contains(args, "list-units") {
-			return "nginx.service loaded active running Nginx web server\npostgres.service loaded active running PostgreSQL", nil
-		}
-		return "", nil
-	})
-
-	discovered, err := m.DiscoverServices(context.Background())
-	if err != nil {
-		t.Fatalf("DiscoverServices: %v", err)
-	}
-	// Should not include built-in sentinel/updater units.
-	for _, d := range discovered {
-		if d.Unit == sentinelSystemdUnit || d.Unit == updaterSystemdUnit {
-			t.Fatalf("discovered built-in unit %q, should be filtered", d.Unit)
-		}
-	}
-	if len(discovered) == 0 {
-		t.Fatal("expected at least one discovered service")
-	}
-	if discovered[0].Manager != managerSystemd {
-		t.Fatalf("Manager = %q, want systemd", discovered[0].Manager)
-	}
-	if discovered[0].UnitType != unitTypeService {
-		t.Fatalf("UnitType = %q, want service", discovered[0].UnitType)
-	}
-}
-
-func TestDiscoverServicesLaunchd(t *testing.T) {
-	t.Parallel()
-
-	m := newTestManager("darwin", func(_ context.Context, name string, args ...string) (string, error) {
-		if name == cmdLaunchctl && len(args) > 0 && args[0] == "list" {
-			return "PID\tStatus\tLabel\n123\t0\tcom.example.app\n-\t0\tcom.example.stopped", nil
-		}
-		return "", nil
-	})
-
-	discovered, err := m.DiscoverServices(context.Background())
-	if err != nil {
-		t.Fatalf("DiscoverServices: %v", err)
-	}
-	for _, d := range discovered {
-		if d.Unit == sentinelLaunchdLabel || d.Unit == updaterLaunchdLabel {
-			t.Fatalf("discovered built-in unit %q, should be filtered", d.Unit)
-		}
-	}
-	if len(discovered) == 0 {
-		t.Fatal("expected at least one discovered service")
-	}
-	if discovered[0].Manager != managerLaunchd {
-		t.Fatalf("Manager = %q, want launchd", discovered[0].Manager)
-	}
-	if discovered[0].UnitType != unitTypeJob {
-		t.Fatalf("UnitType = %q, want job", discovered[0].UnitType)
-	}
-}
-
-func TestDiscoverServicesDiscoverError(t *testing.T) {
+func TestBrowseServicesDiscoverErrorStillReturnsTrackedBuiltIns(t *testing.T) {
 	t.Parallel()
 
 	m := newTestManager("linux", func(_ context.Context, name string, args ...string) (string, error) {
@@ -988,17 +927,18 @@ func TestDiscoverServicesDiscoverError(t *testing.T) {
 		return "", nil
 	})
 
-	// Should not error — just returns empty (with a slog.Warn).
-	discovered, err := m.DiscoverServices(context.Background())
+	browsed, err := m.BrowseServices(context.Background())
 	if err != nil {
-		t.Fatalf("DiscoverServices: %v", err)
+		t.Fatalf("BrowseServices: %v", err)
 	}
-	if len(discovered) != 0 {
-		t.Fatalf("expected 0 discovered services on error, got %d", len(discovered))
+	for _, item := range browsed {
+		if !item.Tracked {
+			t.Fatalf("expected only tracked built-ins on discovery error, got untracked %+v", item)
+		}
 	}
 }
 
-func TestDiscoverServicesRootSkipsUserScope(t *testing.T) {
+func TestBrowseServicesRootSkipsUserScope(t *testing.T) {
 	t.Parallel()
 
 	m := newTestManager("linux", func(_ context.Context, name string, args ...string) (string, error) {
@@ -1012,17 +952,21 @@ func TestDiscoverServicesRootSkipsUserScope(t *testing.T) {
 	})
 	m.uidFn = func() int { return 0 } // simulate root
 
-	discovered, err := m.DiscoverServices(context.Background())
+	browsed, err := m.BrowseServices(context.Background())
 	if err != nil {
-		t.Fatalf("DiscoverServices: %v", err)
+		t.Fatalf("BrowseServices: %v", err)
 	}
-	if len(discovered) == 0 {
-		t.Fatal("expected at least one discovered service")
-	}
-	for _, d := range discovered {
-		if d.Scope == scopeUser {
-			t.Fatalf("discovered user-scope unit %q when running as root", d.Unit)
+	var foundNginx bool
+	for _, item := range browsed {
+		if item.Scope == scopeUser {
+			t.Fatalf("browsed user-scope unit %q when running as root", item.Unit)
 		}
+		if item.Unit == "nginx.service" {
+			foundNginx = true
+		}
+	}
+	if !foundNginx {
+		t.Fatal("expected nginx.service in root BrowseServices result")
 	}
 }
 

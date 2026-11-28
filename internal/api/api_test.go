@@ -204,7 +204,6 @@ type mockOpsControlPlane struct {
 	logsFn            func(ctx context.Context, name string, lines int) (string, error)
 	logsSinceFn       func(ctx context.Context, name string, lines int, since time.Time) (string, error)
 	metricsSnapshotFn func(ctx context.Context) opsplane.MetricsSnapshot
-	discoverFn        func(ctx context.Context) ([]opsplane.AvailableService, error)
 	browseFn          func(ctx context.Context) ([]opsplane.BrowsedService, error)
 	actByUnitFn       func(ctx context.Context, unit, scope, manager, action string) error
 	actByUnitResultFn func(
@@ -294,13 +293,6 @@ func (m *mockOpsControlPlane) MetricsSnapshot(ctx context.Context) opsplane.Metr
 			ObservedAt: "2026-07-27T12:00:00Z",
 		},
 	}
-}
-
-func (m *mockOpsControlPlane) DiscoverServices(ctx context.Context) ([]opsplane.AvailableService, error) {
-	if m.discoverFn != nil {
-		return m.discoverFn(ctx)
-	}
-	return []opsplane.AvailableService{}, nil
 }
 
 func (m *mockOpsControlPlane) BrowseServices(ctx context.Context) ([]opsplane.BrowsedService, error) {
@@ -5807,75 +5799,6 @@ func TestValidateScheduleRequest(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Ops handler tests – deleteOpsAlert, discoverOpsServices
-// ---------------------------------------------------------------------------
-func TestDiscoverOpsServicesHandler(t *testing.T) {
-	t.Parallel()
-
-	t.Run("success", func(t *testing.T) {
-		t.Parallel()
-
-		h, _ := newTestHandler(t, nil)
-		h.ops = &mockOpsControlPlane{
-			discoverFn: func(_ context.Context) ([]opsplane.AvailableService, error) {
-				return []opsplane.AvailableService{{Unit: "test.service", UnitType: "service"}}, nil
-			},
-		}
-
-		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodGet, "/api/ops/services/discover", nil)
-		h.discoverOpsServices(w, r)
-
-		if w.Code != http.StatusOK {
-			t.Fatalf("status = %d, want 200", w.Code)
-		}
-		body := jsonBody(t, w)
-		data, _ := body["data"].(map[string]any)
-		services, _ := data["services"].([]any)
-		if len(services) != 1 {
-			t.Fatalf("services len = %d, want 1", len(services))
-		}
-		first, _ := services[0].(map[string]any)
-		if first["unitType"] != "service" {
-			t.Fatalf("unitType = %v, want service", first["unitType"])
-		}
-	})
-
-	t.Run("error", func(t *testing.T) {
-		t.Parallel()
-
-		h, _ := newTestHandler(t, nil)
-		h.ops = &mockOpsControlPlane{
-			discoverFn: func(_ context.Context) ([]opsplane.AvailableService, error) {
-				return nil, fmt.Errorf("discover fail")
-			},
-		}
-
-		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodGet, "/api/ops/services/discover", nil)
-		h.discoverOpsServices(w, r)
-
-		if w.Code != http.StatusInternalServerError {
-			t.Fatalf("status = %d, want 500", w.Code)
-		}
-	})
-
-	t.Run("nil ops", func(t *testing.T) {
-		t.Parallel()
-
-		h, _ := newTestHandler(t, nil)
-		h.ops = nil
-
-		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodGet, "/api/ops/services/discover", nil)
-		h.discoverOpsServices(w, r)
-
-		if w.Code != http.StatusServiceUnavailable {
-			t.Fatalf("status = %d, want 503", w.Code)
-		}
-	})
-}
-
 // ---------------------------------------------------------------------------
 // Runbook handler tests – deleteOpsJob, opsJob error paths
 // ---------------------------------------------------------------------------
