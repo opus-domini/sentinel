@@ -14,7 +14,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -118,7 +117,7 @@ type watchtowerMarkRepo interface {
 type presenceRepo interface {
 	UpsertWatchtowerPresence(ctx context.Context, row store.WatchtowerPresenceWrite) error
 	ListWatchtowerJournalSince(ctx context.Context, sinceRev int64, limit int) ([]store.WatchtowerJournal, error)
-	GetWatchtowerRuntimeValue(ctx context.Context, key string) (string, error)
+	WatchtowerGlobalRevision(ctx context.Context) (int64, error)
 }
 
 type opsJobRepo interface {
@@ -204,13 +203,6 @@ type managedTmuxWindowRepo interface {
 
 // handlerRepo is the composite repository interface used by Handler.
 // It embeds runbook.Repo for async runbook execution.
-type sessionUserRepo interface {
-	SetSessionUser(ctx context.Context, session, user string) error
-	DeleteSessionUser(ctx context.Context, session string) error
-	ListSessionUsers(ctx context.Context) (map[string]string, error)
-	RenameSessionUser(ctx context.Context, oldName, newName string) error
-}
-
 type handlerRepo interface {
 	runbook.Repo
 	sessionMetaRepo
@@ -230,7 +222,6 @@ type handlerRepo interface {
 	tmuxLauncherReadRepo
 	tmuxLauncherWriteRepo
 	managedTmuxWindowRepo
-	sessionUserRepo
 	DeleteTmuxSessionRuntimeState(ctx context.Context, sessionName string) error
 }
 
@@ -255,28 +246,24 @@ type Handler struct {
 	settingsRestartIn  time.Duration
 	restartScheduled   atomic.Bool
 	lifecycle          *tmuxlifecycle.Manager
-
-	// sessionUsers tracks which OS user owns each tmux session.
-	// Keys are session names, values are usernames (empty string = default user).
-	// Populated on session create/launch and from session presets.
-	sessionUsers sync.Map // map[sessionName]string
-
-	runbooks  *runbook.Manager
-	schedules scheduleTrigger
+	sessions           *tmux.SessionRegistry
+	runbooks           *runbook.Manager
+	schedules          scheduleTrigger
 }
 
 // Options configures the HTTP API handler wired by Register.
 type Options struct {
-	Guard         *security.Guard
-	Store         *store.Store
-	Ops           opsControlPlane
-	Events        *events.Hub
-	Version       string
-	ConfigService *config.Service
-	Settings      settingsRuntime
-	Runbooks      *runbook.Manager
-	Schedules     scheduleTrigger
-	Lifecycle     *tmuxlifecycle.Manager
+	Guard           *security.Guard
+	Store           *store.Store
+	Ops             opsControlPlane
+	Events          *events.Hub
+	Version         string
+	ConfigService   *config.Service
+	Settings        settingsRuntime
+	Runbooks        *runbook.Manager
+	Schedules       scheduleTrigger
+	Lifecycle       *tmuxlifecycle.Manager
+	SessionRegistry *tmux.SessionRegistry
 }
 
 const (
@@ -299,6 +286,14 @@ func marshalMetadata(v any) string {
 
 // Register wires the package routes into the HTTP mux.
 func Register(mux *http.ServeMux, opts Options) *Handler {
+	sessions := opts.SessionRegistry
+	if sessions == nil {
+		var validateUser func(string) error
+		if opts.Guard != nil {
+			validateUser = opts.Guard.ValidateTargetUser
+		}
+		sessions = tmux.NewSessionRegistry(opts.Store, validateUser)
+	}
 	h := &Handler{
 		guard:              opts.Guard,
 		tmux:               tmux.Service{},
@@ -315,6 +310,7 @@ func Register(mux *http.ServeMux, opts Options) *Handler {
 		settingsControl:    controlManagedService,
 		settingsRestartIn:  defaultSettingsRestartDelay,
 		lifecycle:          opts.Lifecycle,
+		sessions:           sessions,
 		runbooks:           opts.Runbooks,
 		schedules:          opts.Schedules,
 	}
@@ -325,7 +321,6 @@ func Register(mux *http.ServeMux, opts Options) *Handler {
 	h.registerRunbooksRoutes(mux)
 	h.registerMetricsRoutes(mux)
 	h.registerSettingsRoutes(mux)
-	h.populateSessionUsersFromPresets(context.Background())
 	return h
 }
 

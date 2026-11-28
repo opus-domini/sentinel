@@ -8,9 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/opus-domini/sentinel/internal/events"
 	"github.com/opus-domini/sentinel/internal/store"
-	"github.com/opus-domini/sentinel/internal/validate"
+	"github.com/opus-domini/sentinel/internal/watchtower"
 )
 
 func (h *Handler) setTmuxPresence(w http.ResponseWriter, r *http.Request) {
@@ -32,42 +31,22 @@ func (h *Handler) setTmuxPresence(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	req.TerminalID = strings.TrimSpace(req.TerminalID)
-	req.SessionName = strings.TrimSpace(req.SessionName)
-	req.PaneID = strings.TrimSpace(req.PaneID)
-
-	if req.TerminalID == "" {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "terminalId is required", nil)
-		return
-	}
-	if req.SessionName != "" && !validate.SessionName(req.SessionName) {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid session name", nil)
-		return
-	}
-	if req.WindowIndex < -1 {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "windowIndex must be >= -1", nil)
-		return
-	}
-	if req.PaneID != "" && !strings.HasPrefix(req.PaneID, "%") {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "paneId must start with %", nil)
-		return
-	}
-
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 
-	now := time.Now().UTC()
-	expiresAt := now.Add(events.PresenceExpiry)
-	if err := h.repo.UpsertWatchtowerPresence(ctx, store.WatchtowerPresenceWrite{
+	expiresAt, err := watchtower.RecordPresence(ctx, h.repo, watchtower.PresenceInput{
 		TerminalID:  req.TerminalID,
 		SessionName: req.SessionName,
 		WindowIndex: req.WindowIndex,
 		PaneID:      req.PaneID,
 		Visible:     req.Visible,
 		Focused:     req.Focused,
-		UpdatedAt:   now,
-		ExpiresAt:   expiresAt,
-	}); err != nil {
+	})
+	if err != nil {
+		if errors.Is(err, watchtower.ErrInvalidInput) {
+			writeError(w, http.StatusBadRequest, "INVALID_REQUEST", watchtower.ValidationMessage(err), nil)
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "STORE_ERROR", "failed to set presence", nil)
 		return
 	}
@@ -104,9 +83,9 @@ func (h *Handler) activityDelta(w http.ResponseWriter, r *http.Request) {
 		changes = changes[:limit]
 	}
 
-	globalRev := readWatchtowerGlobalRev(ctx, h.repo)
+	globalRev, _ := h.repo.WatchtowerGlobalRevision(ctx)
 	sessionNames := extractChangedSessionNames(changes)
-	sessionPatches, inspectorPatches := h.collectSessionsPatches(ctx, sessionNames)
+	sessionPatches, inspectorPatches := watchtower.CollectActivityPatches(ctx, h.repo, sessionNames)
 	response := map[string]any{
 		"since":      since,
 		"limit":      limit,
@@ -161,18 +140,4 @@ func extractChangedSessionNames(changes []store.WatchtowerJournal) []string {
 		names = append(names, session)
 	}
 	return names
-}
-
-func (h *Handler) collectSessionsPatches(ctx context.Context, sessions []string) ([]map[string]any, []map[string]any) {
-	sessionPatches := make([]map[string]any, 0, len(sessions))
-	inspectorPatches := make([]map[string]any, 0, len(sessions))
-	for _, session := range sessions {
-		if patch, err := h.repo.GetWatchtowerSessionActivityPatch(ctx, session); err == nil {
-			sessionPatches = append(sessionPatches, patch)
-		}
-		if patch, err := h.repo.GetWatchtowerInspectorPatch(ctx, session); err == nil {
-			inspectorPatches = append(inspectorPatches, patch)
-		}
-	}
-	return sessionPatches, inspectorPatches
 }

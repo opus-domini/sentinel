@@ -128,35 +128,55 @@ func Serve(version string) int {
 		EventHub:     eventHub,
 	})
 
+	sessionRegistry := tmux.NewSessionRegistry(st, guard.ValidateTargetUser)
+	presetUsers := make(map[string]string)
+	if presets, err := st.ListSessionPresets(context.Background()); err != nil {
+		slog.Warn("failed to load pinned session presets for user registry", "err", err)
+	} else {
+		for _, preset := range presets {
+			if preset.User != "" {
+				presetUsers[preset.Name] = preset.User
+			}
+		}
+	}
+	sessionRegistry.Load(context.Background(), presetUsers)
+
 	mux := http.NewServeMux()
-	apiHandler := api.Register(mux, api.Options{
-		Guard:         guard,
-		Store:         st,
-		Ops:           opsManager,
-		Events:        eventHub,
-		Version:       version,
-		ConfigService: configService,
-		Settings:      liveSettings,
-		Runbooks:      runbookManager,
-		Schedules:     schedulerService,
-		Lifecycle:     lifecycleManager,
+	api.Register(mux, api.Options{
+		Guard:           guard,
+		Store:           st,
+		Ops:             opsManager,
+		Events:          eventHub,
+		Version:         version,
+		ConfigService:   configService,
+		Settings:        liveSettings,
+		Runbooks:        runbookManager,
+		Schedules:       schedulerService,
+		Lifecycle:       lifecycleManager,
+		SessionRegistry: sessionRegistry,
 	})
 	mcpServer := mcpserver.New(liveSettings, guard, mcpserver.Options{
-		Version:               version,
-		Attachments:           attachments,
-		Lifecycle:             lifecycleManager,
-		SessionUser:           apiHandler.SessionUser,
-		KnownSessionUsers:     apiHandler.KnownSessionUsers,
-		RegisterSessionUser:   apiHandler.RegisterSessionUser,
-		UnregisterSessionUser: apiHandler.UnregisterSessionUser,
-		Runbooks:              runbookManager,
-		Metrics:               opsManager,
+		Version:     version,
+		Attachments: attachments,
+		Lifecycle:   lifecycleManager,
+		SessionUser: sessionRegistry.User,
+		KnownSessionUsers: func() []string {
+			return sessionRegistry.KnownUsers()
+		},
+		RegisterSessionUser: func(session, user string) {
+			sessionRegistry.Register(context.Background(), session, user)
+		},
+		UnregisterSessionUser: func(session string) {
+			sessionRegistry.Unregister(context.Background(), session)
+		},
+		Runbooks: runbookManager,
+		Metrics:  opsManager,
 	})
 	mux.Handle("POST /mcp", mcpServer)
 	mux.Handle("GET /mcp", mcpServer)
 	mux.Handle("DELETE /mcp", mcpServer)
 
-	if err := ui.Register(mux, guard, st, eventHub, opsManager, apiHandler.SessionUser); err != nil {
+	if err := ui.Register(mux, guard, st, eventHub, opsManager, sessionRegistry.User); err != nil {
 		slog.Error("frontend init failed", "err", err)
 		return 1
 	}
@@ -172,12 +192,8 @@ func Serve(version string) int {
 		CaptureTimeout: cfg.Watchtower.CaptureTimeout,
 		JournalRows:    cfg.Watchtower.JournalRows,
 		Publish:        publishEvent,
-		// Same registry the API routes commands through. Deriving the set here
-		// from st.ListSessionUsers instead used to leave out preset user
-		// overrides, so a pinned session restored under another account was
-		// attachable through the API yet invisible to the watchtower.
 		UserProvider: func(context.Context) []string {
-			return apiHandler.KnownSessionUsers()
+			return sessionRegistry.KnownUsers()
 		},
 	})
 	if cfg.Watchtower.Enabled {

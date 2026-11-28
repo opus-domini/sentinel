@@ -184,3 +184,15 @@ func closeCodeOf(payload []byte) int {
 	}
 	return int(payload[0])<<8 | int(payload[1])
 }
+
+func TestAttachLogsWSRejectsNilOps(t *testing.T) {
+	t.Parallel()
+
+	h := &Handler{guard: security.New("", nil, security.CookieSecureNever)}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/ws/logs?service=sentinel", nil)
+	h.attachLogsWS(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503", rec.Code)
+	}
+}

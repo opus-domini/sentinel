@@ -14,6 +14,7 @@ import (
 	"github.com/opus-domini/sentinel/internal/store"
 	"github.com/opus-domini/sentinel/internal/tmux"
 	"github.com/opus-domini/sentinel/internal/validate"
+	"github.com/opus-domini/sentinel/internal/watchtower"
 )
 
 func (h *Handler) listWindows(w http.ResponseWriter, r *http.Request) {
@@ -34,7 +35,7 @@ func (h *Handler) listWindows(w http.ResponseWriter, r *http.Request) {
 				slog.Warn("store.ListManagedTmuxWindowsBySession failed", keySession, session, "err", managedErr)
 			}
 			writeData(w, http.StatusOK, map[string]any{
-				"windows": projectedWindowsToEnriched(projectedWindows, projectedPanes, managedWindowsByRuntime(managedRows)),
+				"windows": projectedWindowsToEnriched(projectedWindows, projectedPanes, store.ManagedWindowsByRuntime(managedRows)),
 			})
 			return
 		}
@@ -47,7 +48,7 @@ func (h *Handler) listWindows(w http.ResponseWriter, r *http.Request) {
 		slog.Warn("failed to reconcile managed tmux windows", keySession, session, "err", managedErr)
 		managedRows = nil
 	}
-	managedByRuntime := managedWindowsByRuntime(managedRows)
+	managedByRuntime := store.ManagedWindowsByRuntime(managedRows)
 
 	projectedWindows, _, canOverlay := h.listProjectedWindows(ctx, session)
 	projectedByIndex := make(map[int]store.WatchtowerWindow)
@@ -170,12 +171,12 @@ func (h *Handler) markSessionSeen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	req, err := decodeMarkSeenRequest(r)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)
-		return
+	var req struct {
+		Scope       string `json:"scope"`
+		WindowIndex int    `json:"windowIndex"`
+		PaneID      string `json:"paneId"`
 	}
-	if err := validateMarkSeenRequest(req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)
 		return
 	}
@@ -183,131 +184,36 @@ func (h *Handler) markSessionSeen(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 
-	acked, err := h.applyMarkSeen(ctx, session, req)
+	result, err := watchtower.MarkSeen(ctx, h.repo, h.emit, watchtower.MarkSeenInput{
+		Session:     session,
+		Scope:       req.Scope,
+		WindowIndex: req.WindowIndex,
+		PaneID:      req.PaneID,
+	})
 	if err != nil {
+		if errors.Is(err, watchtower.ErrInvalidInput) {
+			writeError(w, http.StatusBadRequest, "INVALID_REQUEST", watchtower.ValidationMessage(err), nil)
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "STORE_ERROR", "failed to mark seen", nil)
 		return
 	}
 
-	globalRev := readWatchtowerGlobalRev(ctx, h.repo)
-	sessionPatches, inspectorPatches := h.collectSeenPatches(ctx, session)
-	if acked {
-		h.emitMarkSeenEvents(session, req.Scope, globalRev, sessionPatches, inspectorPatches)
-	}
-	writeData(w, http.StatusOK, buildSeenResponsePayload(session, req.Scope, acked, globalRev, sessionPatches, inspectorPatches))
+	writeData(w, http.StatusOK, buildSeenResponsePayload(result))
 }
 
-type markSeenRequest struct {
-	Scope       string `json:"scope"`
-	WindowIndex int    `json:"windowIndex"`
-	PaneID      string `json:"paneId"`
-}
-
-func decodeMarkSeenRequest(r *http.Request) (markSeenRequest, error) {
-	var req markSeenRequest
-	if err := decodeJSON(r, &req); err != nil {
-		return markSeenRequest{}, err
-	}
-	req.Scope = strings.TrimSpace(strings.ToLower(req.Scope))
-	req.PaneID = strings.TrimSpace(req.PaneID)
-	return req, nil
-}
-
-func validateMarkSeenRequest(req markSeenRequest) error {
-	if req.Scope == "" {
-		return errors.New("scope is required")
-	}
-	switch req.Scope {
-	case "pane":
-		if !strings.HasPrefix(req.PaneID, "%") {
-			return errors.New("paneId must start with %")
-		}
-	case "window":
-		if req.WindowIndex < 0 {
-			return errors.New("windowIndex must be >= 0")
-		}
-	case keySession:
-	default:
-		return errors.New("scope must be pane, window, or session")
-	}
-	return nil
-}
-
-func (h *Handler) applyMarkSeen(ctx context.Context, session string, req markSeenRequest) (bool, error) {
-	switch req.Scope {
-	case "pane":
-		return h.repo.MarkWatchtowerPaneSeen(ctx, session, req.PaneID)
-	case "window":
-		return h.repo.MarkWatchtowerWindowSeen(ctx, session, req.WindowIndex)
-	default:
-		return h.repo.MarkWatchtowerSessionSeen(ctx, session)
-	}
-}
-
-type runtimeValueReader interface {
-	GetWatchtowerRuntimeValue(ctx context.Context, key string) (string, error)
-}
-
-func readWatchtowerGlobalRev(ctx context.Context, r runtimeValueReader) int64 {
-	if r == nil {
-		return 0
-	}
-	raw, err := r.GetWatchtowerRuntimeValue(ctx, "global_rev")
-	if err != nil {
-		return 0
-	}
-	parsed, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
-	if err != nil {
-		return 0
-	}
-	return parsed
-}
-
-func (h *Handler) collectSeenPatches(ctx context.Context, session string) ([]map[string]any, []map[string]any) {
-	sessionPatches := make([]map[string]any, 0, 1)
-	inspectorPatches := make([]map[string]any, 0, 1)
-	if patch, err := h.repo.GetWatchtowerSessionActivityPatch(ctx, session); err == nil {
-		sessionPatches = append(sessionPatches, patch)
-	}
-	if patch, err := h.repo.GetWatchtowerInspectorPatch(ctx, session); err == nil {
-		inspectorPatches = append(inspectorPatches, patch)
-	}
-	return sessionPatches, inspectorPatches
-}
-
-func (h *Handler) emitMarkSeenEvents(session, scope string, globalRev int64, sessionPatches, inspectorPatches []map[string]any) {
-	h.emit(events.TypeTmuxInspector, map[string]any{
-		keySession: session,
-		keyAction:  "seen",
-		keyScope:   scope,
-	})
-	payload := map[string]any{
-		keySession:   session,
-		keyAction:    "seen",
-		keyScope:     scope,
-		keyGlobalRev: globalRev,
-	}
-	if len(sessionPatches) > 0 {
-		payload["sessionPatches"] = sessionPatches
-	}
-	if len(inspectorPatches) > 0 {
-		payload["inspectorPatches"] = inspectorPatches
-	}
-	h.emit(events.TypeTmuxSessions, payload)
-}
-
-func buildSeenResponsePayload(session, scope string, acked bool, globalRev int64, sessionPatches, inspectorPatches []map[string]any) map[string]any {
+func buildSeenResponsePayload(result watchtower.MarkSeenResult) map[string]any {
 	response := map[string]any{
-		keySession:   session,
-		keyScope:     scope,
-		"acked":      acked,
-		keyGlobalRev: globalRev,
+		keySession:   result.Session,
+		keyScope:     result.Scope,
+		"acked":      result.Acked,
+		keyGlobalRev: result.GlobalRev,
 	}
-	if len(sessionPatches) > 0 {
-		response["sessionPatches"] = sessionPatches
+	if len(result.SessionPatches) > 0 {
+		response["sessionPatches"] = result.SessionPatches
 	}
-	if len(inspectorPatches) > 0 {
-		response["inspectorPatches"] = inspectorPatches
+	if len(result.InspectorPatches) > 0 {
+		response["inspectorPatches"] = result.InspectorPatches
 	}
 	return response
 }

@@ -33,12 +33,14 @@ type Manager struct {
 	store LeaseStore
 	opts  Options
 
-	mu       sync.Mutex
-	byLease  map[string]*leaseEntry
-	byTarget map[string]*leaseEntry
-	started  bool
-	stop     chan struct{}
-	done     chan struct{}
+	mu        sync.Mutex
+	byLease   map[string]*leaseEntry
+	byTarget  map[string]*leaseEntry
+	started   bool
+	stop      chan struct{}
+	done      chan struct{}
+	stopOnce  sync.Once
+	runCancel context.CancelFunc
 }
 
 // New constructs a stopped lifecycle manager.
@@ -96,26 +98,32 @@ func (m *Manager) Start(ctx context.Context) error {
 		m.mu.Unlock()
 		return err
 	}
-	go m.run()
+	runCtx, runCancel := context.WithCancel(context.Background())
+	m.mu.Lock()
+	m.runCancel = runCancel
+	m.mu.Unlock()
+	go m.run(runCtx)
 	return nil
 }
 
-// Stop cancels the sweeper and waits for it to exit.
+// Stop cancels the sweeper (including any in-flight sweep) and waits for it to exit.
 func (m *Manager) Stop(ctx context.Context) error {
 	if m == nil {
 		return nil
 	}
 	m.mu.Lock()
 	started := m.started
+	runCancel := m.runCancel
 	m.mu.Unlock()
 	if !started {
 		return nil
 	}
-	select {
-	case <-m.stop:
-	default:
+	m.stopOnce.Do(func() {
+		if runCancel != nil {
+			runCancel()
+		}
 		close(m.stop)
-	}
+	})
 	select {
 	case <-m.done:
 		return nil

@@ -300,31 +300,31 @@ func TestTmuxForUserAndSessionUser(t *testing.T) {
 		t.Fatal("tmuxForUser(user) should return tmux.Service")
 	}
 
-	if got := h.SessionUser("unknown"); got != "" {
-		t.Fatalf("SessionUser(unknown) = %q, want empty", got)
+	if got := h.sessions.User("unknown"); got != "" {
+		t.Fatalf("sessions.User(unknown) = %q, want empty", got)
 	}
 
 	h.guard = security.NewWithMultiUser("", nil, security.CookieSecureAuto, security.MultiUserConfig{
 		SystemUsers: []string{"postgres"},
 	})
-	h.registerSessionUser("dev", "postgres")
-	if got := h.SessionUser("dev"); got != "postgres" {
-		t.Fatalf("SessionUser(dev) = %q, want postgres", got)
+	h.sessions.Register(context.Background(), "dev", "postgres")
+	if got := h.sessions.User("dev"); got != "postgres" {
+		t.Fatalf("sessions.User(dev) = %q, want postgres", got)
 	}
 	// A user the target-user policy rejects never enters the registry.
-	h.registerSessionUser("rogue", "root")
-	if got := h.SessionUser("rogue"); got != "" {
-		t.Fatalf("SessionUser(rogue) = %q, want empty", got)
+	h.sessions.Register(context.Background(), "rogue", "root")
+	if got := h.sessions.User("rogue"); got != "" {
+		t.Fatalf("sessions.User(rogue) = %q, want empty", got)
 	}
 	// Empty user is a no-op.
-	h.registerSessionUser("noop", "")
-	if got := h.SessionUser("noop"); got != "" {
-		t.Fatalf("SessionUser(noop) = %q, want empty", got)
+	h.sessions.Register(context.Background(), "noop", "")
+	if got := h.sessions.User("noop"); got != "" {
+		t.Fatalf("sessions.User(noop) = %q, want empty", got)
 	}
 
-	users := h.knownSessionUsers()
+	users := h.sessions.KnownUsers()
 	if len(users) != 1 || users[0] != "postgres" {
-		t.Fatalf("knownSessionUsers = %#v, want [postgres]", users)
+		t.Fatalf("KnownUsers = %#v, want [postgres]", users)
 	}
 }
 

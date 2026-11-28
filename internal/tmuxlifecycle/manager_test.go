@@ -201,6 +201,29 @@ func TestStartBoundsBootReconciliationOnWedgedRuntime(t *testing.T) {
 	}
 }
 
+func TestManagerStopIsIdempotentConcurrently(t *testing.T) {
+	st := newLifecycleStore(t)
+	runtime := newFakeRuntime()
+	manager := newTestManager(st, &fakeClock{now: time.Now().UTC()}, runtime, Options{
+		SweepInterval: 5 * time.Millisecond,
+	})
+	if err := manager.Start(context.Background()); err != nil {
+		t.Fatalf("Start() error = %v", err)
+	}
+
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			_ = manager.Stop(ctx)
+		}()
+	}
+	wg.Wait()
+}
+
 type fakeClock struct {
 	mu  sync.Mutex
 	now time.Time

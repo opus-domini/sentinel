@@ -702,7 +702,7 @@ func TestEventsWSReaderStopsLoop(t *testing.T) {
 				readDone := startEventsWSReader(wsConn, func([]byte) []byte {
 					panic("event handler failed")
 				})
-				runEventsWSLoop(wsConn, nil, readDone)
+				runEventsWSLoop(r.Context(), wsConn, nil, readDone)
 			}))
 			defer srv.Close()
 
@@ -730,7 +730,7 @@ func TestHandleEventsClientMessagePresence(t *testing.T) {
 
 	st := newHTTPUIStore(t)
 	h := &Handler{store: st}
-	h.handleEventsClientMessage([]byte(`{
+	h.handleEventsClientMessage(context.Background(), []byte(`{
 		"type":"presence",
 		"terminalId":"term-1",
 		"session":"dev",
@@ -761,7 +761,7 @@ func TestHandleEventsClientMessageIgnoresInvalidPresence(t *testing.T) {
 
 	st := newHTTPUIStore(t)
 	h := &Handler{store: st}
-	h.handleEventsClientMessage([]byte(`{
+	h.handleEventsClientMessage(context.Background(), []byte(`{
 		"type":"presence",
 		"terminalId":"term-1",
 		"session":"dev",
@@ -785,7 +785,7 @@ func TestHandleEventsClientMessageSeenAck(t *testing.T) {
 
 	h, st, eventsCh := newSeenAckTestHandler(t)
 
-	ackPayload := h.handleEventsClientMessage([]byte(fmt.Sprintf(`{
+	ackPayload := h.handleEventsClientMessage(context.Background(), []byte(fmt.Sprintf(`{
 		"type":"seen",
 		"requestId":"req-1",
 		"session":"dev",
@@ -932,7 +932,7 @@ func TestHandleEventsClientMessageSeenAckValidationError(t *testing.T) {
 	t.Cleanup(unsubscribe)
 	h := &Handler{store: st, events: hub}
 
-	ackPayload := h.handleEventsClientMessage([]byte(fmt.Sprintf(`{
+	ackPayload := h.handleEventsClientMessage(context.Background(), []byte(fmt.Sprintf(`{
 		"type":"seen",
 		"requestId":"req-2",
 		"session":"dev",

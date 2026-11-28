@@ -19,12 +19,12 @@ func TestManagedWindowRuntimeMap(t *testing.T) {
 		{ID: "managed-1", TmuxWindowID: " @1 ", WindowName: "Codex"},
 	}
 
-	got := managedWindowRuntimeMap(rows)
+	got := store.ManagedWindowsByRuntime(rows)
 	if len(got) != 1 {
-		t.Fatalf("managedWindowRuntimeMap len = %d, want 1", len(got))
+		t.Fatalf("ManagedWindowsByRuntime len = %d, want 1", len(got))
 	}
 	if got["@1"].ID != "managed-1" {
-		t.Fatalf("managedWindowRuntimeMap[@1] = %#v", got["@1"])
+		t.Fatalf("ManagedWindowsByRuntime[@1] = %#v", got["@1"])
 	}
 }
 

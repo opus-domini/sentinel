@@ -178,7 +178,7 @@ func (s *Store) GetWatchtowerInspectorPatch(ctx context.Context, sessionName str
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
-	return BuildWatchtowerInspectorPatchWithManaged(sessionName, windows, panes, managedWindowsByRuntime(managed)), nil
+	return BuildWatchtowerInspectorPatchWithManaged(sessionName, windows, panes, ManagedWindowsByRuntime(managed)), nil
 }
 
 // ListWatchtowerSessions lists watchtower sessions.

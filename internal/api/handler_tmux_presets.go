@@ -152,7 +152,7 @@ func (h *Handler) launchSessionPreset(w http.ResponseWriter, r *http.Request) {
 	// existed, leave the real owner's registration intact instead of clobbering
 	// it with preset.User.
 	if created {
-		h.registerSessionUser(preset.Name, preset.User)
+		h.sessions.Register(ctx, preset.Name, preset.User)
 	}
 	if preset.User != "" {
 		slog.Warn("multi-user session created",

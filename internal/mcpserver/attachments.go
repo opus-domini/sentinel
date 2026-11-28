@@ -64,12 +64,13 @@ type controlStream struct {
 	stdin   io.WriteCloser
 	done    chan struct{}
 
-	mu      sync.Mutex
-	events  []ControlEvent
-	nextSeq int64
-	alive   bool
-	changed chan struct{}
-	refs    int
+	mu        sync.Mutex
+	events    []ControlEvent
+	nextSeq   int64
+	alive     bool
+	changed   chan struct{}
+	refs      int
+	paneLocks sync.Map // map[paneID]*sync.Mutex; freed when stream closes
 }
 
 // AttachmentManager owns shared control-mode clients and their MCP leases.
@@ -77,10 +78,10 @@ type AttachmentManager struct {
 	mu          sync.Mutex
 	attachments map[string]*attachmentLease
 	streams     map[string]*controlStream
-	paneLocks   sync.Map
 	ttl         time.Duration
 	stop        chan struct{}
 	done        chan struct{}
+	closeOnce   sync.Once
 }
 
 // NewAttachmentManager starts an attachment manager with bounded idle leases.
@@ -196,11 +197,20 @@ func (m *AttachmentManager) LockPane(id, paneID string) (Attachment, func(), err
 	if err != nil {
 		return Attachment{}, nil, err
 	}
-	key := attachment.User + "\x00" + attachment.Session + "\x00" + strings.TrimSpace(paneID)
-	value, _ := m.paneLocks.LoadOrStore(key, &sync.Mutex{})
+	m.mu.Lock()
+	lease := m.attachments[attachment.ID]
+	var stream *controlStream
+	if lease != nil {
+		stream = lease.stream
+	}
+	m.mu.Unlock()
+	if stream == nil {
+		return Attachment{}, nil, errAttachmentNotFound
+	}
+	value, _ := stream.paneLocks.LoadOrStore(strings.TrimSpace(paneID), &sync.Mutex{})
 	lock := value.(*sync.Mutex)
 	lock.Lock()
-	locked, err := m.Lookup(id)
+	locked, err := m.Lookup(attachment.ID)
 	if err != nil {
 		lock.Unlock()
 		return Attachment{}, nil, err
@@ -258,11 +268,13 @@ func (m *AttachmentManager) Close(ctx context.Context) {
 	if m == nil {
 		return
 	}
-	select {
-	case <-m.stop:
-		return
-	default:
+	closedNow := false
+	m.closeOnce.Do(func() {
 		close(m.stop)
+		closedNow = true
+	})
+	if !closedNow {
+		return
 	}
 	select {
 	case <-m.done:

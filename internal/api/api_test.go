@@ -474,6 +474,9 @@ func newTestHandler(t *testing.T, tm *mockTmux) (*Handler, *store.Store) {
 			return nil, nil
 		},
 	}
+	h.sessions = tmux.NewSessionRegistry(st, func(user string) error {
+		return h.guard.ValidateTargetUser(user)
+	})
 	h.runbooks = runbook.NewManager(st, h.ops, h.emit, 5, testRunbookCommandRunner)
 	h.schedules = scheduler.New(st, h.runbooks, scheduler.Options{})
 	t.Cleanup(func() {
@@ -1845,7 +1848,7 @@ func TestDeleteSessionHandler(t *testing.T) {
 				},
 			}
 			h, st := newTestHandler(t, tm)
-			h.sessionUsers.Store(sessionName, "")
+			h.sessions.SeedInMemory(sessionName, "")
 			if err := st.SetSessionUser(context.Background(), sessionName, "drako"); err != nil {
 				t.Fatalf("SetSessionUser() error = %v", err)
 			}
@@ -1866,8 +1869,8 @@ func TestDeleteSessionHandler(t *testing.T) {
 			if w.Code != http.StatusNoContent {
 				t.Errorf("status = %d, want 204", w.Code)
 			}
-			if _, ok := h.sessionUsers.Load(sessionName); ok {
-				t.Fatalf("session user mapping for %q was not cleared from memory", sessionName)
+			if got := h.sessions.User(sessionName); got != "" {
+				t.Fatalf("session user mapping for %q was not cleared from memory: %q", sessionName, got)
 			}
 			users, err := st.ListSessionUsers(context.Background())
 			if err != nil {

@@ -317,7 +317,7 @@ func (h *Handler) appendKnownUserSessions(
 	liveSessionIDs map[string]string,
 	runtimeAvailable map[string]bool,
 ) ([]enrichedSession, []string) {
-	for _, user := range h.knownSessionUsers() {
+	for _, user := range h.sessions.KnownUsers() {
 		svc := tmux.Service{User: user}
 		userSessions, listErr := svc.ListSessions(ctx)
 		if listErr != nil {
@@ -333,7 +333,7 @@ func (h *Handler) appendKnownUserSessions(
 			}
 			seen[sess.Name] = struct{}{}
 			activeNames = append(activeNames, sess.Name)
-			h.registerSessionUser(sess.Name, user)
+			h.sessions.Register(ctx, sess.Name, user)
 			enriched := h.tmuxSessionToEnriched(ctx, sess, userSnapshots[sess.Name], stored[sess.Name])
 			enriched.User = user
 			result = append(result, enriched)
@@ -421,7 +421,7 @@ func (h *Handler) projectedSessionToEnriched(ctx context.Context, row store.Watc
 		Hash:          hash,
 		LastContent:   lastContent,
 		Icon:          meta.Icon,
-		User:          h.SessionUser(row.SessionName),
+		User:          h.sessions.User(row.SessionName),
 		SortOrder:     meta.SortOrder,
 		UnreadWindows: row.UnreadWindows,
 		UnreadPanes:   row.UnreadPanes,
@@ -465,7 +465,7 @@ func (h *Handler) tmuxSessionToEnriched(ctx context.Context, sess tmux.Session, 
 		Hash:          hash,
 		LastContent:   lastContent,
 		Icon:          meta.Icon,
-		User:          h.SessionUser(sess.Name),
+		User:          h.sessions.User(sess.Name),
 		SortOrder:     meta.SortOrder,
 		UnreadWindows: 0,
 		UnreadPanes:   0,

@@ -358,7 +358,9 @@ func normalizeManagedTmuxWindowWrite(row ManagedTmuxWindowWrite) (ManagedTmuxWin
 	return row, nil
 }
 
-func managedWindowsByRuntime(rows []ManagedTmuxWindow) map[string]ManagedTmuxWindow {
+// ManagedWindowsByRuntime indexes managed tmux windows by their trimmed
+// runtime tmux window ID (@N).
+func ManagedWindowsByRuntime(rows []ManagedTmuxWindow) map[string]ManagedTmuxWindow {
 	byRuntime := make(map[string]ManagedTmuxWindow, len(rows))
 	for _, row := range rows {
 		runtimeID := strings.TrimSpace(row.TmuxWindowID)

@@ -185,107 +185,32 @@ func startShellForTest(t *testing.T) (*term.PTY, error) {
 }
 
 // ---------------------------------------------------------------------------
-// validateEventsSeenMessage — window and session scopes
+// handleEventsSeenClientMessage — validation error response
 // ---------------------------------------------------------------------------
 
-func TestValidateEventsSeenMessage(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name    string
-		msg     eventsSeenMessage
-		wantErr bool
-	}{
-		{
-			"valid_pane",
-			eventsSeenMessage{Session: testSessionName, Scope: testSeenScopePane, PaneID: testPaneID},
-			false,
-		},
-		{
-			"valid_window",
-			eventsSeenMessage{Session: testSessionName, Scope: testScopeWin, WindowIdx: 0},
-			false,
-		},
-		{
-			"valid_session",
-			eventsSeenMessage{Session: testSessionName, Scope: testScopeSess},
-			false,
-		},
-		{
-			"invalid_session_name",
-			eventsSeenMessage{Session: "", Scope: testScopeSess},
-			true,
-		},
-		{
-			"invalid_scope",
-			eventsSeenMessage{Session: testSessionName, Scope: "unknown"},
-			true,
-		},
-		{
-			"pane_missing_percent",
-			eventsSeenMessage{Session: testSessionName, Scope: testSeenScopePane, PaneID: "11"},
-			true,
-		},
-		{
-			"window_negative_index",
-			eventsSeenMessage{Session: testSessionName, Scope: testScopeWin, WindowIdx: -1},
-			true,
-		},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			err := validateEventsSeenMessage(tc.msg)
-			if tc.wantErr && err == nil {
-				t.Fatal("expected validation error")
-			}
-			if !tc.wantErr && err != nil {
-				t.Fatalf("unexpected validation error: %v", err)
-			}
-		})
-	}
-}
-
-// ---------------------------------------------------------------------------
-// markEventsSeen — all scopes
-// ---------------------------------------------------------------------------
-
-func TestMarkEventsSeenWindow(t *testing.T) {
+func TestHandleEventsSeenClientMessageValidationError(t *testing.T) {
 	t.Parallel()
 
 	st := newHTTPUIStore(t)
-	seedWatchtowerSeenState(t, st)
 	h := &Handler{store: st}
 
-	acked, err := h.markEventsSeen(context.Background(), eventsSeenMessage{
-		Session:   testSessionName,
-		Scope:     testScopeWin,
-		WindowIdx: 0,
-	})
-	if err != nil {
-		t.Fatalf("markEventsSeen(window) error = %v", err)
+	ackPayload := h.handleEventsSeenClientMessage(context.Background(), []byte(`{
+		"requestId":"req-invalid",
+		"session":"dev",
+		"scope":"unknown"
+	}`))
+	if len(ackPayload) == 0 {
+		t.Fatal("expected ack payload with error")
 	}
-	if !acked {
-		t.Fatal("expected acked=true for window scope")
+	var ack map[string]any
+	if err := json.Unmarshal(ackPayload, &ack); err != nil {
+		t.Fatalf("json unmarshal: %v", err)
 	}
-}
-
-func TestMarkEventsSeenSession(t *testing.T) {
-	t.Parallel()
-
-	st := newHTTPUIStore(t)
-	seedWatchtowerSeenState(t, st)
-	h := &Handler{store: st}
-
-	acked, err := h.markEventsSeen(context.Background(), eventsSeenMessage{
-		Session: testSessionName,
-		Scope:   testScopeSess,
-	})
-	if err != nil {
-		t.Fatalf("markEventsSeen(session) error = %v", err)
+	if ack["acked"] != false {
+		t.Fatalf("acked = %v, want false", ack["acked"])
 	}
-	if !acked {
-		t.Fatal("expected acked=true for session scope")
+	if ack["error"] != "scope must be pane, window, or session" {
+		t.Fatalf("error = %v, want scope validation message", ack["error"])
 	}
 }
 
@@ -310,7 +235,7 @@ func TestHandleEventsClientMessageUnknownType(t *testing.T) {
 	t.Parallel()
 
 	h := &Handler{store: newHTTPUIStore(t)}
-	got := h.handleEventsClientMessage([]byte(`{"type":"unknown_event"}`))
+	got := h.handleEventsClientMessage(context.Background(), []byte(`{"type":"unknown_event"}`))
 	if got != nil {
 		t.Fatalf("expected nil for unknown type, got %s", string(got))
 	}
@@ -335,7 +260,7 @@ func TestHandleEventsClientMessageEdgeCases(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			h := &Handler{store: newHTTPUIStore(t)}
-			got := h.handleEventsClientMessage(tc.payload)
+			got := h.handleEventsClientMessage(context.Background(), tc.payload)
 			if got != nil {
 				t.Fatalf("expected nil for %s, got %s", tc.name, string(got))
 			}
@@ -351,7 +276,7 @@ func TestHandleEventsClientMessageNilHandler(t *testing.T) {
 	t.Parallel()
 
 	var h *Handler
-	got := h.handleEventsClientMessage([]byte(`{"type":"seen"}`))
+	got := h.handleEventsClientMessage(context.Background(), []byte(`{"type":"seen"}`))
 	if got != nil {
 		t.Fatalf("expected nil for nil handler, got %s", string(got))
 	}
@@ -692,7 +617,7 @@ func TestHandleEventsSeenClientMessageWindowScope(t *testing.T) {
 	defer unsub()
 	h := &Handler{store: st, events: hub}
 
-	ackPayload := h.handleEventsSeenClientMessage([]byte(`{
+	ackPayload := h.handleEventsSeenClientMessage(context.Background(), []byte(`{
 		"requestId":"req-w1",
 		"session":"dev",
 		"scope":"window",
@@ -738,7 +663,7 @@ func TestHandleEventsSeenClientMessageSessionScope(t *testing.T) {
 	seedWatchtowerSeenState(t, st)
 	h := &Handler{store: st, events: events.NewHub()}
 
-	ackPayload := h.handleEventsSeenClientMessage([]byte(`{
+	ackPayload := h.handleEventsSeenClientMessage(context.Background(), []byte(`{
 		"requestId":"req-s1",
 		"session":"dev",
 		"scope":"session"
@@ -767,7 +692,7 @@ func TestHandleEventsPresenceClientMessageNilStore(t *testing.T) {
 	t.Parallel()
 	h := &Handler{store: nil}
 	// Should not panic.
-	h.handleEventsPresenceClientMessage([]byte(`{
+	h.handleEventsPresenceClientMessage(context.Background(), []byte(`{
 		"type":"presence",
 		"terminalId":"term-1",
 		"session":"dev",
@@ -785,7 +710,7 @@ func TestHandleEventsPresenceClientMessageEmptyTerminalID(t *testing.T) {
 
 	st := newHTTPUIStore(t)
 	h := &Handler{store: st}
-	h.handleEventsPresenceClientMessage([]byte(`{
+	h.handleEventsPresenceClientMessage(context.Background(), []byte(`{
 		"type":"presence",
 		"terminalId":"",
 		"session":"dev",
@@ -811,7 +736,7 @@ func TestHandleEventsPresenceClientMessageNegativeWindowIdx(t *testing.T) {
 
 	st := newHTTPUIStore(t)
 	h := &Handler{store: st}
-	h.handleEventsPresenceClientMessage([]byte(`{
+	h.handleEventsPresenceClientMessage(context.Background(), []byte(`{
 		"type":"presence",
 		"terminalId":"term-1",
 		"session":"dev",
@@ -837,7 +762,7 @@ func TestHandleEventsPresenceClientMessageInvalidSession(t *testing.T) {
 
 	st := newHTTPUIStore(t)
 	h := &Handler{store: st}
-	h.handleEventsPresenceClientMessage([]byte(`{
+	h.handleEventsPresenceClientMessage(context.Background(), []byte(`{
 		"type":"presence",
 		"terminalId":"term-1",
 		"session":"invalid session name!@#",
@@ -861,7 +786,7 @@ func TestHandleEventsPresenceClientMessageInvalidSession(t *testing.T) {
 func TestHandleEventsSeenClientMessageNilStore(t *testing.T) {
 	t.Parallel()
 	h := &Handler{store: nil}
-	got := h.handleEventsSeenClientMessage([]byte(`{"session":"dev","scope":"pane","paneId":"%11"}`))
+	got := h.handleEventsSeenClientMessage(context.Background(), []byte(`{"session":"dev","scope":"pane","paneId":"%11"}`))
 	if got != nil {
 		t.Fatalf("expected nil for nil store, got %s", string(got))
 	}
@@ -1334,7 +1259,7 @@ func TestHandleEventsPresenceClientMessageInvalidJSON(t *testing.T) {
 	st := newHTTPUIStore(t)
 	h := &Handler{store: st}
 	// Should not panic; just silently return.
-	h.handleEventsPresenceClientMessage([]byte(`not valid json`))
+	h.handleEventsPresenceClientMessage(context.Background(), []byte(`not valid json`))
 }
 
 // ---------------------------------------------------------------------------
@@ -1346,7 +1271,7 @@ func TestHandleEventsPresenceClientMessageNilHandler(t *testing.T) {
 
 	var h *Handler
 	// Should not panic.
-	h.handleEventsPresenceClientMessage([]byte(`{"type":"presence","terminalId":"t1"}`))
+	h.handleEventsPresenceClientMessage(context.Background(), []byte(`{"type":"presence","terminalId":"t1"}`))
 }
 
 // ---------------------------------------------------------------------------
@@ -1358,8 +1283,8 @@ func TestHandleEventsPresenceClientMessageEmptyPayload(t *testing.T) {
 
 	h := &Handler{store: newHTTPUIStore(t)}
 	// Should not panic.
-	h.handleEventsPresenceClientMessage(nil)
-	h.handleEventsPresenceClientMessage([]byte{})
+	h.handleEventsPresenceClientMessage(context.Background(), nil)
+	h.handleEventsPresenceClientMessage(context.Background(), []byte{})
 }
 
 // ---------------------------------------------------------------------------
@@ -1370,11 +1295,11 @@ func TestHandleEventsSeenClientMessageEmptyPayload(t *testing.T) {
 	t.Parallel()
 
 	h := &Handler{store: newHTTPUIStore(t)}
-	got := h.handleEventsSeenClientMessage(nil)
+	got := h.handleEventsSeenClientMessage(context.Background(), nil)
 	if got != nil {
 		t.Fatalf("expected nil for nil payload, got %s", string(got))
 	}
-	got = h.handleEventsSeenClientMessage([]byte{})
+	got = h.handleEventsSeenClientMessage(context.Background(), []byte{})
 	if got != nil {
 		t.Fatalf("expected nil for empty payload, got %s", string(got))
 	}
@@ -1388,7 +1313,7 @@ func TestHandleEventsSeenClientMessageNilHandler(t *testing.T) {
 	t.Parallel()
 
 	var h *Handler
-	got := h.handleEventsSeenClientMessage([]byte(`{"session":"dev","scope":"session"}`))
+	got := h.handleEventsSeenClientMessage(context.Background(), []byte(`{"session":"dev","scope":"session"}`))
 	if got != nil {
 		t.Fatalf("expected nil for nil handler, got %s", string(got))
 	}
@@ -1402,30 +1327,9 @@ func TestHandleEventsSeenClientMessageInvalidJSON(t *testing.T) {
 	t.Parallel()
 
 	h := &Handler{store: newHTTPUIStore(t)}
-	got := h.handleEventsSeenClientMessage([]byte(`not json`))
+	got := h.handleEventsSeenClientMessage(context.Background(), []byte(`not json`))
 	if got != nil {
 		t.Fatalf("expected nil for invalid json, got %s", string(got))
-	}
-}
-
-// ---------------------------------------------------------------------------
-// collectSeenPatches — session activity patch is empty, inspector patch is
-// always returned (even with no windows/panes data).
-// ---------------------------------------------------------------------------
-
-func TestCollectSeenPatchesNoSession(t *testing.T) {
-	t.Parallel()
-
-	st := newHTTPUIStore(t)
-	ctx := context.Background()
-	sessionPatches, inspectorPatches := collectSeenPatches(ctx, st, "nonexistent")
-	if len(sessionPatches) != 0 {
-		t.Fatalf("sessionPatches len = %d, want 0", len(sessionPatches))
-	}
-	// GetWatchtowerInspectorPatch succeeds even for unknown sessions
-	// (returns an empty-data patch), so inspectorPatches always has 1 entry.
-	if len(inspectorPatches) != 1 {
-		t.Fatalf("inspectorPatches len = %d, want 1", len(inspectorPatches))
 	}
 }
 
@@ -1451,39 +1355,6 @@ func TestMarshalEventsWSMessageValid(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// publishEventsSeenAck — with and without patches
-// ---------------------------------------------------------------------------
-
-func TestPublishEventsSeenAckNoPatchesNoInspector(t *testing.T) {
-	t.Parallel()
-
-	hub := events.NewHub()
-	eventsCh, unsub := hub.Subscribe(8)
-	defer unsub()
-
-	publishEventsSeenAck(hub, "dev", "session", 5, nil, nil)
-
-	gotTypes := map[string]bool{}
-	for len(gotTypes) < 2 {
-		select {
-		case evt := <-eventsCh:
-			gotTypes[evt.Type] = true
-			if evt.Type == events.TypeTmuxSessions {
-				// No patches provided — verify they don't appear.
-				if _, ok := evt.Payload["sessionPatches"]; ok {
-					t.Fatal("expected no sessionPatches in payload")
-				}
-				if _, ok := evt.Payload["inspectorPatches"]; ok {
-					t.Fatal("expected no inspectorPatches in payload")
-				}
-			}
-		default:
-			continue
-		}
-	}
-}
-
-// ---------------------------------------------------------------------------
 // handleEventsPresenceClientMessage — windowIndex of -1 is valid
 // ---------------------------------------------------------------------------
 
@@ -1492,7 +1363,7 @@ func TestHandleEventsPresenceClientMessageWindowIdxNegOne(t *testing.T) {
 
 	st := newHTTPUIStore(t)
 	h := &Handler{store: st}
-	h.handleEventsPresenceClientMessage([]byte(`{
+	h.handleEventsPresenceClientMessage(context.Background(), []byte(`{
 		"type":"presence",
 		"terminalId":"term-1",
 		"session":"dev",
@@ -1522,7 +1393,7 @@ func TestHandleEventsPresenceClientMessageEmptySession(t *testing.T) {
 	h := &Handler{store: st}
 	// Should not panic — empty session passes validation but
 	// ListWatchtowerPresenceBySession("") returns empty by design.
-	h.handleEventsPresenceClientMessage([]byte(`{
+	h.handleEventsPresenceClientMessage(context.Background(), []byte(`{
 		"type":"presence",
 		"terminalId":"term-1",
 		"session":"",

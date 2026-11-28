@@ -21,6 +21,7 @@ import (
 	"github.com/opus-domini/sentinel/internal/term"
 	"github.com/opus-domini/sentinel/internal/tmux"
 	"github.com/opus-domini/sentinel/internal/validate"
+	"github.com/opus-domini/sentinel/internal/watchtower"
 	"github.com/opus-domini/sentinel/internal/ws"
 )
 
@@ -28,6 +29,7 @@ const (
 	subprotocolSentinelV1 = "sentinel.v1"
 	msgSeen               = "seen"
 	keyScope              = "scope"
+	wsPingInterval        = 20 * time.Second
 )
 
 const (
@@ -300,8 +302,10 @@ func (h *Handler) attachEventsWS(w http.ResponseWriter, r *http.Request) {
 	defer unsubscribe()
 
 	writeEventsReadyPayload(wsConn)
-	readDone := startEventsWSReader(wsConn, h.handleEventsClientMessage)
-	runEventsWSLoop(wsConn, eventsCh, readDone)
+	readDone := startEventsWSReader(wsConn, func(payload []byte) []byte {
+		return h.handleEventsClientMessage(r.Context(), payload)
+	})
+	runEventsWSLoop(r.Context(), wsConn, eventsCh, readDone)
 }
 
 func (h *Handler) attachLogsWS(w http.ResponseWriter, r *http.Request) {
@@ -316,6 +320,10 @@ func (h *Handler) attachLogsWS(w http.ResponseWriter, r *http.Request) {
 
 	if service == "" && unit == "" {
 		http.Error(w, "service or unit required", http.StatusBadRequest)
+		return
+	}
+	if h.ops == nil {
+		http.Error(w, "logs unavailable", http.StatusServiceUnavailable)
 		return
 	}
 
@@ -377,7 +385,7 @@ func (h *Handler) attachLogsWS(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	pingTicker := time.NewTicker(20 * time.Second)
+	pingTicker := time.NewTicker(wsPingInterval)
 	defer pingTicker.Stop()
 	go runPingLoop(ctx, wsConn, pingTicker.C, sendErr)
 
@@ -431,12 +439,17 @@ func startEventsWSReader(wsConn *ws.Conn, handleMessage func([]byte) []byte) <-c
 	return readDone
 }
 
-func runEventsWSLoop(wsConn *ws.Conn, eventsCh <-chan events.Event, readDone <-chan struct{}) {
-	pingTicker := time.NewTicker(20 * time.Second)
+func runEventsWSLoop(ctx context.Context, wsConn *ws.Conn, eventsCh <-chan events.Event, readDone <-chan struct{}) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	pingTicker := time.NewTicker(wsPingInterval)
 	defer pingTicker.Stop()
 
 	for {
 		select {
+		case <-ctx.Done():
+			return
 		case evt, ok := <-eventsCh:
 			if !ok {
 				return
@@ -458,9 +471,12 @@ func runEventsWSLoop(wsConn *ws.Conn, eventsCh <-chan events.Event, readDone <-c
 	}
 }
 
-func (h *Handler) handleEventsClientMessage(payload []byte) []byte {
+func (h *Handler) handleEventsClientMessage(parent context.Context, payload []byte) []byte {
 	if h == nil || len(payload) == 0 {
 		return nil
+	}
+	if parent == nil {
+		parent = context.Background()
 	}
 
 	var envelope struct {
@@ -472,16 +488,16 @@ func (h *Handler) handleEventsClientMessage(payload []byte) []byte {
 
 	switch strings.ToLower(strings.TrimSpace(envelope.Type)) {
 	case "presence":
-		h.handleEventsPresenceClientMessage(payload)
+		h.handleEventsPresenceClientMessage(parent, payload)
 		return nil
 	case msgSeen:
-		return h.handleEventsSeenClientMessage(payload)
+		return h.handleEventsSeenClientMessage(parent, payload)
 	default:
 		return nil
 	}
 }
 
-func (h *Handler) handleEventsPresenceClientMessage(payload []byte) {
+func (h *Handler) handleEventsPresenceClientMessage(parent context.Context, payload []byte) {
 	if h == nil || h.store == nil || len(payload) == 0 {
 		return
 	}
@@ -499,40 +515,21 @@ func (h *Handler) handleEventsPresenceClientMessage(payload []byte) {
 		return
 	}
 
-	terminalID := strings.TrimSpace(msg.TerminalID)
-	sessionName := strings.TrimSpace(msg.Session)
-	paneID := strings.TrimSpace(msg.PaneID)
-	if terminalID == "" {
-		return
-	}
-	if sessionName != "" && !validate.SessionName(sessionName) {
-		return
-	}
-	if msg.WindowIdx < -1 {
-		return
-	}
-	if paneID != "" && !strings.HasPrefix(paneID, "%") {
-		return
-	}
-
-	now := time.Now().UTC()
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
 	defer cancel()
-	if err := h.store.UpsertWatchtowerPresence(ctx, store.WatchtowerPresenceWrite{
-		TerminalID:  terminalID,
-		SessionName: sessionName,
+	if _, err := watchtower.RecordPresence(ctx, h.store, watchtower.PresenceInput{
+		TerminalID:  msg.TerminalID,
+		SessionName: msg.Session,
 		WindowIndex: msg.WindowIdx,
-		PaneID:      paneID,
+		PaneID:      msg.PaneID,
 		Visible:     msg.Visible,
 		Focused:     msg.Focused,
-		UpdatedAt:   now,
-		ExpiresAt:   now.Add(events.PresenceExpiry),
-	}); err != nil {
-		slog.Warn("events ws presence write failed", "terminal", terminalID, "err", err)
+	}); err != nil && !errors.Is(err, watchtower.ErrInvalidInput) {
+		slog.Warn("events ws presence write failed", "terminal", strings.TrimSpace(msg.TerminalID), "err", err)
 	}
 }
 
-func (h *Handler) handleEventsSeenClientMessage(payload []byte) []byte {
+func (h *Handler) handleEventsSeenClientMessage(parent context.Context, payload []byte) []byte {
 	if h == nil || h.store == nil || len(payload) == 0 {
 		return nil
 	}
@@ -543,36 +540,39 @@ func (h *Handler) handleEventsSeenClientMessage(payload []byte) []byte {
 	}
 
 	ack := newEventsSeenAck(msg)
-	if err := validateEventsSeenMessage(msg); err != nil {
-		ack["error"] = err.Error()
-		return marshalEventsWSMessage(ack)
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
 	defer cancel()
 
-	acked, err := h.markEventsSeen(ctx, msg)
+	var publish func(string, map[string]any)
+	if h.events != nil {
+		publish = func(eventType string, eventPayload map[string]any) {
+			h.events.Publish(events.NewEvent(eventType, eventPayload))
+		}
+	}
+	result, err := watchtower.MarkSeen(ctx, h.store, publish, watchtower.MarkSeenInput{
+		Session:     msg.Session,
+		Scope:       msg.Scope,
+		WindowIndex: msg.WindowIdx,
+		PaneID:      msg.PaneID,
+	})
 	if err != nil {
-		ack["error"] = "failed to mark seen"
-		slog.Warn("events ws seen write failed", keySession, msg.Session, keyScope, msg.Scope, "err", err)
+		if errors.Is(err, watchtower.ErrInvalidInput) {
+			ack["error"] = watchtower.ValidationMessage(err)
+		} else {
+			ack["error"] = "failed to mark seen"
+			slog.Warn("events ws seen write failed", keySession, msg.Session, keyScope, msg.Scope, "err", err)
+		}
 		return marshalEventsWSMessage(ack)
 	}
 
-	globalRev, _ := h.store.WatchtowerGlobalRevision(ctx)
-	sessionPatches, inspectorPatches := collectSeenPatches(ctx, h.store, msg.Session)
-	ack["acked"] = acked
-	ack["globalRev"] = globalRev
-	if len(sessionPatches) > 0 {
-		ack["sessionPatches"] = sessionPatches
+	ack["acked"] = result.Acked
+	ack["globalRev"] = result.GlobalRev
+	if len(result.SessionPatches) > 0 {
+		ack["sessionPatches"] = result.SessionPatches
 	}
-	if len(inspectorPatches) > 0 {
-		ack["inspectorPatches"] = inspectorPatches
+	if len(result.InspectorPatches) > 0 {
+		ack["inspectorPatches"] = result.InspectorPatches
 	}
-
-	if acked && h.events != nil {
-		publishEventsSeenAck(h.events, msg.Session, msg.Scope, globalRev, sessionPatches, inspectorPatches)
-	}
-
 	return marshalEventsWSMessage(ack)
 }
 
@@ -612,70 +612,6 @@ func newEventsSeenAck(msg eventsSeenMessage) map[string]any {
 		ack["windowIndex"] = msg.WindowIdx
 	}
 	return ack
-}
-
-func validateEventsSeenMessage(msg eventsSeenMessage) error {
-	if !validate.SessionName(msg.Session) {
-		return errors.New("invalid session name")
-	}
-	switch msg.Scope {
-	case "pane":
-		if !strings.HasPrefix(msg.PaneID, "%") {
-			return errors.New("paneId must start with %")
-		}
-	case "window":
-		if msg.WindowIdx < 0 {
-			return errors.New("windowIndex must be >= 0")
-		}
-	case keySession:
-	default:
-		return errors.New("scope must be pane, window, or session")
-	}
-	return nil
-}
-
-func (h *Handler) markEventsSeen(ctx context.Context, msg eventsSeenMessage) (bool, error) {
-	switch msg.Scope {
-	case "pane":
-		return h.store.MarkWatchtowerPaneSeen(ctx, msg.Session, msg.PaneID)
-	case "window":
-		return h.store.MarkWatchtowerWindowSeen(ctx, msg.Session, msg.WindowIdx)
-	default:
-		return h.store.MarkWatchtowerSessionSeen(ctx, msg.Session)
-	}
-}
-
-func collectSeenPatches(ctx context.Context, st seenRepo, sessionName string) ([]map[string]any, []map[string]any) {
-	sessionPatches := make([]map[string]any, 0, 1)
-	inspectorPatches := make([]map[string]any, 0, 1)
-	if patch, err := st.GetWatchtowerSessionActivityPatch(ctx, sessionName); err == nil {
-		sessionPatches = append(sessionPatches, patch)
-	}
-	if patch, err := st.GetWatchtowerInspectorPatch(ctx, sessionName); err == nil {
-		inspectorPatches = append(inspectorPatches, patch)
-	}
-	return sessionPatches, inspectorPatches
-}
-
-func publishEventsSeenAck(hub *events.Hub, sessionName, scope string, globalRev int64, sessionPatches, inspectorPatches []map[string]any) {
-	hub.Publish(events.NewEvent(events.TypeTmuxInspector, map[string]any{
-		keySession: sessionName,
-		"action":   msgSeen,
-		keyScope:   scope,
-	}))
-	sessionsPayload := map[string]any{
-		keySession:  sessionName,
-		"action":    msgSeen,
-		keyScope:    scope,
-		"globalRev": globalRev,
-	}
-	if len(sessionPatches) > 0 {
-		sessionsPayload["sessionPatches"] = sessionPatches
-	}
-	if len(inspectorPatches) > 0 {
-		sessionsPayload["inspectorPatches"] = inspectorPatches
-	}
-	hub.Publish(events.NewEvent(events.TypeTmuxSessions, sessionsPayload))
 }
 
 func marshalEventsWSMessage(payload map[string]any) []byte {
@@ -727,7 +663,7 @@ func (h *Handler) attachPTY(wsConn *ws.Conn, opts attachPTYOptions) {
 	startPTYWaitLoop(pty, sendErr)
 
 	// Keepalive pings
-	pingTicker := time.NewTicker(30 * time.Second)
+	pingTicker := time.NewTicker(wsPingInterval)
 	defer pingTicker.Stop()
 	go runPingLoop(attachCtx, wsConn, pingTicker.C, sendErr)
 

@@ -261,7 +261,7 @@ func (h *Handler) tmuxLauncherCommand(session string, launcher store.TmuxLaunche
 	if err := h.guard.ValidateTargetUser(targetUser); err != nil {
 		return "", err
 	}
-	if targetUser == strings.TrimSpace(h.SessionUser(session)) {
+	if targetUser == strings.TrimSpace(h.sessions.User(session)) {
 		return command, nil
 	}
 	method := strings.TrimSpace(h.userSwitchMethod)

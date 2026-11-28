@@ -89,7 +89,7 @@ func (h *Handler) createSession(w http.ResponseWriter, r *http.Request) {
 		writeTmuxError(w, err)
 		return
 	}
-	h.registerSessionUser(finalName, req.User)
+	h.sessions.Register(ctx, finalName, req.User)
 	if req.User != "" {
 		slog.Warn("multi-user session created",
 			keyAction, actionSessionCreate,
@@ -160,129 +160,22 @@ func (h *Handler) tmuxForUser(user string) tmuxService {
 // When the session is not in the registry, it probes known multi-user
 // tmux servers as a fallback (the registry can be lost on restart).
 func (h *Handler) tmuxForSession(ctx context.Context, session string) tmuxService {
-	if user, ok := h.sessionUsers.Load(session); ok {
-		if u, _ := user.(string); u != "" && h.authorizeSessionUser(session, u) {
-			return tmux.Service{User: u}
-		}
+	if user := h.sessions.User(session); user != "" {
+		return tmux.Service{User: user}
 	}
 
 	// Fallback: probe known users' tmux servers for this session. Use the
 	// request context so the probe honors the request timeout/cancellation
 	// instead of running unbounded on every mutating handler.
-	for _, user := range h.knownSessionUsers() {
+	for _, user := range h.sessions.KnownUsers() {
 		svc := tmux.Service{User: user}
 		if svc.HasSession(ctx, session) {
-			h.registerSessionUser(session, user)
+			h.sessions.Register(ctx, session, user)
 			return svc
 		}
 	}
 
 	return h.tmux
-}
-
-// authorizeSessionUser is the single target-user gate for the session registry.
-// Every write into the registry and every read that promotes a stored name to
-// an executable tmux service goes through it, so narrowing allowed_users or
-// turning off allow_root_target also disarms mappings that were persisted
-// before the change. A rejected mapping is dropped and logged, never silently
-// honoured.
-func (h *Handler) authorizeSessionUser(session, user string) bool {
-	if err := h.guard.ValidateTargetUser(user); err != nil {
-		slog.Warn("session user mapping rejected by target-user policy",
-			keySession, session, "target_user", user, "err", err)
-		return false
-	}
-	return true
-}
-
-// SessionUser returns the OS user that owns the given session, or "".
-func (h *Handler) SessionUser(session string) string {
-	if user, ok := h.sessionUsers.Load(session); ok {
-		if u, _ := user.(string); u != "" {
-			return u
-		}
-	}
-	return ""
-}
-
-// KnownSessionUsers returns OS users with tmux sessions known to Sentinel.
-func (h *Handler) KnownSessionUsers() []string {
-	return h.knownSessionUsers()
-}
-
-// RegisterSessionUser records the OS user that owns a tmux session.
-func (h *Handler) RegisterSessionUser(session, user string) {
-	h.registerSessionUser(session, user)
-}
-
-// UnregisterSessionUser removes a stale MCP-created user mapping after compensation.
-func (h *Handler) UnregisterSessionUser(session string) {
-	session = strings.TrimSpace(session)
-	h.sessionUsers.Delete(session)
-	if h.repo != nil {
-		_ = h.repo.DeleteSessionUser(context.Background(), session)
-	}
-}
-
-// registerSessionUser records which OS user owns a tmux session,
-// both in memory and in persistent storage.
-func (h *Handler) registerSessionUser(session, user string) {
-	user = strings.TrimSpace(user)
-	if user == "" {
-		return
-	}
-	if !h.authorizeSessionUser(session, user) {
-		return
-	}
-	h.sessionUsers.Store(session, user)
-	if h.repo != nil {
-		_ = h.repo.SetSessionUser(context.Background(), session, user)
-	}
-}
-
-// knownSessionUsers returns the set of unique non-empty usernames
-// from the session user registry.
-func (h *Handler) knownSessionUsers() []string {
-	seen := make(map[string]struct{})
-	h.sessionUsers.Range(func(_, value any) bool {
-		if u, _ := value.(string); u != "" {
-			seen[u] = struct{}{}
-		}
-		return true
-	})
-	users := make([]string, 0, len(seen))
-	for u := range seen {
-		users = append(users, u)
-	}
-	return users
-}
-
-// populateSessionUsersFromPresets loads session user mappings from
-// persistent storage and pinned session presets so that multi-user sessions
-// are known after restart.
-func (h *Handler) populateSessionUsersFromPresets(ctx context.Context) {
-	if h.repo == nil {
-		return
-	}
-	// Load from dedicated session_users table first.
-	if userMap, err := h.repo.ListSessionUsers(ctx); err == nil {
-		for session, user := range userMap {
-			if h.authorizeSessionUser(session, user) {
-				h.sessionUsers.Store(session, user)
-			}
-		}
-	}
-	// Also load pinned session presets, which may have user overrides.
-	presets, err := h.repo.ListSessionPresets(ctx)
-	if err != nil {
-		slog.Warn("failed to load pinned session presets for user registry", "err", err)
-		return
-	}
-	for _, preset := range presets {
-		if preset.User != "" && h.authorizeSessionUser(preset.Name, preset.User) {
-			h.sessionUsers.Store(preset.Name, preset.User)
-		}
-	}
 }
 
 func (h *Handler) renameSession(w http.ResponseWriter, r *http.Request) {
@@ -308,7 +201,7 @@ func (h *Handler) renameSession(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	svc := h.tmuxForSession(ctx, session)
-	user := h.SessionUser(session)
+	user := h.sessions.User(session)
 	current, err := svc.GetSession(ctx, session)
 	if err != nil {
 		writeTmuxError(w, err)
@@ -323,14 +216,9 @@ func (h *Handler) renameSession(w http.ResponseWriter, r *http.Request) {
 			slog.Warn("failed to update tmux lifecycle after rename", keySession, req.NewName, "err", err)
 		}
 	}
-	// Migrate the user registry entry to the new session name.
-	if user != "" {
-		h.sessionUsers.Delete(session)
-		h.registerSessionUser(req.NewName, user)
-		if h.repo != nil {
-			_ = h.repo.RenameSessionUser(context.Background(), session, req.NewName)
-		}
-	}
+	// Migrate the in-memory registry entry; store.Rename updates session_users
+	// atomically alongside all other session-scoped tables.
+	h.sessions.RenameInMemory(session, req.NewName)
 	if err := h.repo.Rename(ctx, session, req.NewName); err != nil {
 		slog.Warn("store.Rename failed", "from", session, "to", req.NewName, "err", err)
 	}
@@ -386,7 +274,7 @@ func (h *Handler) deleteSession(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	svc := h.tmuxForSession(ctx, session)
-	user := h.SessionUser(session)
+	user := h.sessions.User(session)
 	current, lookupErr := svc.GetSession(ctx, session)
 	if lookupErr != nil && !tmux.IsKind(lookupErr, tmux.ErrKindSessionNotFound) &&
 		!tmux.IsKind(lookupErr, tmux.ErrKindServerNotRunning) {
@@ -404,12 +292,12 @@ func (h *Handler) deleteSession(w http.ResponseWriter, r *http.Request) {
 			slog.Warn("failed to forget tmux lifecycle after human delete", keySession, session, "err", err)
 		}
 	}
-	h.sessionUsers.Delete(session)
+	h.sessions.DeleteInMemory(session)
 	if h.repo != nil {
-		if err := h.repo.DeleteTmuxSessionRuntimeState(context.Background(), session); err != nil {
+		if err := h.repo.DeleteTmuxSessionRuntimeState(ctx, session); err != nil {
 			slog.Warn("failed to clean tmux runtime state after human delete", keySession, session, "err", err)
 		}
-		_ = h.repo.DeleteSessionPreset(context.Background(), session)
+		_ = h.repo.DeleteSessionPreset(ctx, session)
 	}
 	h.emit(events.TypeTmuxSessions, map[string]any{keySession: session, keyAction: "delete"})
 	w.WriteHeader(http.StatusNoContent)

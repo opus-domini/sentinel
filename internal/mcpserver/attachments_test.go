@@ -252,6 +252,30 @@ func TestAttachmentManagerCloseHonorsTheShutdownBudget(t *testing.T) {
 	}
 }
 
+func TestAttachmentManagerCloseIsIdempotentConcurrently(_ *testing.T) {
+	manager := &AttachmentManager{
+		attachments: make(map[string]*attachmentLease),
+		streams:     make(map[string]*controlStream),
+		ttl:         time.Hour,
+		stop:        make(chan struct{}),
+		done:        make(chan struct{}),
+	}
+	go manager.sweep()
+
+	done := make(chan struct{}, 4)
+	for range 4 {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			manager.Close(ctx)
+			done <- struct{}{}
+		}()
+	}
+	for range 4 {
+		<-done
+	}
+}
+
 type testWriteCloser struct{}
 
 func (testWriteCloser) Write(p []byte) (int, error) { return len(p), nil }

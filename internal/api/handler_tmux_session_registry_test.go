@@ -9,6 +9,21 @@ import (
 	"github.com/opus-domini/sentinel/internal/tmux"
 )
 
+func loadPresetSessionUsers(ctx context.Context, t *testing.T, st *store.Store, reg *tmux.SessionRegistry) {
+	t.Helper()
+	presets, err := st.ListSessionPresets(ctx)
+	if err != nil {
+		t.Fatalf("ListSessionPresets: %v", err)
+	}
+	presetUsers := make(map[string]string, len(presets))
+	for _, p := range presets {
+		if p.User != "" {
+			presetUsers[p.Name] = p.User
+		}
+	}
+	reg.Load(ctx, presetUsers)
+}
+
 func TestPopulateSessionUsersFromPresets(t *testing.T) {
 	t.Parallel()
 
@@ -29,12 +44,12 @@ func TestPopulateSessionUsersFromPresets(t *testing.T) {
 		t.Fatalf("CreateSessionPreset: %v", err)
 	}
 
-	h.populateSessionUsersFromPresets(ctx)
-	if got := h.SessionUser("api"); got != "deploy" {
-		t.Fatalf("SessionUser(api) = %q, want deploy", got)
+	loadPresetSessionUsers(ctx, t, st, h.sessions)
+	if got := h.sessions.User("api"); got != "deploy" {
+		t.Fatalf("sessions.User(api) = %q, want deploy", got)
 	}
-	if got := h.SessionUser("preset-api"); got != "postgres" {
-		t.Fatalf("SessionUser(preset-api) = %q, want postgres", got)
+	if got := h.sessions.User("preset-api"); got != "postgres" {
+		t.Fatalf("sessions.User(preset-api) = %q, want postgres", got)
 	}
 }
 
@@ -65,21 +80,21 @@ func TestPopulateSessionUsersDropsMappingsThePolicyRejects(t *testing.T) {
 		t.Fatalf("CreateSessionPreset: %v", err)
 	}
 
-	h.populateSessionUsersFromPresets(ctx)
+	loadPresetSessionUsers(ctx, t, st, h.sessions)
 
-	if got := h.SessionUser("api"); got != "deploy" {
-		t.Fatalf("SessionUser(api) = %q, want deploy", got)
+	if got := h.sessions.User("api"); got != "deploy" {
+		t.Fatalf("sessions.User(api) = %q, want deploy", got)
 	}
-	if got := h.SessionUser("db"); got != "" {
-		t.Fatalf("SessionUser(db) = %q, want empty (postgres is off the allowlist)", got)
+	if got := h.sessions.User("db"); got != "" {
+		t.Fatalf("sessions.User(db) = %q, want empty (postgres is off the allowlist)", got)
 	}
-	if got := h.SessionUser("rooted"); got != "" {
-		t.Fatalf("SessionUser(rooted) = %q, want empty (root is off the allowlist)", got)
+	if got := h.sessions.User("rooted"); got != "" {
+		t.Fatalf("sessions.User(rooted) = %q, want empty (root is off the allowlist)", got)
 	}
 	// A dropped mapping must not leak into the probe fallback either.
-	for _, user := range h.knownSessionUsers() {
+	for _, user := range h.sessions.KnownUsers() {
 		if user != "deploy" {
-			t.Fatalf("knownSessionUsers = %#v, want only [deploy]", h.knownSessionUsers())
+			t.Fatalf("KnownUsers = %#v, want only [deploy]", h.sessions.KnownUsers())
 		}
 	}
 }
@@ -95,7 +110,7 @@ func TestTmuxForSessionRefusesMappingThePolicyRejects(t *testing.T) {
 		SystemUsers:  []string{"deploy", "postgres"},
 	})
 	// Simulate a row that predates the allowlist being narrowed.
-	h.sessionUsers.Store("db", "postgres")
+	h.sessions.SeedInMemory("db", "postgres")
 
 	svc := h.tmuxForSession(context.Background(), "db")
 	if wrapped, ok := svc.(tmux.Service); ok && wrapped.User != "" {

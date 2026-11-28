@@ -19,7 +19,7 @@ const (
 	resolutionMismatch
 )
 
-func (m *Manager) run() {
+func (m *Manager) run(runCtx context.Context) {
 	ticker := time.NewTicker(m.opts.SweepInterval)
 	defer func() {
 		ticker.Stop()
@@ -29,9 +29,11 @@ func (m *Manager) run() {
 		select {
 		case <-m.stop:
 			return
+		case <-runCtx.Done():
+			return
 		case <-ticker.C:
-			ctx, cancel := context.WithTimeout(context.Background(), m.opts.SweepInterval)
-			if err := m.Sweep(ctx); err != nil {
+			ctx, cancel := context.WithTimeout(runCtx, m.opts.SweepInterval)
+			if err := m.Sweep(ctx); err != nil && !errors.Is(err, context.Canceled) {
 				slog.Warn("tmux lifecycle sweep failed", "err", err)
 			}
 			cancel()

@@ -2,28 +2,35 @@ package watchtower
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 
 	"github.com/opus-domini/sentinel/internal/store"
 	"github.com/opus-domini/sentinel/internal/tmux"
 )
 
-func managedWindowRuntimeMap(rows []store.ManagedTmuxWindow) map[string]store.ManagedTmuxWindow {
-	byRuntime := make(map[string]store.ManagedTmuxWindow, len(rows))
-	for _, row := range rows {
-		runtimeID := strings.TrimSpace(row.TmuxWindowID)
-		if runtimeID == "" {
-			continue
-		}
-		byRuntime[runtimeID] = row
-	}
-	return byRuntime
+// ManagedWindowRepo covers managed tmux window reconciliation reads and writes.
+type ManagedWindowRepo interface {
+	ListManagedTmuxWindowsBySession(ctx context.Context, sessionName string) ([]store.ManagedTmuxWindow, error)
+	UpdateManagedTmuxWindowRuntime(ctx context.Context, id, tmuxWindowID string, lastWindowIndex int) error
+	DeleteManagedTmuxWindowsMissingRuntime(ctx context.Context, sessionName string, liveWindowIDs []string) error
 }
 
-func (s *Service) reconcileManagedTmuxWindows(ctx context.Context, sessionName string, liveWindows []tmux.Window) error {
-	rows, err := s.store.ListManagedTmuxWindowsBySession(ctx, sessionName)
+// ReconcileManagedWindows aligns persisted managed tmux window bindings with
+// the current live tmux window list, updating drifted window indices and
+// pruning bindings whose runtime window no longer exists.
+func ReconcileManagedWindows(
+	ctx context.Context,
+	repo ManagedWindowRepo,
+	sessionName string,
+	liveWindows []tmux.Window,
+) ([]store.ManagedTmuxWindow, error) {
+	if repo == nil {
+		return nil, nil
+	}
+	rows, err := repo.ListManagedTmuxWindowsBySession(ctx, sessionName)
 	if err != nil || len(rows) == 0 {
-		return err
+		return rows, err
 	}
 
 	liveByID := make(map[string]tmux.Window, len(liveWindows))
@@ -37,9 +44,11 @@ func (s *Service) reconcileManagedTmuxWindows(ctx context.Context, sessionName s
 		liveIDs = append(liveIDs, windowID)
 	}
 
+	filtered := make([]store.ManagedTmuxWindow, 0, len(rows))
 	for _, row := range rows {
 		runtimeID := strings.TrimSpace(row.TmuxWindowID)
 		if runtimeID == "" {
+			filtered = append(filtered, row)
 			continue
 		}
 		liveWindow, ok := liveByID[runtimeID]
@@ -47,10 +56,23 @@ func (s *Service) reconcileManagedTmuxWindows(ctx context.Context, sessionName s
 			continue
 		}
 		if row.LastWindowIndex != liveWindow.Index {
-			// Best-effort: a failed index refresh is retried on the next tick.
-			_ = s.store.UpdateManagedTmuxWindowRuntime(ctx, row.ID, runtimeID, liveWindow.Index)
+			if updateErr := repo.UpdateManagedTmuxWindowRuntime(ctx, row.ID, runtimeID, liveWindow.Index); updateErr != nil {
+				slog.Warn("watchtower: update managed tmux window runtime failed",
+					"session", sessionName, "managed_id", row.ID, "window_id", runtimeID, "err", updateErr)
+			} else {
+				row.LastWindowIndex = liveWindow.Index
+			}
 		}
+		filtered = append(filtered, row)
 	}
 
-	return s.store.DeleteManagedTmuxWindowsMissingRuntime(ctx, sessionName, liveIDs)
+	if err := repo.DeleteManagedTmuxWindowsMissingRuntime(ctx, sessionName, liveIDs); err != nil {
+		return nil, err
+	}
+	return filtered, nil
+}
+
+func (s *Service) reconcileManagedTmuxWindows(ctx context.Context, sessionName string, liveWindows []tmux.Window) error {
+	_, err := ReconcileManagedWindows(ctx, s.store, sessionName, liveWindows)
+	return err
 }

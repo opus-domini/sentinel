@@ -13,7 +13,12 @@ import (
 	"github.com/opus-domini/sentinel/internal/tmux"
 )
 
-const keySessions = "sessions"
+const (
+	keySession   = "session"
+	keySessions  = "sessions"
+	keyAction    = "action"
+	keyGlobalRev = "globalRev"
+)
 
 const (
 	defaultTickInterval   = time.Second
@@ -357,7 +362,7 @@ func (s *Service) persistActivityJournal(ctx context.Context, changedSessions []
 		currentRev++
 		if _, err := s.store.InsertWatchtowerJournal(ctx, store.WatchtowerJournalWrite{
 			GlobalRev:  currentRev,
-			EntityType: "session",
+			EntityType: keySession,
 			Session:    sessionName,
 			WindowIdx:  -1,
 			ChangeKind: "activity",
@@ -387,14 +392,14 @@ func (s *Service) publishCollectEvents(ctx context.Context, summary collectSumma
 		sessionPatches := s.buildSessionActivityPatches(ctx, summary.changedSessions)
 		inspectorPatches := s.buildInspectorActivityPatches(ctx, summary.changedSessions)
 		s.options.Publish(events.TypeTmuxSessions, map[string]any{
-			"action":           "activity",
+			keyAction:          "activity",
 			keySessions:        summary.changedSessions,
-			"globalRev":        globalRev,
+			keyGlobalRev:       globalRev,
 			"sessionPatches":   sessionPatches,
 			"inspectorPatches": inspectorPatches,
 		})
 		s.options.Publish(events.TypeTmuxActivity, map[string]any{
-			"globalRev":        globalRev,
+			keyGlobalRev:       globalRev,
 			keySessions:        summary.changedSessions,
 			"sessionPatches":   sessionPatches,
 			"inspectorPatches": inspectorPatches,
@@ -405,8 +410,8 @@ func (s *Service) publishCollectEvents(ctx context.Context, summary collectSumma
 	// can schedule a refreshInspector and reconcile any stale overrides.
 	for _, sessionName := range summary.activeWindowChangedSessions {
 		s.options.Publish(events.TypeTmuxInspector, map[string]any{
-			"session": sessionName,
-			"action":  "active-window-changed",
+			keySession: sessionName,
+			keyAction:  "active-window-changed",
 		})
 	}
 }
@@ -458,7 +463,7 @@ func (s *Service) buildInspectorActivityPatches(ctx context.Context, sessionName
 			slog.Warn("watchtower inspector patch managed windows build failed", "session", sessionName, "err", managedErr)
 			managed = nil
 		}
-		patches = append(patches, store.BuildWatchtowerInspectorPatchWithManaged(sessionName, windows, panes, managedWindowRuntimeMap(managed)))
+		patches = append(patches, store.BuildWatchtowerInspectorPatchWithManaged(sessionName, windows, panes, store.ManagedWindowsByRuntime(managed)))
 	}
 	return patches
 }

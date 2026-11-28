@@ -6,6 +6,7 @@ import (
 
 	"github.com/opus-domini/sentinel/internal/store"
 	"github.com/opus-domini/sentinel/internal/tmux"
+	"github.com/opus-domini/sentinel/internal/watchtower"
 )
 
 type managedWindowPresentation struct {
@@ -51,69 +52,18 @@ func presentationForManagedWindow(
 	}
 }
 
-func managedWindowsByRuntime(rows []store.ManagedTmuxWindow) map[string]store.ManagedTmuxWindow {
-	byRuntime := make(map[string]store.ManagedTmuxWindow, len(rows))
-	for _, row := range rows {
-		runtimeID := strings.TrimSpace(row.TmuxWindowID)
-		if runtimeID == "" {
-			continue
-		}
-		byRuntime[runtimeID] = row
-	}
-	return byRuntime
-}
-
 func (h *Handler) listManagedTmuxWindows(ctx context.Context, session string) ([]store.ManagedTmuxWindow, error) {
 	if h.repo == nil {
 		return nil, nil
 	}
-	rows, err := h.repo.ListManagedTmuxWindowsBySession(ctx, session)
-	if err != nil {
-		return nil, err
-	}
-	return rows, nil
+	return h.repo.ListManagedTmuxWindowsBySession(ctx, session)
 }
 
 func (h *Handler) reconcileManagedTmuxWindows(ctx context.Context, session string, liveWindows []tmux.Window) ([]store.ManagedTmuxWindow, error) {
-	rows, err := h.listManagedTmuxWindows(ctx, session)
-	if err != nil || len(rows) == 0 {
-		return rows, err
+	if h.repo == nil {
+		return nil, nil
 	}
-
-	liveByID := make(map[string]tmux.Window, len(liveWindows))
-	liveIDs := make([]string, 0, len(liveWindows))
-	for _, window := range liveWindows {
-		windowID := strings.TrimSpace(window.ID)
-		if windowID == "" {
-			continue
-		}
-		liveByID[windowID] = window
-		liveIDs = append(liveIDs, windowID)
-	}
-
-	filtered := make([]store.ManagedTmuxWindow, 0, len(rows))
-	for _, row := range rows {
-		runtimeID := strings.TrimSpace(row.TmuxWindowID)
-		if runtimeID == "" {
-			filtered = append(filtered, row)
-			continue
-		}
-		liveWindow, ok := liveByID[runtimeID]
-		if !ok {
-			continue
-		}
-		if row.LastWindowIndex != liveWindow.Index {
-			if err := h.repo.UpdateManagedTmuxWindowRuntime(ctx, row.ID, runtimeID, liveWindow.Index); err == nil {
-				row.LastWindowIndex = liveWindow.Index
-			}
-		}
-		filtered = append(filtered, row)
-	}
-
-	if err := h.repo.DeleteManagedTmuxWindowsMissingRuntime(ctx, session, liveIDs); err != nil {
-		return nil, err
-	}
-	return filtered, nil
+	return watchtower.ReconcileManagedWindows(ctx, h.repo, session, liveWindows)
 }
 
 func (h *Handler) managedTmuxWindowForIndex(ctx context.Context, session string, index int) (store.ManagedTmuxWindow, bool, error) {
@@ -125,7 +75,7 @@ func (h *Handler) managedTmuxWindowForIndex(ctx context.Context, session string,
 	if err != nil {
 		return store.ManagedTmuxWindow{}, false, err
 	}
-	managedByRuntime := managedWindowsByRuntime(managedRows)
+	managedByRuntime := store.ManagedWindowsByRuntime(managedRows)
 	for _, window := range liveWindows {
 		if window.Index != index {
 			continue
@@ -142,7 +92,7 @@ func (h *Handler) syncManagedTmuxWindowOrder(ctx context.Context, session string
 		return err
 	}
 
-	managedByRuntime := managedWindowsByRuntime(rows)
+	managedByRuntime := store.ManagedWindowsByRuntime(rows)
 	for order, window := range liveWindows {
 		runtimeID := strings.TrimSpace(window.ID)
 		if runtimeID == "" {
