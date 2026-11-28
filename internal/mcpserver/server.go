@@ -92,20 +92,19 @@ func New(state availability, guard *security.Guard, opts Options) *Server {
 // before delegating protocol handling to the official SDK.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s == nil || s.state == nil || !s.state.Enabled() {
-		http.NotFound(w, r)
+		security.WriteJSONError(w, http.StatusNotFound, "MCP_DISABLED", "MCP endpoint is disabled", nil)
 		return
 	}
 	if s.guard == nil || !s.guard.TokenRequired() {
-		writeAuthError(w, "MCP requires server.token")
+		security.WriteBearerAuthError(w, "sentinel-mcp", "MCP requires server.token")
 		return
 	}
 	if err := s.guard.CheckOrigin(r); err != nil {
-		s.guard.LogOriginDenial(r, err)
-		http.Error(w, "request origin is not allowed", http.StatusForbidden)
+		s.guard.WriteOriginError(w, r, err, "")
 		return
 	}
-	if !s.guard.TokenMatches(bearerToken(r.Header.Get("Authorization"))) {
-		writeAuthError(w, "missing or invalid Bearer token")
+	if err := s.guard.RequireBearerAuth(r); err != nil {
+		security.WriteBearerAuthError(w, "sentinel-mcp", "missing or invalid Bearer token")
 		return
 	}
 	s.handler.ServeHTTP(w, r)
@@ -117,19 +116,6 @@ func (s *Server) Shutdown(ctx context.Context) {
 	if s != nil && s.attachments != nil {
 		s.attachments.Close(ctx)
 	}
-}
-
-func bearerToken(value string) string {
-	scheme, token, ok := strings.Cut(strings.TrimSpace(value), " ")
-	if !ok || !strings.EqualFold(scheme, "Bearer") {
-		return ""
-	}
-	return strings.TrimSpace(token)
-}
-
-func writeAuthError(w http.ResponseWriter, message string) {
-	w.Header().Set("WWW-Authenticate", `Bearer realm="sentinel-mcp"`)
-	http.Error(w, message, http.StatusUnauthorized)
 }
 
 func boolPtr(value bool) *bool {

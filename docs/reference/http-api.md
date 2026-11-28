@@ -12,7 +12,8 @@ Success:
 }
 ```
 
-Error:
+Error (also used consistently for `/mcp` auth/origin rejections and `/ws/*`
+pre-upgrade HTTP rejections):
 
 ```json
 {

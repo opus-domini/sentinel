@@ -123,8 +123,7 @@ func Register(mux *http.ServeMux, guard *security.Guard, st *store.Store, events
 
 func (h *Handler) spaPage(w http.ResponseWriter, r *http.Request) {
 	if err := h.guard.CheckOrigin(r); err != nil {
-		h.guard.LogOriginDenial(r, err)
-		http.Error(w, "forbidden", http.StatusForbidden)
+		h.guard.WriteOriginError(w, r, err, "")
 		return
 	}
 
@@ -145,8 +144,7 @@ func (h *Handler) spaPage(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) serveManifest(w http.ResponseWriter, r *http.Request) {
 	if err := h.guard.CheckOrigin(r); err != nil {
-		h.guard.LogOriginDenial(r, err)
-		http.Error(w, "forbidden", http.StatusForbidden)
+		h.guard.WriteOriginError(w, r, err, "")
 		return
 	}
 	h.spa.serveManifest(w, r)
@@ -154,15 +152,14 @@ func (h *Handler) serveManifest(w http.ResponseWriter, r *http.Request) {
 
 // requireWSAuth checks origin and authentication for WebSocket upgrade
 // requests. Returns true if the request is authorized, false otherwise
-// (with the appropriate HTTP error already written to w).
+// (with the canonical JSON HTTP error already written to w).
 func (h *Handler) requireWSAuth(w http.ResponseWriter, r *http.Request) bool {
 	if err := h.guard.CheckOrigin(r); err != nil {
-		h.guard.LogOriginDenial(r, err)
-		http.Error(w, "forbidden", http.StatusForbidden)
+		h.guard.WriteOriginError(w, r, err, "")
 		return false
 	}
 	if err := h.guard.RequireAuth(r); err != nil {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		security.WriteUnauthorizedError(w, "missing or invalid token")
 		return false
 	}
 	return true
@@ -175,7 +172,7 @@ func (h *Handler) attachWS(w http.ResponseWriter, r *http.Request) {
 
 	session := strings.TrimSpace(r.URL.Query().Get(keySession))
 	if !validate.SessionName(session) {
-		http.Error(w, "invalid session", http.StatusBadRequest)
+		security.WriteJSONError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid session", nil)
 		return
 	}
 
@@ -190,7 +187,7 @@ func (h *Handler) attachWS(w http.ResponseWriter, r *http.Request) {
 		if err := h.guard.ValidateTargetUser(targetUser); err != nil {
 			slog.Warn("attach rejected by target-user policy",
 				keySession, session, "target_user", targetUser, "err", err)
-			http.Error(w, "target user not allowed", http.StatusForbidden)
+			security.WriteJSONError(w, http.StatusForbidden, "USER_NOT_ALLOWED", "target user not allowed", nil)
 			return
 		}
 	}
@@ -213,12 +210,12 @@ func (h *Handler) attachWS(w http.ResponseWriter, r *http.Request) {
 	}
 	cancel()
 	if err != nil {
-		status, message := tmuxHTTPError(err)
-		http.Error(w, message, status)
+		status, code, message := tmuxHTTPError(err)
+		security.WriteJSONError(w, status, code, message, nil)
 		return
 	}
 	if !exists {
-		http.Error(w, "session not found", http.StatusNotFound)
+		security.WriteJSONError(w, http.StatusNotFound, string(tmux.ErrKindSessionNotFound), "session not found", nil)
 		return
 	}
 	cols, rows := parseAttachDimensions(r)
@@ -319,11 +316,11 @@ func (h *Handler) attachLogsWS(w http.ResponseWriter, r *http.Request) {
 	manager := strings.TrimSpace(r.URL.Query().Get("manager"))
 
 	if service == "" && unit == "" {
-		http.Error(w, "service or unit required", http.StatusBadRequest)
+		security.WriteJSONError(w, http.StatusBadRequest, "INVALID_REQUEST", "service or unit required", nil)
 		return
 	}
 	if h.ops == nil {
-		http.Error(w, "logs unavailable", http.StatusServiceUnavailable)
+		security.WriteJSONError(w, http.StatusServiceUnavailable, "LOGS_UNAVAILABLE", "logs unavailable", nil)
 		return
 	}
 
@@ -403,7 +400,7 @@ func (h *Handler) authorizeEventsWS(w http.ResponseWriter, r *http.Request) bool
 		return false
 	}
 	if h.events == nil {
-		http.Error(w, "events unavailable", http.StatusServiceUnavailable)
+		security.WriteJSONError(w, http.StatusServiceUnavailable, "EVENTS_UNAVAILABLE", "events unavailable", nil)
 		return false
 	}
 	return true
@@ -833,15 +830,15 @@ func handleControlMessage(payload []byte, pty *term.PTY) (int, int, error) {
 	return msg.Cols, msg.Rows, nil
 }
 
-func tmuxHTTPError(err error) (int, string) {
+func tmuxHTTPError(err error) (int, string, string) {
 	switch {
 	case tmux.IsKind(err, tmux.ErrKindNotFound):
-		return http.StatusServiceUnavailable, "tmux binary not found"
+		return http.StatusServiceUnavailable, string(tmux.ErrKindNotFound), "tmux binary not found"
 	case tmux.IsKind(err, tmux.ErrKindSessionNotFound):
-		return http.StatusNotFound, "session not found"
+		return http.StatusNotFound, string(tmux.ErrKindSessionNotFound), "session not found"
 	case tmux.IsKind(err, tmux.ErrKindServerNotRunning):
-		return http.StatusServiceUnavailable, "tmux server not running"
+		return http.StatusServiceUnavailable, string(tmux.ErrKindServerNotRunning), "tmux server not running"
 	default:
-		return http.StatusInternalServerError, "tmux error"
+		return http.StatusInternalServerError, string(tmux.ErrKindCommandFailed), "tmux command failed"
 	}
 }

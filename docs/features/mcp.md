@@ -40,7 +40,10 @@ Authorization: Bearer strong-secret
 ```
 
 The Sentinel login cookie is not an MCP credential. There is no separate MCP
-token.
+token. Pre-protocol rejections (disabled endpoint `404`, missing/invalid Bearer
+token `401` with `WWW-Authenticate: Bearer realm="sentinel-mcp"`, and untrusted
+`Origin` `403`) return Sentinel's canonical JSON error envelope
+(`{"error":{"code":"...","message":"..."}}`).
 
 ## Trust Boundary
 

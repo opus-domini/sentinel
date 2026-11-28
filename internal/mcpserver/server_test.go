@@ -41,6 +41,7 @@ func TestServerAvailabilityAndBearerAuthentication(t *testing.T) {
 	if res.Code != http.StatusNotFound {
 		t.Fatalf("disabled status = %d, want 404", res.Code)
 	}
+	assertJSONErrorCode(t, res, "MCP_DISABLED")
 
 	state.enabled = true
 	req = httptest.NewRequest(http.MethodPost, "http://sentinel.test/mcp", nil)
@@ -52,6 +53,36 @@ func TestServerAvailabilityAndBearerAuthentication(t *testing.T) {
 	}
 	if got := res.Header().Get("WWW-Authenticate"); got == "" {
 		t.Fatal("401 response is missing WWW-Authenticate")
+	}
+	assertJSONErrorCode(t, res, security.ErrCodeUnauthorized)
+
+	req = httptest.NewRequest(http.MethodPost, "http://sentinel.test/mcp", nil)
+	req.Header.Set("Origin", "https://evil.example")
+	req.Header.Set("Authorization", "Bearer shared-token")
+	res = httptest.NewRecorder()
+	server.ServeHTTP(res, req)
+	if res.Code != http.StatusForbidden {
+		t.Fatalf("untrusted origin status = %d, want 403", res.Code)
+	}
+	assertJSONErrorCode(t, res, security.ErrCodeOriginDenied)
+}
+
+func assertJSONErrorCode(t *testing.T, rec *httptest.ResponseRecorder, wantCode string) {
+	t.Helper()
+	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+		t.Fatalf("Content-Type = %q, want application/json", ct)
+	}
+	var payload struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode JSON error: %v (body=%s)", err, rec.Body.String())
+	}
+	if payload.Error.Code != wantCode {
+		t.Fatalf("error.code = %q, want %q", payload.Error.Code, wantCode)
 	}
 }
 

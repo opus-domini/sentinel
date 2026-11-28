@@ -69,51 +69,114 @@ func TestTmuxHTTPError(t *testing.T) {
 		name       string
 		err        error
 		wantStatus int
+		wantCode   string
 		wantMsg    string
 	}{
 		{
 			"not_found",
 			&tmux.Error{Kind: tmux.ErrKindNotFound},
 			http.StatusServiceUnavailable,
+			string(tmux.ErrKindNotFound),
 			"tmux binary not found",
 		},
 		{
 			"session_not_found",
 			&tmux.Error{Kind: tmux.ErrKindSessionNotFound},
 			http.StatusNotFound,
+			string(tmux.ErrKindSessionNotFound),
 			"session not found",
 		},
 		{
 			"server_not_running",
 			&tmux.Error{Kind: tmux.ErrKindServerNotRunning},
 			http.StatusServiceUnavailable,
+			string(tmux.ErrKindServerNotRunning),
 			"tmux server not running",
 		},
 		{
 			"generic_error",
 			&tmux.Error{Kind: tmux.ErrKindCommandFailed},
 			http.StatusInternalServerError,
-			"tmux error",
+			string(tmux.ErrKindCommandFailed),
+			"tmux command failed",
 		},
 		{
 			"plain_error",
 			errors.New("something went wrong"),
 			http.StatusInternalServerError,
-			"tmux error",
+			string(tmux.ErrKindCommandFailed),
+			"tmux command failed",
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			status, msg := tmuxHTTPError(tc.err)
+			status, code, msg := tmuxHTTPError(tc.err)
 			if status != tc.wantStatus {
 				t.Fatalf("status = %d, want %d", status, tc.wantStatus)
+			}
+			if code != tc.wantCode {
+				t.Fatalf("code = %q, want %q", code, tc.wantCode)
 			}
 			if msg != tc.wantMsg {
 				t.Fatalf("msg = %q, want %q", msg, tc.wantMsg)
 			}
 		})
 	}
+}
+
+func TestWSPreUpgradeRejectionsUseCanonicalJSONErrorEnvelope(t *testing.T) {
+	t.Parallel()
+
+	h := &Handler{
+		guard: security.New("secret-token", nil, security.CookieSecureAuto),
+	}
+
+	t.Run("unauthorized", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "http://sentinel.test/ws/events", nil)
+		h.attachEventsWS(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("status = %d, want 401", rec.Code)
+		}
+		if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+			t.Fatalf("Content-Type = %q, want application/json", ct)
+		}
+		var payload struct {
+			Error struct {
+				Code string `json:"code"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+			t.Fatalf("decode JSON error: %v", err)
+		}
+		if payload.Error.Code != security.ErrCodeUnauthorized {
+			t.Fatalf("error.code = %q, want %q", payload.Error.Code, security.ErrCodeUnauthorized)
+		}
+	})
+
+	t.Run("origin denied", func(t *testing.T) {
+		t.Parallel()
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "http://sentinel.test/ws/events", nil)
+		req.Header.Set("Origin", "https://evil.example")
+		h.attachEventsWS(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("status = %d, want 403", rec.Code)
+		}
+		var payload struct {
+			Error struct {
+				Code string `json:"code"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+			t.Fatalf("decode JSON error: %v", err)
+		}
+		if payload.Error.Code != security.ErrCodeOriginDenied {
+			t.Fatalf("error.code = %q, want %q", payload.Error.Code, security.ErrCodeOriginDenied)
+		}
+	})
 }
 
 // ---------------------------------------------------------------------------
