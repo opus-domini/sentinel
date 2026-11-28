@@ -6,7 +6,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { DEFAULT_ICON_KEY, TMUX_ICONS, TmuxIcon } from '@/lib/tmuxIcons'
+import { DEFAULT_ICON_KEY, TMUX_ICONS, TmuxIcon } from '@/components/tmux/TmuxIcon'
 
 type LauncherIconSelectProps = {
   labelId: string

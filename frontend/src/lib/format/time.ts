@@ -107,15 +107,6 @@ export function formatTimestamp(value: string, timezone = '', locale = ''): stri
   })}`
 }
 
-export function formatUptime(totalSeconds: number): string {
-  const seconds = Math.max(0, Math.trunc(totalSeconds))
-  const hours = Math.floor(seconds / 3600)
-  const minutes = Math.floor((seconds % 3600) / 60)
-  if (hours > 0) return `${hours}h ${minutes}m`
-  if (minutes > 0) return `${minutes}m`
-  return `${seconds}s`
-}
-
 export function formatDurationLong(totalSeconds: number): string {
   const seconds = Math.max(0, Math.trunc(totalSeconds))
   const days = Math.floor(seconds / 86400)

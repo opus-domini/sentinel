@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { OpsBrowsedService, OpsServiceStatus } from '@/types'
 import {
+  actionVerificationToast,
+  browsedServiceDot,
   canStartOpsService,
   canStopOpsService,
-  actionVerificationToast,
   defaultOpsBrowseUnitTypes,
   deriveOpsTrackedServiceName,
-  filterOpsServicesByQuery,
   formatOpsUnitName,
   isOpsServiceActive,
   isOpsServiceChanging,
@@ -161,31 +161,11 @@ describe('opsServices', () => {
     expect(updated[0].activeState).toBe('failed')
   })
 
-  it('filters services by query and keeps sorted output', () => {
-    const services = [
-      buildService({
-        name: 'queue-worker',
-        displayName: 'Queue Worker',
-        unit: 'queue-worker.service',
-      }),
-      buildService({
-        name: 'api',
-        displayName: 'API',
-        unit: 'api.service',
-      }),
-      buildService({
-        name: 'sentinel-updater',
-        displayName: 'Updater',
-        unit: 'sentinel-updater.timer',
-      }),
-    ]
-
-    const filtered = filterOpsServicesByQuery(services, 'api')
-    expect(filtered).toHaveLength(1)
-    expect(filtered[0].name).toBe('api')
-
-    const sorted = filterOpsServicesByQuery(services, '')
-    expect(sorted.map((service) => service.displayName)).toEqual(['API', 'Queue Worker', 'Updater'])
+  it('maps browsed service states to status dot classes', () => {
+    expect(browsedServiceDot('active')).toBe('bg-ok')
+    expect(browsedServiceDot('running')).toBe('bg-ok')
+    expect(browsedServiceDot('failed')).toBe('bg-destructive')
+    expect(browsedServiceDot('inactive')).toBe('bg-muted-foreground/50')
   })
 
   it('lists browse unit types in stable order', () => {

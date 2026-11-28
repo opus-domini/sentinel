@@ -47,15 +47,13 @@ import {
   isOpsWsMessage,
   metricsCacheValueFromMessage,
 } from '@/lib/opsQueryCache'
-import { formatBytes, toErrorMessage } from '@/lib/opsUtils'
-import { ProgressBar } from '@/lib/ProgressBar'
-import { Sparkline } from '@/lib/Sparkline'
+import { ProgressBar } from '@/components/metrics/ProgressBar'
+import { Sparkline } from '@/components/metrics/Sparkline'
 import { parseMetricsSearch } from '@/lib/deepLinks'
+import { formatBytes, formatDurationLong, formatInteger, formatPercentValue } from '@/lib/format'
 import {
   computeByteRate,
   formatByteRate,
-  formatDurationLong,
-  formatPercentValue,
   fanSensorSeverity,
   percentSeverity,
   presentMetricPosture,
@@ -65,7 +63,7 @@ import {
   sensorStatusLabel,
   temperatureSensorSeverity,
 } from '@/lib/metricsView'
-import { cn } from '@/lib/utils'
+import { cn, toErrorMessage } from '@/lib/utils'
 
 const SPARKLINE_COLORS = {
   cpu: 'var(--chart-cpu)',
@@ -136,8 +134,6 @@ const METRICS_TABS: Array<{
   },
 ]
 
-const numberFormatter = new Intl.NumberFormat('en-US')
-
 const round1 = (n: number) => Math.round(n * 10) / 10
 const round2 = (n: number) => Math.round(n * 100) / 100
 
@@ -189,21 +185,26 @@ function toSnapshot(m: OpsHostMetrics): MetricsSnapshot {
   }
 }
 
-function formatBootTime(value: string): string {
+function formatBootTime(value: string, timezone = '', locale = ''): string {
   const parsed = Date.parse(value)
   if (Number.isNaN(parsed)) return '-'
-  return new Date(parsed).toLocaleString('en-US', {
-    month: 'short',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  })
+  try {
+    return new Intl.DateTimeFormat(locale || undefined, {
+      month: 'short',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+      timeZone: timezone || undefined,
+    }).format(new Date(parsed))
+  } catch {
+    return new Date(parsed).toLocaleString()
+  }
 }
 
-function formatCount(value: number): string {
+function formatCount(value: number, locale = ''): string {
   if (!Number.isFinite(value) || value <= 0) return '-'
-  return numberFormatter.format(Math.trunc(value))
+  return formatInteger(value, locale)
 }
 
 function formatMaybeBytes(value: number): string {
@@ -252,9 +253,9 @@ function formatCelsius(value: number): string {
   return `${value.toFixed(1)} °C`
 }
 
-function formatRPM(value: number): string {
+function formatRPM(value: number, locale = ''): string {
   if (!Number.isFinite(value) || value < 0) return '-'
-  return `${numberFormatter.format(Math.round(value))} RPM`
+  return `${formatInteger(Math.round(value), locale)} RPM`
 }
 
 function formatWatts(value: number): string {
@@ -514,12 +515,12 @@ function SensorEmptyState({ children }: { children: ReactNode }) {
   )
 }
 
-/* eslint-disable jsx-a11y/no-noninteractive-tabindex -- the bounded scroll region must be keyboard-focusable */
 function TemperatureReadingList({ sensors }: { sensors: Array<OpsTemperatureSensor> }) {
   return (
     <div
       aria-label="All temperature sensor readings"
       role="region"
+      // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- scrollable region must be keyboard-focusable
       tabIndex={0}
       className="max-h-[360px] overflow-y-auto rounded-lg border border-border-subtle bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-glow"
     >
@@ -714,7 +715,7 @@ function MetricsPage() {
   const routeSearch = Route.useSearch()
   const search = parseMetricsSearch(routeSearch)
   const navigate = Route.useNavigate()
-  const { hostname } = useMetaContext()
+  const { hostname, timezone, locale } = useMetaContext()
   const api = apiRequest
   const queryClient = useQueryClient()
 
@@ -991,14 +992,14 @@ function MetricsPage() {
                       <PostureStat
                         label="Host up"
                         value={formatDurationLong(metrics.hostUptimeSec)}
-                        sub={`boot ${formatBootTime(metrics.bootTime)}`}
+                        sub={`boot ${formatBootTime(metrics.bootTime, timezone, locale)}`}
                         Icon={Clock3}
                         sampleRate={SAMPLE_RATE.uptime}
                       />
                       <PostureStat
                         label="Threads"
-                        value={formatCount(metrics.threadCount)}
-                        sub={`${formatCount(metrics.processCount)} processes`}
+                        value={formatCount(metrics.threadCount, locale)}
+                        sub={`${formatCount(metrics.processCount, locale)} processes`}
                         Icon={Layers3}
                         sampleRate={SAMPLE_RATE.process}
                       />
@@ -1138,7 +1139,7 @@ function MetricsPage() {
                         }
                         detail={
                           metrics.diskInodesTotal > 0
-                            ? `${formatCount(metrics.diskInodesUsed)} used · ${formatCount(metrics.diskInodesTotal)} total`
+                            ? `${formatCount(metrics.diskInodesUsed, locale)} used · ${formatCount(metrics.diskInodesTotal, locale)} total`
                             : 'inode usage is not reported by this filesystem'
                         }
                         Icon={Database}
@@ -1206,12 +1207,12 @@ function MetricsPage() {
                       />
                       <MetricPanel
                         title="Processes"
-                        value={formatCount(metrics.processCount)}
-                        detail={`${formatCount(metrics.threadCount)} threads on this host`}
+                        value={formatCount(metrics.processCount, locale)}
+                        detail={`${formatCount(metrics.threadCount, locale)} threads on this host`}
                         Icon={Layers3}
                         trend={trends.processes}
                         trendColor={SPARKLINE_COLORS.process}
-                        formatTrendValue={formatCount}
+                        formatTrendValue={(value) => formatCount(value, locale)}
                         className="min-h-[190px]"
                         chartClassName="h-20"
                         sampleRate={SAMPLE_RATE.process}
@@ -1250,7 +1251,7 @@ function MetricsPage() {
                       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
                         <MiniStat
                           label="Interfaces"
-                          value={formatCount(metrics.netInterfaces)}
+                          value={formatCount(metrics.netInterfaces, locale)}
                           sub="non-loopback devices included in RX/TX totals"
                           Icon={Network}
                           sampleRate={SAMPLE_RATE.live}
@@ -1339,10 +1340,14 @@ function MetricsPage() {
                                 <MetricPanel
                                   key={sensor.id}
                                   title={sensor.label}
-                                  value={formatRPM(sensor.rpm)}
+                                  value={formatRPM(sensor.rpm, locale)}
                                   detail={sensorDetail(sensor.source, [
-                                    sensor.minRpm != null ? `min ${formatRPM(sensor.minRpm)}` : '',
-                                    sensor.maxRpm != null ? `max ${formatRPM(sensor.maxRpm)}` : '',
+                                    sensor.minRpm != null
+                                      ? `min ${formatRPM(sensor.minRpm, locale)}`
+                                      : '',
+                                    sensor.maxRpm != null
+                                      ? `max ${formatRPM(sensor.maxRpm, locale)}`
+                                      : '',
                                     sensor.alarm === true ? 'hardware alarm active' : '',
                                   ])}
                                   Icon={Fan}
@@ -1350,7 +1355,7 @@ function MetricsPage() {
                                   statusLabel={sensorStatusLabel(severity)}
                                   trend={sensorTrend(snapshots, ts, 'sensorFanRPM', sensor.id)}
                                   trendColor={SPARKLINE_COLORS.fan}
-                                  formatTrendValue={formatRPM}
+                                  formatTrendValue={(value) => formatRPM(value, locale)}
                                   className="min-h-[190px]"
                                   chartClassName="h-20"
                                   sampleRate={SAMPLE_RATE.sensors}
@@ -1414,12 +1419,12 @@ function MetricsPage() {
                     <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
                       <MetricPanel
                         title="Goroutines"
-                        value={formatCount(metrics.numGoroutines)}
+                        value={formatCount(metrics.numGoroutines, locale)}
                         detail={`Sentinel PID ${overview?.sentinel.pid ?? '-'}`}
                         Icon={Activity}
                         trend={trends.goroutines}
                         trendColor={SPARKLINE_COLORS.goroutines}
-                        formatTrendValue={formatCount}
+                        formatTrendValue={(value) => formatCount(value, locale)}
                         className="min-h-[210px]"
                         chartClassName="h-24"
                         sampleRate={SAMPLE_RATE.live}
@@ -1438,7 +1443,7 @@ function MetricsPage() {
                       />
                       <MetricPanel
                         title="GC"
-                        value={formatCount(metrics.goNumGC)}
+                        value={formatCount(metrics.goNumGC, locale)}
                         detail={`${metrics.goLastGcPauseMs.toFixed(2)} ms latest pause`}
                         Icon={Gauge}
                         trend={trends.gcPause}

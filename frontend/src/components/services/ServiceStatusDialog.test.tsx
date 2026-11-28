@@ -3,7 +3,24 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import type { OpsServiceInspect, OpsServiceStatusResponse } from '@/types'
+import { MetaContext } from '@/contexts/MetaContext'
 import { ServiceStatusDialog } from './ServiceStatusDialog'
+
+const testMeta = {
+  tokenRequired: false,
+  defaultCwd: '',
+  version: 'test',
+  timezone: 'UTC',
+  locale: 'en-US',
+  hostname: 'sentinel.test',
+  processUser: 'sentinel',
+  userSwitchMethod: '',
+  isRoot: false,
+  canSwitchUser: false,
+  allowedUsers: [],
+  unauthorized: false,
+  loaded: true,
+}
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({
@@ -63,15 +80,17 @@ describe('ServiceStatusDialog', () => {
     } as OpsServiceStatusResponse['context']
 
     render(
-      <ServiceStatusDialog
-        open
-        onOpenChange={vi.fn()}
-        loading={false}
-        error=""
-        data={data}
-        context={context}
-        onViewLogs={onViewLogs}
-      />,
+      <MetaContext.Provider value={testMeta}>
+        <ServiceStatusDialog
+          open
+          onOpenChange={vi.fn()}
+          loading={false}
+          error=""
+          data={data}
+          context={context}
+          onViewLogs={onViewLogs}
+        />
+      </MetaContext.Provider>,
     )
 
     expect(screen.getByText('Current condition')).toBeTruthy()

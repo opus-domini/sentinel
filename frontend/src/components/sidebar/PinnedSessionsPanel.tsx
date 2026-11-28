@@ -20,7 +20,7 @@ import type { SidebarDensity } from '@/contexts/LayoutContext'
 import type { Session, SessionPreset } from '@/types'
 import { hapticFeedback } from '@/lib/device'
 import { useViewport } from '@/contexts/ViewportContext'
-import { TmuxIcon } from '@/lib/tmuxIcons'
+import { TmuxIcon } from '@/components/tmux/TmuxIcon'
 
 type PinnedSessionsPanelProps = {
   sessions: Array<Session>

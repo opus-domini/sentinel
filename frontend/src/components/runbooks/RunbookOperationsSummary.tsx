@@ -1,6 +1,7 @@
 import { AlertTriangle, CalendarClock, CheckCircle2, ChevronRight, Pause, Play } from 'lucide-react'
 import type { OpsRunbook, OpsRunbookRun, OpsSchedule } from '@/types'
 import { TooltipHelper } from '@/components/TooltipHelper'
+import { useMetaContext } from '@/contexts/MetaContext'
 import {
   isExecutingRunbookJob,
   isWaitingApprovalRunbookJob,
@@ -36,7 +37,7 @@ function nextSchedule(schedules: Array<OpsSchedule>): OpsSchedule | null {
   )
 }
 
-function nextScheduleLabel(schedules: Array<OpsSchedule>): string {
+function nextScheduleLabel(schedules: Array<OpsSchedule>, locale = ''): string {
   const next = nextSchedule(schedules)
   if (!next) {
     return 'No upcoming schedule'
@@ -45,7 +46,7 @@ function nextScheduleLabel(schedules: Array<OpsSchedule>): string {
   if (Number.isNaN(parsed)) {
     return next.name
   }
-  return new Intl.DateTimeFormat('en-US', {
+  return new Intl.DateTimeFormat(locale || undefined, {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
@@ -61,6 +62,7 @@ export function RunbookOperationsSummary({
   selectedRunbookId,
   onSelectRunbook,
 }: RunbookOperationsSummaryProps) {
+  const { locale } = useMetaContext()
   const activeJobs = jobs.filter(isExecutingRunbookJob).slice().sort(newestJob)
   const approvalJobs = jobs.filter(isWaitingApprovalRunbookJob).slice().sort(newestJob)
   const failedRunbooks = runbooks.filter(
@@ -108,7 +110,7 @@ export function RunbookOperationsSummary({
       label: 'Scheduled',
       shortLabel: 'Scheduled',
       value: scheduledRunbooks.size,
-      detail: nextScheduleLabel(schedules),
+      detail: nextScheduleLabel(schedules, locale),
       targetRunbookId: activeSchedule?.runbookId ?? null,
       icon: CalendarClock,
       className: 'text-muted-foreground',

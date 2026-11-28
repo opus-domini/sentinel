@@ -15,3 +15,8 @@ export function formatPercentValue(value: number | undefined | null, digits = 1)
   if (!Number.isFinite(value) || value == null || value < 0) return '-'
   return `${value.toFixed(digits)}%`
 }
+
+export function formatInteger(value: number, locale = ''): string {
+  if (!Number.isFinite(value) || value <= 0) return '0'
+  return new Intl.NumberFormat(locale || undefined).format(Math.trunc(value))
+}

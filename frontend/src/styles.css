@@ -73,14 +73,11 @@
   --destructive-foreground: #ffc0c0;
 
   /* Misc */
-  --inactive-dot: #656565;
-  --disconnected-text: #cccccc;
   --link: var(--brand-glow);
 
   /* Section ambient glows */
   --section-glow-brand: rgba(36, 200, 242, 0.16);
   --section-glow-ok: rgba(34, 197, 94, 0.16);
-  --section-glow-warning: rgba(245, 158, 11, 0.16);
 
   /* Charts and log streams */
   --chart-cpu: #10b981;
@@ -179,8 +176,6 @@
   --color-destructive-foreground: var(--destructive-foreground);
 
   /* Misc */
-  --color-inactive-dot: var(--inactive-dot);
-  --color-disconnected-text: var(--disconnected-text);
   --color-link: var(--link);
   --color-log-info: var(--log-info-foreground);
   --color-log-notice: var(--log-notice-foreground);
@@ -327,22 +322,6 @@
 
 .keyboard-visible .terminal-footer-meta {
   display: none;
-}
-
-/* Sidebar drawer backdrop */
-.viewport-compact .sidebar-drawer-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  background: rgba(0, 0, 0, 0.5);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.2s ease-out;
-}
-
-.viewport-compact .sidebar-drawer-backdrop.open {
-  opacity: 1;
-  pointer-events: auto;
 }
 
 /* Prevent iOS zoom on inputs */

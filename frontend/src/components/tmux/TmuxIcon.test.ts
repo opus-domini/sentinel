@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import { DEFAULT_ICON_KEY, TMUX_ICONS, getTmuxIcon } from './tmuxIcons'
+import { DEFAULT_ICON_KEY, TMUX_ICONS, getTmuxIcon } from './TmuxIcon'
 
-describe('tmuxIcons', () => {
+describe('TmuxIcon', () => {
   it('exposes the shared icon catalog for sessions, launchers, and windows', () => {
     expect(TMUX_ICONS.map((entry) => entry.key)).toEqual([
       'bot',

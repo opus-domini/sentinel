@@ -5,7 +5,7 @@ import {
   formatDateTimeShort as fmtDateTimeShort,
   formatRelativeTime as fmtRelativeTime,
   formatTimestamp as fmtTimestamp,
-} from '@/lib/dateFormat'
+} from '@/lib/format'
 
 export function useDateFormat() {
   const { timezone, locale } = useMetaContext()

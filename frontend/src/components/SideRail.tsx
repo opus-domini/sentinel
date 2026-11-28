@@ -4,7 +4,7 @@ import SidebarContextActions from '@/components/sidebar/SidebarContextActions'
 import { Button } from '@/components/ui/button'
 import { TooltipHelper } from '@/components/TooltipHelper'
 import { useViewport } from '@/contexts/ViewportContext'
-import { PRIMARY_NAV_ITEMS } from '@/lib/primaryNav'
+import { PRIMARY_NAV_ITEMS } from '@/components/layout/primaryNav'
 import { cn } from '@/lib/utils'
 
 type SideRailProps = {

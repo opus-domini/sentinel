@@ -30,7 +30,7 @@ import {
 import { apiRequest } from '@/api/client'
 import { useMetaContext } from '@/contexts/MetaContext'
 import { OPS_STORAGE_STATS_QUERY_KEY } from '@/lib/opsQueryCache'
-import { formatBytes } from '@/lib/opsUtils'
+import { formatBytes, formatInteger } from '@/lib/format'
 
 const allResources = 'all'
 
@@ -47,7 +47,7 @@ function StorageMaintenanceRoute() {
 }
 
 export function StorageMaintenancePage() {
-  const { hostname } = useMetaContext()
+  const { hostname, locale } = useMetaContext()
   const api = apiRequest
   const [selectedResource, setSelectedResource] = useState(allResources)
   const [confirmResource, setConfirmResource] = useState<string | null>(null)
@@ -82,8 +82,8 @@ export function StorageMaintenancePage() {
       const removedRows = response.results.reduce((total, item) => total + item.removedRows, 0)
       const protectedRows = response.results.reduce((total, item) => total + item.protectedRows, 0)
       setNotice(
-        `${formatRows(removedRows)} eligible row${removedRows === 1 ? '' : 's'} removed. ` +
-          `${formatRows(protectedRows)} active row${protectedRows === 1 ? '' : 's'} preserved.`,
+        `${formatRows(removedRows, locale)} eligible row${removedRows === 1 ? '' : 's'} removed. ` +
+          `${formatRows(protectedRows, locale)} active row${protectedRows === 1 ? '' : 's'} preserved.`,
       )
       await statsQuery.refetch()
     } catch (error) {
@@ -186,11 +186,13 @@ export function StorageMaintenancePage() {
                       <ImpactMetric
                         label="Will remove"
                         value={selectedImpact.flushableRows}
+                        locale={locale}
                         tone="destructive"
                       />
                       <ImpactMetric
                         label="Will preserve"
                         value={selectedImpact.protectedRows}
+                        locale={locale}
                         tone="protected"
                       />
                     </div>
@@ -270,7 +272,11 @@ export function StorageMaintenancePage() {
 
               <section aria-label="Storage resources" className="grid gap-3 md:grid-cols-2">
                 {stats.resources.map((resource) => (
-                  <StorageResourceCard key={resource.resource} resource={resource} />
+                  <StorageResourceCard
+                    key={resource.resource}
+                    resource={resource}
+                    locale={locale}
+                  />
                 ))}
               </section>
             </>
@@ -288,10 +294,11 @@ export function StorageMaintenancePage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Clear eligible historical data?</AlertDialogTitle>
             <AlertDialogDescription>
-              This permanently removes {formatRows(confirmImpact.flushableRows)} eligible row
+              This permanently removes {formatRows(confirmImpact.flushableRows, locale)} eligible
+              row
               {confirmImpact.flushableRows === 1 ? '' : 's'} from{' '}
               {confirmResource === allResources ? 'all resources' : confirmImpact.label}.{' '}
-              {formatRows(confirmImpact.protectedRows)} active row
+              {formatRows(confirmImpact.protectedRows, locale)} active row
               {confirmImpact.protectedRows === 1 ? '' : 's'} will be preserved. This cannot be
               undone.
             </AlertDialogDescription>
@@ -346,7 +353,13 @@ export function StorageMaintenanceError({
   )
 }
 
-function StorageResourceCard({ resource }: { resource: StorageResourceStat }) {
+function StorageResourceCard({
+  resource,
+  locale,
+}: {
+  resource: StorageResourceStat
+  locale: string
+}) {
   return (
     <Card size="sm">
       <CardHeader>
@@ -363,9 +376,9 @@ function StorageResourceCard({ resource }: { resource: StorageResourceStat }) {
       </CardHeader>
       <CardContent className="grid gap-3">
         <div className="grid grid-cols-3 gap-2">
-          <ResourceMetric label="Total" value={resource.totalRows} />
-          <ResourceMetric label="Eligible" value={resource.flushableRows} />
-          <ResourceMetric label="Protected" value={resource.protectedRows} />
+          <ResourceMetric label="Total" value={resource.totalRows} locale={locale} />
+          <ResourceMetric label="Eligible" value={resource.flushableRows} locale={locale} />
+          <ResourceMetric label="Protected" value={resource.protectedRows} locale={locale} />
         </div>
         <div className="flex items-center justify-between gap-2 border-t border-border-subtle pt-3 text-[11px] text-muted-foreground">
           <span>Approximate payload</span>
@@ -384,11 +397,21 @@ function StorageResourceCard({ resource }: { resource: StorageResourceStat }) {
   )
 }
 
-function ResourceMetric({ label, value }: { label: string; value: number }) {
+function ResourceMetric({
+  label,
+  value,
+  locale,
+}: {
+  label: string
+  value: number
+  locale: string
+}) {
   return (
     <div className="min-w-0 rounded-md border border-border-subtle bg-surface-overlay p-2">
       <p className="truncate text-[10px] text-muted-foreground">{label}</p>
-      <p className="mt-1 font-mono text-sm font-semibold text-foreground">{formatRows(value)}</p>
+      <p className="mt-1 font-mono text-sm font-semibold text-foreground">
+        {formatRows(value, locale)}
+      </p>
     </div>
   )
 }
@@ -396,10 +419,12 @@ function ResourceMetric({ label, value }: { label: string; value: number }) {
 function ImpactMetric({
   label,
   value,
+  locale,
   tone,
 }: {
   label: string
   value: number
+  locale: string
   tone: 'destructive' | 'protected'
 }) {
   return (
@@ -412,7 +437,7 @@ function ImpactMetric({
     >
       <p className="text-[10px] text-muted-foreground">{label}</p>
       <p className="mt-1 font-mono text-sm font-semibold text-foreground">
-        {formatRows(value)} rows
+        {formatRows(value, locale)} rows
       </p>
     </div>
   )
@@ -438,7 +463,6 @@ function sumRows(resources: Array<StorageResourceStat>, field: 'flushableRows' |
   return resources.reduce((total, resource) => total + resource[field], 0)
 }
 
-export function formatRows(value: number) {
-  if (!Number.isFinite(value) || value <= 0) return '0'
-  return new Intl.NumberFormat('en-US').format(Math.trunc(value))
+export function formatRows(value: number, locale = '') {
+  return formatInteger(value, locale)
 }

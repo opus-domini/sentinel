@@ -25,7 +25,7 @@ export function formatInstalledAppName(hostname?: string | null): string {
 }
 
 export function formatInstalledAppShortName(hostname?: string | null): string {
-  return normalizeHostname(hostname) || DEFAULT_APP_NAME
+  return formatHeaderBrand(hostname)
 }
 
 export function applyDocumentAppBrand(hostname?: string | null, doc: Document = document): void {

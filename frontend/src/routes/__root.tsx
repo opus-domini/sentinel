@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Outlet, createRootRoute, useRouterState } from '@tanstack/react-router'
+import { Link, Outlet, createRootRoute, useRouterState } from '@tanstack/react-router'
 import type { ErrorComponentProps } from '@tanstack/react-router'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { ServerOfflineBanner } from '@/components/ServerOfflineBanner'
@@ -36,7 +36,7 @@ import { authCookieUpdateErrorMessage, updateAuthCookie } from '@/api/auth'
 import type { AuthCookieUpdateResult } from '@/api/auth'
 import { applyDocumentAppBrand } from '@/lib/appBrand'
 import { META_QUERY_KEY } from '@/lib/opsQueryCache'
-import { toErrorMessage } from '@/lib/opsUtils'
+import { toErrorMessage } from '@/lib/utils'
 
 function TokenGateDialog({
   onSubmit,
@@ -187,16 +187,8 @@ function RootComponent() {
     [queryClient],
   )
 
-  const submitGateToken = useCallback(
-    (token: string) => updateAuthCookie(queryClient, token),
-    [queryClient],
-  )
-
   const tokenContextValue = useMemo(() => ({ authenticated, setToken }), [authenticated, setToken])
-  const toastContextValue = useMemo(
-    () => ({ toasts, pushToast, dismissToast }),
-    [dismissToast, pushToast, toasts],
-  )
+  const toastContextValue = useMemo(() => ({ pushToast, dismissToast }), [dismissToast, pushToast])
 
   return (
     <ViewportContext.Provider value={viewport}>
@@ -209,7 +201,7 @@ function RootComponent() {
                   <TooltipProvider delayDuration={300}>
                     <ErrorBoundary>
                       {showOutlet ? <Outlet /> : <LoadingGate />}
-                      {needsTokenGate && <TokenGateDialog onSubmit={submitGateToken} />}
+                      {needsTokenGate && <TokenGateDialog onSubmit={setToken} />}
                       <ToastViewport toasts={toasts} onDismiss={dismissToast} />
                       {!offline && connectionHealth.issue && (
                         <ConnectionIssueBanner
@@ -237,9 +229,9 @@ function NotFoundComponent() {
       <div className="text-center">
         <h1 className="text-2xl font-bold">404</h1>
         <p className="mt-2 text-secondary-foreground">Page not found</p>
-        <a href="/" className="mt-4 inline-block text-primary hover:underline">
+        <Link to="/" className="mt-4 inline-block text-primary hover:underline">
           Go to Now
-        </a>
+        </Link>
       </div>
     </div>
   )

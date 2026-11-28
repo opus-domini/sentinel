@@ -24,14 +24,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { TIMEZONES } from '@/lib/dateFormat'
+import { useMetaContext } from '@/contexts/MetaContext'
+import { TIMEZONES } from '@/lib/format'
 import type { ScheduleDraft } from '@/lib/runbookDraft'
 import { cn } from '@/lib/utils'
 
 export type { ScheduleDraft }
 
 type RunbookScheduleEditorProps = {
-  runbookId: string
   schedule: OpsSchedule | null
   saving: boolean
   onSave: (data: ScheduleDraft) => void
@@ -54,9 +54,9 @@ function scheduleToPreset(cronExpr: string): string {
   return match ? match.value : 'custom'
 }
 
-function formatNextRun(date: Date, timezone: string): string {
+function formatNextRun(date: Date, timezone: string, locale = ''): string {
   try {
-    return new Intl.DateTimeFormat('en-US', {
+    return new Intl.DateTimeFormat(locale || undefined, {
       month: 'short',
       day: 'numeric',
       hour: '2-digit',
@@ -97,6 +97,7 @@ export function RunbookScheduleEditor({
   onCancel,
   onDelete,
 }: RunbookScheduleEditorProps) {
+  const { locale } = useMetaContext()
   const isEditing = schedule != null
   const id = useId()
   const nameId = `${id}-name`
@@ -148,13 +149,13 @@ export function RunbookScheduleEditor({
       const runs: Array<string> = []
       for (let i = 0; i < 3; i++) {
         const next = interval.next()
-        runs.push(formatNextRun(next.toDate(), draft.timezone))
+        runs.push(formatNextRun(next.toDate(), draft.timezone, locale))
       }
       return runs
     } catch {
       return []
     }
-  }, [draft.scheduleType, draft.cronExpr, draft.timezone])
+  }, [draft.scheduleType, draft.cronExpr, draft.timezone, locale])
 
   const cronError = useMemo(() => {
     if (draft.scheduleType !== 'cron' || !draft.cronExpr.trim()) return null

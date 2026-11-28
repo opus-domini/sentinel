@@ -17,6 +17,7 @@ import type { ScheduleDraft } from '@/lib/runbookDraft'
 import { RunbookScheduleEditor } from '@/components/RunbookScheduleEditor'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { useMetaContext } from '@/contexts/MetaContext'
 import { useDateFormat } from '@/hooks/useDateFormat'
 import { serviceStatusSearch } from '@/lib/deepLinks'
 import { cn } from '@/lib/utils'
@@ -29,7 +30,7 @@ import {
   runbookStatusMeta,
 } from '@/lib/runbookPresentation'
 
-function scheduleDescription(schedule: OpsSchedule): string {
+function scheduleDescription(schedule: OpsSchedule, locale = ''): string {
   if (schedule.scheduleType === 'cron' && schedule.cronExpr) {
     try {
       return cronstrue.toString(schedule.cronExpr)
@@ -38,7 +39,7 @@ function scheduleDescription(schedule: OpsSchedule): string {
     }
   }
   if (schedule.scheduleType === 'once' && schedule.runAt) {
-    return `Once at ${new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: schedule.timezone || undefined }).format(new Date(schedule.runAt))}`
+    return `Once at ${new Intl.DateTimeFormat(locale || undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: schedule.timezone || undefined }).format(new Date(schedule.runAt))}`
   }
   return schedule.name
 }
@@ -73,10 +74,10 @@ function runbookStepItems(steps: Array<OpsRunbookStep>) {
   })
 }
 
-function formatScheduleDate(iso: string, tz?: string): string {
+function formatScheduleDate(iso: string, tz?: string, locale = ''): string {
   if (!iso) return ''
   try {
-    return new Intl.DateTimeFormat('en-US', {
+    return new Intl.DateTimeFormat(locale || undefined, {
       month: 'short',
       day: 'numeric',
       year: 'numeric',
@@ -126,6 +127,7 @@ export function RunbookDetailPanel({
   onToggleScheduleEnabled,
   onTriggerSchedule,
 }: RunbookDetailPanelProps) {
+  const { locale } = useMetaContext()
   const { formatDateTime } = useDateFormat()
   const status = runbookStatusMeta(runbook, lastJob ? [lastJob] : [])
   const activeRun = lastJob != null && isActiveRunbookJob(lastJob)
@@ -139,7 +141,7 @@ export function RunbookDetailPanel({
   const scheduleLabel = schedule
     ? schedule.enabled
       ? schedule.nextRunAt
-        ? `Next ${formatScheduleDate(schedule.nextRunAt, schedule.timezone)}`
+        ? `Next ${formatScheduleDate(schedule.nextRunAt, schedule.timezone, locale)}`
         : 'Enabled'
       : 'Paused'
     : 'Manual only'
@@ -365,7 +367,6 @@ export function RunbookDetailPanel({
         </p>
         {editingSchedule != null && editingSchedule.runbookId === runbook.id ? (
           <RunbookScheduleEditor
-            runbookId={runbook.id}
             schedule={editingSchedule.schedule}
             saving={scheduleSaving}
             onSave={(draft) => onSaveSchedule(draft)}
@@ -380,7 +381,9 @@ export function RunbookDetailPanel({
           <div className="rounded border border-border-subtle bg-surface-overlay px-2.5 py-2">
             <div className="flex items-center gap-1.5">
               <Clock className="h-3 w-3 text-muted-foreground" />
-              <span className="text-[11px] font-medium">{scheduleDescription(schedule)}</span>
+              <span className="text-[11px] font-medium">
+                {scheduleDescription(schedule, locale)}
+              </span>
               <span className="text-[10px] text-muted-foreground">({schedule.timezone})</span>
               {!schedule.enabled && (
                 <span className="rounded bg-warning/20 px-1 text-[9px] font-medium text-warning-foreground">
@@ -390,12 +393,12 @@ export function RunbookDetailPanel({
             </div>
             {schedule.nextRunAt && (
               <p className="mt-0.5 text-[10px] text-muted-foreground">
-                Next: {formatScheduleDate(schedule.nextRunAt, schedule.timezone)}
+                Next: {formatScheduleDate(schedule.nextRunAt, schedule.timezone, locale)}
               </p>
             )}
             {schedule.lastRunAt && (
               <p className="text-[10px] text-muted-foreground">
-                Last: {formatScheduleDate(schedule.lastRunAt, schedule.timezone)}
+                Last: {formatScheduleDate(schedule.lastRunAt, schedule.timezone, locale)}
                 {schedule.lastRunStatus && ` \u00b7 ${schedule.lastRunStatus}`}
               </p>
             )}

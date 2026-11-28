@@ -14,7 +14,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
-import { TmuxIcon } from '@/lib/tmuxIcons'
+import { TmuxIcon } from '@/components/tmux/TmuxIcon'
 
 type SessionControlsProps = {
   sessionCount: number

@@ -17,7 +17,6 @@ export type EnqueueToast = {
 }
 
 type ToastContextValue = {
-  toasts: Array<ToastMessage>
   pushToast: (toast: EnqueueToast) => void
   dismissToast: (id: number) => void
 }

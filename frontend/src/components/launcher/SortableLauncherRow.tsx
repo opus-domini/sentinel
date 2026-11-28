@@ -1,6 +1,6 @@
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { TmuxIcon } from '@/lib/tmuxIcons'
+import { TmuxIcon } from '@/components/tmux/TmuxIcon'
 import { cn } from '@/lib/utils'
 
 type SortableLauncherRowProps = {

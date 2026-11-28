@@ -14,7 +14,7 @@ import {
 } from '@dnd-kit/sortable'
 import { ChevronDown } from 'lucide-react'
 import { useId, useState } from 'react'
-import { TmuxIcon } from '@/lib/tmuxIcons'
+import { TmuxIcon } from '@/components/tmux/TmuxIcon'
 import type { LauncherCwdMode, LauncherUserMode, TmuxLauncher } from '@/types'
 import DirectoryCombobox from '@/components/DirectoryCombobox'
 import LauncherDialogActions from '@/components/launcher/LauncherDialogActions'

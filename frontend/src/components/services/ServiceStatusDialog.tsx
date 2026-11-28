@@ -9,6 +9,7 @@ import {
 } from '@/components/ui/dialog'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Button } from '@/components/ui/button'
+import { useDateFormat } from '@/hooks/useDateFormat'
 import { runbookDefinitionSearch, runbookExecutionSearch } from '@/lib/deepLinks'
 import { formatOpsUnitName } from '@/lib/opsServices'
 
@@ -31,6 +32,7 @@ export function ServiceStatusDialog({
   context,
   onViewLogs,
 }: ServiceStatusDialogProps) {
+  const { formatDateTime } = useDateFormat()
   const conditionRows =
     data == null
       ? []
@@ -81,7 +83,7 @@ export function ServiceStatusDialog({
                         {formatOpsUnitName(data.service.unit)}
                       </p>
                       <p className="text-[10px] text-muted-foreground">
-                        observed at {data.observedAt}
+                        observed at {formatDateTime(data.observedAt)}
                       </p>
                     </div>
                     {onViewLogs && (

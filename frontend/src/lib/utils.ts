@@ -16,3 +16,10 @@ export function randomId(): string {
 export function getCSSVar(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim()
 }
+
+export function toErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message.trim() !== '') {
+    return error.message
+  }
+  return fallback
+}

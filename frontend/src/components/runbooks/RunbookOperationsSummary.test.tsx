@@ -3,8 +3,25 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ComponentProps } from 'react'
 import type { OpsRunbook, OpsRunbookRun, OpsSchedule } from '@/types'
+import { MetaContext } from '@/contexts/MetaContext'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { RunbookOperationsSummary } from './RunbookOperationsSummary'
+
+const testMeta = {
+  tokenRequired: false,
+  defaultCwd: '',
+  version: 'test',
+  timezone: 'UTC',
+  locale: 'en-US',
+  hostname: 'sentinel.test',
+  processUser: 'sentinel',
+  userSwitchMethod: '',
+  isRoot: false,
+  canSwitchUser: false,
+  allowedUsers: [],
+  unauthorized: false,
+  loaded: true,
+}
 
 afterEach(() => {
   cleanup()
@@ -63,9 +80,11 @@ function schedule(overrides: Partial<OpsSchedule> = {}): OpsSchedule {
 
 function renderSummary(props: ComponentProps<typeof RunbookOperationsSummary>) {
   return render(
-    <TooltipProvider>
-      <RunbookOperationsSummary {...props} />
-    </TooltipProvider>,
+    <MetaContext.Provider value={testMeta}>
+      <TooltipProvider>
+        <RunbookOperationsSummary {...props} />
+      </TooltipProvider>
+    </MetaContext.Provider>,
   )
 }
 

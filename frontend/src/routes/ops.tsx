@@ -1,9 +1,7 @@
-import { Navigate, createFileRoute } from '@tanstack/react-router'
-
-function OpsRedirect() {
-  return <Navigate to="/services" replace />
-}
+import { createFileRoute, redirect } from '@tanstack/react-router'
 
 export const Route = createFileRoute('/ops')({
-  component: OpsRedirect,
+  beforeLoad: () => {
+    throw redirect({ to: '/services', replace: true })
+  },
 })

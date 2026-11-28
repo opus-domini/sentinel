@@ -60,8 +60,7 @@ import {
   OPS_SERVICES_QUERY_KEY,
   isOpsWsMessage,
 } from '@/lib/opsQueryCache'
-import { toErrorMessage } from '@/lib/opsUtils'
-import { cn } from '@/lib/utils'
+import { cn, toErrorMessage } from '@/lib/utils'
 import { parseServicesSearch, serviceLogsSearch } from '@/lib/deepLinks'
 
 const EMPTY_SERVICES: Array<OpsServiceStatus> = []

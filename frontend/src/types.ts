@@ -341,10 +341,6 @@ export type OpsRunbooksResponse = {
   schedules: Array<OpsSchedule>
 }
 
-export type SuggestedRunbooksResponse = {
-  runbooks: Array<OpsRunbook>
-}
-
 export type OpsRunbookRunResponse = {
   job: OpsRunbookRun
   globalRev?: number
@@ -622,28 +618,6 @@ export type NowResponse = {
   now: NowSnapshot
 }
 
-export type OpsCustomServiceWrite = {
-  name: string
-  displayName: string
-  manager: string
-  unit: string
-  scope: string
-}
-
-export type OpsAvailableService = {
-  unit: string
-  unitType: string
-  description: string
-  activeState: string
-  enabledState: string
-  manager: string
-  scope: string
-}
-
-export type OpsDiscoverServicesResponse = {
-  services: Array<OpsAvailableService>
-}
-
 export type OpsBrowsedService = {
   unit: string
   unitType: string
@@ -673,16 +647,6 @@ export type OpsUnitLogsResponse = {
   lines: number
   output: string
   since?: string
-}
-
-export type WebhookSettings = {
-  url: string
-  events: Array<string>
-}
-
-export type WebhookTestResponse = {
-  success: boolean
-  message: string
 }
 
 // Every event type carried by /ws/events that ships a JSON object payload.

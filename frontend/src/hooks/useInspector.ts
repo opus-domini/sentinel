@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   asNonNegativeInt,
-  asNonNegativeInt64,
   isTmuxBinaryMissingMessage,
   samePaneProjection,
   sameWindowProjection,
@@ -135,7 +134,7 @@ function parseWindowProjection(
     panes: asNonNegativeInt(typeof rawWindow.panes === 'number' ? rawWindow.panes : undefined, 0),
     unreadPanes,
     hasUnread: typeof rawWindow.hasUnread === 'boolean' ? rawWindow.hasUnread : unreadPanes > 0,
-    rev: asNonNegativeInt64(typeof rawWindow.rev === 'number' ? rawWindow.rev : undefined, 0),
+    rev: asNonNegativeInt(typeof rawWindow.rev === 'number' ? rawWindow.rev : undefined, 0),
     activityAt: asText(rawWindow.activityAt) || undefined,
   }
 }
@@ -162,11 +161,11 @@ function parsePaneProjection(rawPane: RawPaneProjection, sessionFallback: string
     return null
   }
 
-  const revision = asNonNegativeInt64(
+  const revision = asNonNegativeInt(
     typeof rawPane.revision === 'number' ? rawPane.revision : undefined,
     0,
   )
-  const seenRevision = asNonNegativeInt64(
+  const seenRevision = asNonNegativeInt(
     typeof rawPane.seenRevision === 'number' ? rawPane.seenRevision : undefined,
     0,
   )
@@ -713,7 +712,7 @@ export function useInspector(options: UseInspectorOptions) {
             lastContent,
             unreadWindows: asNonNegativeInt(patch.unreadWindows, item.unreadWindows ?? 0),
             unreadPanes: asNonNegativeInt(patch.unreadPanes, item.unreadPanes ?? 0),
-            rev: asNonNegativeInt64(patch.rev, item.rev ?? 0),
+            rev: asNonNegativeInt(patch.rev, item.rev ?? 0),
           }
           if (
             next.attached === item.attached &&

@@ -1,7 +1,7 @@
 import type { MutableRefObject } from 'react'
 import type { ApiRequestFn } from '@/api/client'
-import type { PaneInfo, Session, WindowInfo } from '@/types'
-import type { SessionActivityPatch, SessionPatchApplyResult } from '@/lib/tmuxSessionEvents'
+import type { PaneInfo, WindowInfo } from '@/types'
+import type { SessionActivityPatch } from '@/lib/tmuxSessionEvents'
 import type { TabsAction, TabsState } from '@/tabsReducer'
 
 // ---------------------------------------------------------------------------
@@ -10,7 +10,6 @@ import type { TabsAction, TabsState } from '@/tabsReducer'
 
 export type PresenceSocketRef = MutableRefObject<WebSocket | null>
 export type TabsStateRef = MutableRefObject<TabsState>
-export type SessionsRef = MutableRefObject<Array<Session>>
 
 // ---------------------------------------------------------------------------
 // Patch / delta types (previously inline in tmux.tsx)
@@ -138,73 +137,13 @@ export type RuntimeMetrics = {
 
 export type DispatchTabs = (action: TabsAction) => void
 
-export type PushToastFn = (entry: {
-  level: 'error' | 'success' | 'info'
-  title: string
-  message: string
-}) => void
-
 export type ApiFunction = ApiRequestFn
-
-// ---------------------------------------------------------------------------
-// Shared hook return types
-// ---------------------------------------------------------------------------
-
-export type InspectorState = {
-  windows: Array<WindowInfo>
-  panes: Array<PaneInfo>
-  activeWindowIndexOverride: number | null
-  activePaneIDOverride: string | null
-  inspectorLoading: boolean
-  inspectorError: string
-}
-
-export type InspectorActions = {
-  refreshInspector: (
-    target: string,
-    options?: { background?: boolean; force?: boolean },
-  ) => Promise<void>
-  reorderWindows: (activeWindowID: string, overWindowID: string) => void
-  selectWindow: (windowIndex: number) => void
-  selectPane: (paneID: string) => void
-  createWindow: () => void
-  closeWindow: (windowIndex: number) => void
-  splitPane: (direction: 'vertical' | 'horizontal') => void
-  closePane: (paneID: string) => void
-  handleOpenRenameWindow: (windowInfo: WindowInfo) => void
-  handleSubmitRenameWindow: () => Promise<void>
-  handleOpenRenamePane: (paneInfo: PaneInfo) => void
-  handleSubmitRenamePane: () => Promise<void>
-  renameWindowDialogOpen: boolean
-  renameWindowValue: string
-  setRenameWindowValue: (value: string) => void
-  setRenameWindowDialogOpen: (open: boolean) => void
-  setRenameWindowTarget: (target: { session: string; index: number } | null) => void
-  renamePaneDialogOpen: boolean
-  renamePaneValue: string
-  setRenamePaneValue: (value: string) => void
-  setRenamePaneDialogOpen: (open: boolean) => void
-  setRenamePaneTarget: (target: { session: string; paneID: string } | null) => void
-  applySessionActivityPatches: (
-    rawPatches: Array<SessionActivityPatch> | undefined,
-  ) => SessionPatchApplyResult
-  applyInspectorProjectionPatches: (rawPatches: Array<InspectorSessionPatch> | undefined) => boolean
-  setActiveWindowIndexOverride: (index: number | null) => void
-  setActivePaneIDOverride: (id: string | null) => void
-  clearPendingInspectorSessionState: (session: string) => void
-}
 
 // ---------------------------------------------------------------------------
 // Helpers hoisted to module level
 // ---------------------------------------------------------------------------
 
 export function asNonNegativeInt(value: number | undefined, fallback: number): number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0
-    ? Math.trunc(value)
-    : fallback
-}
-
-export function asNonNegativeInt64(value: number | undefined, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0
     ? Math.trunc(value)
     : fallback

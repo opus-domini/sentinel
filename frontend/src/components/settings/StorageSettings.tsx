@@ -7,7 +7,7 @@ import type { StorageStatsResponse } from '@/types'
 import { apiRequest } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { OPS_STORAGE_STATS_QUERY_KEY } from '@/lib/opsQueryCache'
-import { formatBytes } from '@/lib/opsUtils'
+import { formatBytes } from '@/lib/format'
 
 export default function StorageSettings() {
   const statsQuery = useQuery({

@@ -2,7 +2,7 @@ import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { Check, LayoutGrid, Rows3, User } from 'lucide-react'
 import { effectiveAttachedClients, isSessionAttachedWithLocalTab } from './sessionAttachment'
-import { formatRelativeTime } from './sessionTime'
+import { formatCompactRelativeTime as formatRelativeTime } from '@/lib/format'
 import type { SidebarDensity } from '@/contexts/LayoutContext'
 import type { Session } from '@/types'
 import { TooltipHelper } from '@/components/TooltipHelper'
@@ -19,7 +19,7 @@ import {
   ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
-import { TMUX_ICONS, TmuxIcon } from '@/lib/tmuxIcons'
+import { TMUX_ICONS, TmuxIcon } from '@/components/tmux/TmuxIcon'
 import { cn } from '@/lib/utils'
 
 type SessionListItemProps = {

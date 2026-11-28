@@ -1,4 +1,4 @@
-import { formatBytes, formatDurationLong, formatPercentValue } from './format'
+import { formatBytes } from './format'
 import type {
   MetricPosture,
   MetricPostureSignal,
@@ -186,5 +186,3 @@ function earliestSignalSince(posture: MetricPosture): string | null {
   if (values.length === 0) return null
   return values.sort()[0]
 }
-
-export { formatDurationLong, formatPercentValue }

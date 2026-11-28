@@ -34,7 +34,8 @@ import {
 import { useViewport } from '@/contexts/ViewportContext'
 import { cn } from '@/lib/utils'
 import { hapticFeedback } from '@/lib/device'
-import { TmuxIcon } from '@/lib/tmuxIcons'
+import { TmuxIcon } from '@/components/tmux/TmuxIcon'
+import { clampHorizontalDragTransform } from '@/lib/dnd'
 
 type SessionTabsProps = {
   allSessions: Array<string>
@@ -58,36 +59,17 @@ function canAutoScrollSessionTabs(element: Element): boolean {
   return element instanceof HTMLElement && element.dataset.sentinelSessionTabsScroll === 'true'
 }
 
-function clamp(value: number, min: number, max: number): number {
-  if (max < min) {
-    return min
-  }
-  return Math.min(Math.max(value, min), max)
-}
-
 export function clampSessionTabTransform(
   transform: Transform,
   draggingNodeRect: ClientRect | null,
   scrollableAncestors: Array<Element>,
 ): Transform {
-  const tabsElement = scrollableAncestors.find(canAutoScrollSessionTabs)
-  const tabsRect = tabsElement instanceof HTMLElement ? tabsElement.getBoundingClientRect() : null
-
-  if (draggingNodeRect === null || tabsRect === null) {
-    return {
-      ...transform,
-      y: 0,
-    }
-  }
-
-  const minX = tabsRect.left - draggingNodeRect.left
-  const maxX = tabsRect.right - draggingNodeRect.right
-
-  return {
-    ...transform,
-    x: clamp(transform.x, minX, maxX),
-    y: 0,
-  }
+  return clampHorizontalDragTransform(
+    transform,
+    draggingNodeRect,
+    scrollableAncestors,
+    canAutoScrollSessionTabs,
+  )
 }
 
 const restrictToSessionTabsBounds: Modifier = ({

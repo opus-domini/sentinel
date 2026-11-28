@@ -31,8 +31,12 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Button } from '@/components/ui/button'
 import { TooltipHelper } from '@/components/TooltipHelper'
-import { canStartOpsService, canStopOpsService, formatOpsUnitName } from '@/lib/opsServices'
-import { browsedServiceDot } from '@/lib/opsUtils'
+import {
+  browsedServiceDot,
+  canStartOpsService,
+  canStopOpsService,
+  formatOpsUnitName,
+} from '@/lib/opsServices'
 import { cn } from '@/lib/utils'
 
 function canEnableService(svc: OpsBrowsedService): boolean {

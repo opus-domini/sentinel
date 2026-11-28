@@ -34,7 +34,7 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 
 vi.mock('@/contexts/MetaContext', () => ({
-  useMetaContext: () => ({ hostname: 'storage-test' }),
+  useMetaContext: () => ({ hostname: 'storage-test', locale: 'en-US' }),
 }))
 
 vi.mock('@/api/client', () => ({

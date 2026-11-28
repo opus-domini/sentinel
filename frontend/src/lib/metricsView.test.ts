@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
+import { formatDurationLong, formatPercentValue } from './format'
 import {
   computeByteRate,
   fanSensorSeverity,
   formatByteRate,
-  formatDurationLong,
-  formatPercentValue,
   percentSeverity,
   presentMetricPosture,
   presentMetricSignal,

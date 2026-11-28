@@ -188,28 +188,11 @@ export function upsertOpsService(
   return services.map((item, i) => (i === index ? service : item))
 }
 
-export function filterOpsServicesByQuery(
-  services: Array<OpsServiceStatus>,
-  query: string,
-): Array<OpsServiceStatus> {
-  const sorted = [...services].sort((left, right) => {
-    const displayNameCompare = left.displayName.localeCompare(right.displayName, undefined, {
-      sensitivity: 'base',
-    })
-    if (displayNameCompare !== 0) return displayNameCompare
-    return left.unit.localeCompare(right.unit, undefined, {
-      sensitivity: 'base',
-    })
-  })
-  const normalizedQuery = query.trim().toLowerCase()
-  if (normalizedQuery === '') return sorted
-  return sorted.filter((service) => {
-    return (
-      service.displayName.toLowerCase().includes(normalizedQuery) ||
-      service.unit.toLowerCase().includes(normalizedQuery) ||
-      service.name.toLowerCase().includes(normalizedQuery)
-    )
-  })
+export function browsedServiceDot(state: string): string {
+  const s = state.trim().toLowerCase()
+  if (s === 'active' || s === 'running') return 'bg-ok'
+  if (s === 'failed') return 'bg-destructive'
+  return 'bg-muted-foreground/50'
 }
 
 export function sortOpsBrowseUnitTypes(types: Array<string>): Array<string> {

@@ -42,7 +42,8 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { TooltipHelper } from '@/components/TooltipHelper'
 import { hapticFeedback } from '@/lib/device'
-import { TmuxIcon } from '@/lib/tmuxIcons'
+import { TmuxIcon } from '@/components/tmux/TmuxIcon'
+import { clampHorizontalDragTransform } from '@/lib/dnd'
 import { cn } from '@/lib/utils'
 import { useViewport } from '@/contexts/ViewportContext'
 
@@ -62,37 +63,17 @@ function canAutoScrollWindowStrip(element: Element): boolean {
   return element instanceof HTMLElement && element.dataset.sentinelWindowStripScroll === 'true'
 }
 
-function clamp(value: number, min: number, max: number): number {
-  if (max < min) {
-    return min
-  }
-  return Math.min(Math.max(value, min), max)
-}
-
 export function clampWindowStripTransform(
   transform: Transform,
   draggingNodeRect: ClientRect | null,
   scrollableAncestors: Array<Element>,
 ): Transform {
-  const stripElement = scrollableAncestors.find(canAutoScrollWindowStrip)
-  const stripRect =
-    stripElement instanceof HTMLElement ? stripElement.getBoundingClientRect() : null
-
-  if (draggingNodeRect === null || stripRect === null) {
-    return {
-      ...transform,
-      y: 0,
-    }
-  }
-
-  const minX = stripRect.left - draggingNodeRect.left
-  const maxX = stripRect.right - draggingNodeRect.right
-
-  return {
-    ...transform,
-    x: clamp(transform.x, minX, maxX),
-    y: 0,
-  }
+  return clampHorizontalDragTransform(
+    transform,
+    draggingNodeRect,
+    scrollableAncestors,
+    canAutoScrollWindowStrip,
+  )
 }
 
 const restrictToWindowStripBounds: Modifier = ({

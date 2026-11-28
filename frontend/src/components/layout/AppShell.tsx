@@ -6,7 +6,7 @@ import type { KeyboardEvent, MouseEvent, ReactNode } from 'react'
 import { useLayoutContext } from '@/contexts/LayoutContext'
 import { useViewport } from '@/contexts/ViewportContext'
 import { useEdgeSwipe } from '@/hooks/useEdgeSwipe'
-import { PRIMARY_NAV_ITEMS } from '@/lib/primaryNav'
+import { PRIMARY_NAV_ITEMS } from '@/components/layout/primaryNav'
 import { cn } from '@/lib/utils'
 
 type AppShellProps = {

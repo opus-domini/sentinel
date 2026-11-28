@@ -38,7 +38,7 @@ import {
 import { useMetaContext } from '@/contexts/MetaContext'
 import { useViewport } from '@/contexts/ViewportContext'
 import { hapticFeedback } from '@/lib/device'
-import { DEFAULT_ICON_KEY } from '@/lib/tmuxIcons'
+import { DEFAULT_ICON_KEY } from '@/components/tmux/TmuxIcon'
 import { slugifyTmuxName } from '@/lib/tmuxName'
 
 export type SessionLauncherDraft = {
