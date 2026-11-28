@@ -1038,11 +1038,18 @@ last exit code = 99
 func TestLaunchdLogPathsForScopeSystem(t *testing.T) {
 	t.Parallel()
 
+	stdoutPath, stderrPath, err := launchdLogFilePaths("sentinel", managerScopeSystem)
+	if err != nil {
+		t.Fatalf("launchdLogFilePaths(system) error = %v", err)
+	}
+	if stdoutPath != "/Library/Logs/Sentinel/sentinel.out.log" || stderrPath != "/Library/Logs/Sentinel/sentinel.err.log" {
+		t.Fatalf("launchdLogFilePaths(system) = (%q, %q), want /Library/Logs/Sentinel/sentinel.{out,err}.log", stdoutPath, stderrPath)
+	}
+
 	if os.Geteuid() != 0 {
-		// System log dir (/var/log/sentinel) may not be writable, but we can test
-		// that it attempts the right paths. The function might fail on MkdirAll.
+		// System log dir (/Library/Logs/Sentinel) may not be writable, but we can test
+		// that it attempts to create the canonical directory.
 		_, _, err := launchdLogPathsForScope("sentinel", managerScopeSystem)
-		// If it fails, it should be a permission error on /var/log/sentinel
 		if err != nil {
 			if !strings.Contains(err.Error(), "create sentinel log directory") {
 				t.Fatalf("unexpected error: %v", err)

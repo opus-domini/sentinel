@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"sort"
 	"strconv"
@@ -199,8 +200,9 @@ type Manager struct {
 	postureMu      sync.Mutex
 	posture        *metricPostureEvaluator
 
-	commandRunner commandRunner
-	sleepFn       sleepFunc
+	commandRunner  commandRunner
+	sleepFn        sleepFunc
+	launchdPlistFn func(scope, label string) string
 }
 
 var (
@@ -468,7 +470,9 @@ func (m *Manager) probeCustomService(ctx context.Context, svc *ServiceStatus) bo
 				markUnknown()
 				return false
 			}
-			svc.Exists = false
+			// A launchd job that was stopped via bootout is unloaded from the
+			// domain, yet remains installed as long as its plist exists on disk.
+			svc.Exists = m.resolveLaunchdPlist(svc.Scope, label) != ""
 			svc.ActiveState = stateInactive
 			svc.EnabledState = "-"
 			return true
@@ -649,18 +653,29 @@ func (m *Manager) actLaunchd(ctx context.Context, scope, label, action string) e
 	if !IsValidUnit(label) {
 		return ErrInvalidUnit
 	}
-	target := launchdTarget(scope, m.uidFn, label)
+	domain := launchdDomain(scope, m.uidFn)
+	target := domain + "/" + label
 
 	switch action {
 	case ActionStop:
-		_, err := m.commandRunner(ctx, "launchctl", "kill", "SIGTERM", target)
+		// Unload the job with bootout (matching internal/daemon) so KeepAlive
+		// daemons stay stopped instead of being respawned after SIGTERM.
+		_, err := m.commandRunner(ctx, "launchctl", "bootout", target)
 		if err != nil && !isLaunchdMissingJobError(err) {
 			return fmt.Errorf("launchd stop failed: %w", err)
 		}
 		return nil
 	case ActionStart, ActionRestart:
 		if loaded, _ := m.isLaunchdLoaded(ctx, target); !loaded {
-			return fmt.Errorf("launchd service %s is not loaded", label)
+			plistPath := m.resolveLaunchdPlist(scope, label)
+			if plistPath == "" {
+				return fmt.Errorf("launchd service %s is not loaded", label)
+			}
+			if _, err := m.commandRunner(ctx, "launchctl", "bootstrap", domain, plistPath); err != nil {
+				if loadedAfter, _ := m.isLaunchdLoaded(ctx, target); !loadedAfter {
+					return fmt.Errorf("launchd %s failed: %w", action, err)
+				}
+			}
 		}
 		_, err := m.commandRunner(ctx, "launchctl", "kickstart", "-k", target)
 		if err != nil {
@@ -682,6 +697,32 @@ func (m *Manager) actLaunchd(ctx context.Context, scope, label, action string) e
 	default:
 		return ErrInvalidAction
 	}
+}
+
+func (m *Manager) resolveLaunchdPlist(scope, label string) string {
+	if m.launchdPlistFn != nil {
+		return strings.TrimSpace(m.launchdPlistFn(scope, label))
+	}
+	return defaultLaunchdPlistPath(scope, label)
+}
+
+func defaultLaunchdPlistPath(scope, label string) string {
+	filename := label + ".plist"
+	var candidate string
+	if strings.EqualFold(strings.TrimSpace(scope), scopeSystem) {
+		candidate = filepath.Join("/Library/LaunchDaemons", filename)
+	} else {
+		home, err := os.UserHomeDir()
+		if err != nil || strings.TrimSpace(home) == "" {
+			return ""
+		}
+		candidate = filepath.Join(home, "Library", "LaunchAgents", filename)
+	}
+	info, err := os.Stat(candidate)
+	if err != nil || info.IsDir() {
+		return ""
+	}
+	return candidate
 }
 
 func (m *Manager) verifyAction(

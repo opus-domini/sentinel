@@ -25,7 +25,7 @@ const (
 
 	launchdSystemServicePath = "/Library/LaunchDaemons/" + launchdServicePlistName
 	launchdSystemUpdaterPath = "/Library/LaunchDaemons/" + launchdUpdaterPlistName
-	launchdSystemLogDir      = "/var/log/sentinel"
+	launchdSystemLogDir      = "/Library/Logs/Sentinel"
 )
 
 type launchdAutoUpdateInstallConfig struct {

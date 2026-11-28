@@ -665,6 +665,7 @@ func newTestManager(goos string, runner commandRunner) *Manager {
 		goos:           goos,
 		customServices: &stubCustomServicesRepo{},
 		commandRunner:  runner,
+		launchdPlistFn: func(string, string) string { return "" },
 	}
 }
 
@@ -888,16 +889,16 @@ func TestActLaunchdStop(t *testing.T) {
 	if len(calls) == 0 {
 		t.Fatal("expected at least one command call")
 	}
-	// One of the calls should be launchctl kill for stop.
-	foundKill := false
+	// One of the calls should be launchctl bootout for stop (matching daemon).
+	foundBootout := false
 	for _, c := range calls {
-		if reflect.DeepEqual(c, []string{"launchctl", "kill", "SIGTERM", "gui/1000/" + sentinelLaunchdLabel}) {
-			foundKill = true
+		if reflect.DeepEqual(c, []string{"launchctl", "bootout", "gui/1000/" + sentinelLaunchdLabel}) {
+			foundBootout = true
 			break
 		}
 	}
-	if !foundKill {
-		t.Fatalf("expected launchctl kill among calls: %v", calls)
+	if !foundBootout {
+		t.Fatalf("expected launchctl bootout among calls: %v", calls)
 	}
 }
 
@@ -905,7 +906,7 @@ func TestActLaunchdStopMissingJobIgnored(t *testing.T) {
 	t.Parallel()
 
 	m := newTestManager("darwin", func(_ context.Context, name string, args ...string) (string, error) {
-		if name == cmdLaunchctl && len(args) > 0 && args[0] == "kill" {
+		if name == cmdLaunchctl && len(args) > 0 && args[0] == "bootout" {
 			return "", errors.New("Could not find service")
 		}
 		return "", nil
@@ -914,6 +915,55 @@ func TestActLaunchdStopMissingJobIgnored(t *testing.T) {
 	_, err := m.Act(context.Background(), ServiceNameSentinel, ActionStop)
 	if err != nil {
 		t.Fatalf("Act stop with missing job should succeed: %v", err)
+	}
+}
+
+func TestActLaunchdStartBootstrapsUnloadedPlist(t *testing.T) {
+	t.Parallel()
+
+	var calls [][]string
+	loaded := false
+	m := newTestManager("darwin", func(_ context.Context, name string, args ...string) (string, error) {
+		calls = append(calls, append([]string{name}, args...))
+		if name == cmdLaunchctl && len(args) > 0 {
+			switch args[0] {
+			case argPrint:
+				if !loaded {
+					return "", errors.New("Could not find service")
+				}
+				return "state = running\n", nil
+			case "bootstrap":
+				loaded = true
+				return "", nil
+			case "kickstart":
+				return "", nil
+			}
+		}
+		return "", nil
+	})
+	m.launchdPlistFn = func(scope, label string) string {
+		if scope == scopeUser && label == sentinelLaunchdLabel {
+			return "/Users/test/Library/LaunchAgents/" + label + ".plist"
+		}
+		return ""
+	}
+
+	if _, err := m.Act(context.Background(), ServiceNameSentinel, ActionStart); err != nil {
+		t.Fatalf("Act start unloaded plist: %v", err)
+	}
+	wantBootstrap := []string{"launchctl", "bootstrap", "gui/1000", "/Users/test/Library/LaunchAgents/" + sentinelLaunchdLabel + ".plist"}
+	wantKickstart := []string{"launchctl", "kickstart", "-k", "gui/1000/" + sentinelLaunchdLabel}
+	var sawBootstrap, sawKickstart bool
+	for _, c := range calls {
+		if reflect.DeepEqual(c, wantBootstrap) {
+			sawBootstrap = true
+		}
+		if reflect.DeepEqual(c, wantKickstart) {
+			sawKickstart = true
+		}
+	}
+	if !sawBootstrap || !sawKickstart {
+		t.Fatalf("expected bootstrap + kickstart among calls: %v", calls)
 	}
 }
 
@@ -1235,7 +1285,7 @@ func TestActByUnit(t *testing.T) {
 			manager: "launchd",
 			action:  "stop",
 			runner: func(_ context.Context, _ string, args ...string) (string, error) {
-				if len(args) > 0 && args[0] == "kill" {
+				if len(args) > 0 && args[0] == "bootout" {
 					return "", errors.New("Could not find service")
 				}
 				return "", nil

@@ -120,7 +120,7 @@ Resolution:
 - Existing scope resolves automatically; fresh installs require a choice.
 - Logs:
   - user scope: `~/.sentinel/logs/sentinel.out.log`
-  - system scope: `/var/log/sentinel/sentinel.out.log`
+  - system scope: `/Library/Logs/Sentinel/sentinel.out.log`
 
 ## Install Script (`install.sh`)
 
