@@ -22,9 +22,11 @@ destination. A 44 px Settings action is available in the header of every
 primary area. It opens the full-height `/settings` workspace while preserving
 the five-destination bottom navigation.
 
-<p align="center">
-  <img src="assets/images/mobile-now.png" alt="Mobile Now showing the at-risk fictitious Orbital Station workload, current owner confidence, a bounded decision queue, and the five-destination bottom navigation" width="390" />
-</p>
+<div align="center">
+
+![Mobile Now showing the at-risk fictitious Orbital Station workload, current owner confidence, a bounded decision queue, and the five-destination bottom navigation](../assets/images/mobile-now.png ':size=390')
+
+</div>
 
 The Orbital Station workload is fictitious showcase data captured from the
 real mobile shell; Sentinel has no satellite-specific behavior.
@@ -52,9 +54,11 @@ This keeps UI shell resilient without caching live terminal data paths.
 
 ## Mobile Terminal UX
 
-<p align="center">
-  <img src="assets/images/mobile-tmux.png" alt="Mobile Tmux attached to one isolated flight-control pane, with legible fictitious orbital telemetry, touch controls, pane status, and the five-destination bottom navigation" width="390" />
-</p>
+<div align="center">
+
+![Mobile Tmux attached to one isolated flight-control pane, with legible fictitious orbital telemetry, touch controls, pane status, and the five-destination bottom navigation](../assets/images/mobile-tmux.png ':size=390')
+
+</div>
 
 This frame uses a disposable isolated tmux server and synthetic terminal
 output, not a real host session.

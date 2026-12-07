@@ -40,10 +40,6 @@ contracts live in [Reference](/reference/http-api.md).
    actionable current picture.
 
 ```mermaid
----
-config:
-  theme: dark
----
 flowchart LR
   Host[One host] --> Owners[Tmux · Services · Metrics · Runbooks]
   Owners --> Now[Now composition]
@@ -129,10 +125,6 @@ updates locale, timezone metadata, and MCP availability while restart-only
 consumers continue to use the immutable process baseline.
 
 ```mermaid
----
-config:
-  theme: dark
----
 flowchart LR
   Defaults[Defaults] --> Config[Canonical config service]
   File[config.toml] --> Config

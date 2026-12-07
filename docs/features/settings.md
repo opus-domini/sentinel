@@ -72,7 +72,7 @@ return, adopts the new Settings snapshot, and reports success. The
 scope-specific command remains visible and copyable as recovery. Standalone
 deployments continue through their external supervisor.
 
-<img src="assets/images/desktop-settings-operations.png" alt="Desktop Settings Operations for the fictitious Orbital Station deployment, showing the local control-plane navigation, Watchtower fields, exact source badges, validation limits, and restart-based lifecycle" />
+![Desktop Settings Operations for the fictitious Orbital Station deployment, showing the local control-plane navigation, Watchtower fields, exact source badges, validation limits, and restart-based lifecycle](../assets/images/desktop-settings-operations.png)
 
 This capture comes from the reproducible Orbital Station fixture. Its values
 and deployment identity are fictional; no host configuration or session data
@@ -193,9 +193,11 @@ above the active section and keep one vertical scroll owner. The workspace uses
 the existing visual viewport tracking, safe-area handling, and keyboard-aware
 mobile shell; all Settings actions have at least a 44 px target.
 
-<p align="center">
-  <img src="assets/images/mobile-settings-experience.png" alt="Mobile Settings Experience in the fictitious Orbital Station fixture, showing the seven-section control-plane navigation and browser-owned terminal theme controls" width="390" />
-</p>
+<div align="center">
+
+![Mobile Settings Experience in the fictitious Orbital Station fixture, showing the seven-section control-plane navigation and browser-owned terminal theme controls](../assets/images/mobile-settings-experience.png ':size=390')
+
+</div>
 
 The mobile capture uses the same synthetic fixture and typed contract as the
 desktop view.

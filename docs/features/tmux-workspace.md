@@ -1,6 +1,6 @@
 # Tmux Workspace
 
-<img src="assets/images/desktop-tmux-mission-control.png" alt="Tmux attached to an isolated flight-control session, with two real panes showing fictitious orbital telemetry, recovery evidence, and guidance context" />
+![Tmux attached to an isolated flight-control session, with two real panes showing fictitious orbital telemetry, recovery evidence, and guidance context](../assets/images/desktop-tmux-mission-control.png)
 
 The Orbital Station terminal output is fictitious showcase data running in
 disposable tmux sessions; Sentinel has no satellite-specific behavior.

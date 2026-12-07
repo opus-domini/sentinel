@@ -1,6 +1,6 @@
 # Metrics
 
-<img src="assets/images/desktop-metrics-pressure.png" alt="Metrics focused on critical CPU pressure in the fictitious Orbital Station workload, with live saturation samples and no causal attribution" />
+![Metrics focused on critical CPU pressure in the fictitious Orbital Station workload, with live saturation samples and no causal attribution](../assets/images/desktop-metrics-pressure.png)
 
 The Orbital Station values are fictitious showcase samples captured from the
 real Metrics UI; Sentinel has no satellite-specific behavior.

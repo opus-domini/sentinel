@@ -3,7 +3,7 @@ name: sdlc-docs
 description: Synchronizes living documentation in docs/ (Docsify + Mermaid), docs/adr/, and README.md with actual code behavior and validates with make docs-check. Use after finishing milestones or initiatives that change architecture, CLI, API, configuration, or contracts.
 metadata:
   author: faber
-  version: "1.2.0"
+  version: "1.3.0"
 ---
 
 # SDLC Docs
@@ -16,11 +16,11 @@ This skill edits **documentation only**; never modify product source code or bus
 
 When invoking this skill:
 
-- read `AGENTS.md`, `.faber.json` (when present), `docs/_sidebar.md`, affected source code, and relevant `specs/` artifacts;
+- read `AGENTS.md`, `.faber.json` (when present), `docs/_sidebar.md`, `docs/adr/README.md` (when present), affected source code, and relevant `specs/` artifacts;
 - write artifacts in the target language configured in `AGENTS.md` (`Language & Conventions`) and `.faber.json` (`project.specs_lang` for `specs/`, `project.docs_lang` for `docs/`; default `en`);
 - treat **current source code as the source of truth** and fix any drift found in `docs/`;
 - ensure `docs/` is self-contained and **never depends on or links as a prerequisite to `specs/`** (which holds point-in-time records);
-- keep `docs/_sidebar.md` 100% synchronized with every `.md` file under `docs/`;
+- keep `docs/_sidebar.md` synchronized with evergreen living documentation (holding a single O(1) `[Decisions (ADRs)](/adr/)` entry) while registering every ADR in `docs/adr/README.md`;
 - create or update ADRs in `docs/adr/NNNN-slug.md` whenever a structural architectural decision is made;
 - write Mermaid diagrams without `theme: dark` frontmatter, styled with high-contrast semantic `classDef` rules readable in both dark Docsify (`theme: 'base'`) and GitHub light/dark previews;
 - validate with `make docs-check` (and use `make docs-serve` on `127.0.0.1:3000` when visual verification is needed) before finishing;
@@ -48,14 +48,23 @@ flowchart TD
 
 ## ADR Convention (`docs/adr/`)
 
-Record permanent architectural decisions using sequential numbering (`0001-...`, `0002-...`) with four sections:
+Record permanent architectural decisions using sequential numbering (`0001-...`, `0002-...`) with metadata bullets (`- **Status:** ...` and `- **Date:** YYYY-MM-DD`) and four sections:
 
 1. Context
 2. Decision
 3. Alternatives Considered
 4. Consequences (Positive and Trade-offs)
 
-Add every new ADR to both `docs/adr/README.md` and `docs/_sidebar.md`.
+Register every new ADR in `docs/adr/README.md` using a pure GFM 5-column table in ascending append-only order (`0001`, `0002`, ...), placing the relative link (`NNNN-slug.md`) on the **Decision** title column:
+
+```markdown
+| ID | Decision | Status | Date | Relationships |
+|---|---|---|---|---|
+| 0001 | [Initial Architecture](0001-initial-architecture.md) | Accepted | YYYY-MM-DD | Foundation |
+```
+
+- Keep `docs/_sidebar.md` O(1) with a single `[Decisions (ADRs)](/adr/)` entry (do not list individual ADRs in `docs/_sidebar.md`); `TestDocsSidebar` validates every ADR through `docs/adr/README.md`.
+- Use relative links between ADRs (`0002-slug.md`) and `[ADR Index](./)` for index back-links (never `README.md`) so navigation works identically in Docsify and on GitHub.
 
 ## Mandatory Validation
 

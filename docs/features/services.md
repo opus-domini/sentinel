@@ -1,6 +1,6 @@
 # Services
 
-<img src="assets/images/desktop-services-diagnosis.png" alt="Services inspecting the failed fictitious telemetry relay, with structured condition, transition evidence, and handoffs to the owning recovery procedure and latest receipt" />
+![Services inspecting the failed fictitious telemetry relay, with structured condition, transition evidence, and handoffs to the owning recovery procedure and latest receipt](../assets/images/desktop-services-diagnosis.png)
 
 The Orbital Station unit and telemetry are fictitious showcase data captured
 from the real Services UI; Sentinel has no satellite-specific behavior.

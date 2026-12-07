@@ -1,6 +1,6 @@
 # Runbooks
 
-<img src="assets/images/desktop-runbooks-receipt.png" alt="Runbooks showing the immutable receipt for a successful fictitious telemetry recovery, beside the accepted procedure, approval boundary, execution result, and current target recheck" />
+![Runbooks showing the immutable receipt for a successful fictitious telemetry recovery, beside the accepted procedure, approval boundary, execution result, and current target recheck](../assets/images/desktop-runbooks-receipt.png)
 
 The Orbital Station procedure is fictitious showcase data captured from the
 real Runbooks UI; Sentinel has no satellite-specific behavior.
