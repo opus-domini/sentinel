@@ -818,7 +818,7 @@ body.close .sidebar-toggle {
   color: #e2e8f0;
 }
 
-/* Code blocks & native copy button */
+/* Code blocks & native header + copy button */
 .markdown-section pre[data-lang] {
   position: relative;
   margin: 1.55rem 0;
@@ -830,11 +830,11 @@ body.close .sidebar-toggle {
   line-height: 1.68;
 }
 
-.markdown-section pre[data-lang]::after {
+.markdown-section pre[data-lang]:not(.has-code-header)::after {
   content: attr(data-lang);
   position: absolute;
-  top: 0.72rem;
-  right: 2.95rem;
+  top: 0.6rem;
+  right: 0.85rem;
   font-family: var(--font-mono);
   font-size: 0.66rem;
   font-weight: 600;
@@ -843,18 +843,35 @@ body.close .sidebar-toggle {
   color: var(--text-muted);
   opacity: 0.6;
   pointer-events: none;
-  transition: opacity 0.15s ease;
 }
 
-.markdown-section pre[data-lang]:has(.code-copy-btn.is-copied)::after,
-.markdown-section pre[data-lang]:has(.code-copy-btn.is-error)::after {
-  opacity: 0;
+.code-block-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.42rem 0.65rem 0.42rem 1.2rem;
+  background: rgba(19, 27, 43, 0.56);
+  border-bottom: 1px solid var(--border);
+  user-select: none;
+}
+
+.code-block-lang {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  line-height: 1;
 }
 
 .markdown-section pre[data-lang] > code {
   display: block;
   overflow-x: auto;
-  padding: 2.15rem 1.35rem 1.25rem;
+  padding: 1.15rem 1.35rem 1.2rem;
   font-size: 0.875rem;
   color: #e2e8f0;
   background: transparent;
@@ -863,36 +880,23 @@ body.close .sidebar-toggle {
 }
 
 .code-copy-btn {
-  position: absolute;
-  top: 0.5rem;
-  right: 0.55rem;
-  z-index: 2;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.35rem;
-  min-width: 1.9rem;
-  height: 1.9rem;
+  min-width: 1.8rem;
+  height: 1.8rem;
   padding: 0 0.45rem;
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
-  background: rgba(14, 19, 30, 0.88);
-  backdrop-filter: blur(6px);
+  background: transparent;
   color: var(--text-muted);
   font-family: var(--font-sans);
   font-size: 0.74rem;
   font-weight: 550;
   line-height: 1;
   cursor: pointer;
-  opacity: 0.75;
-  transition: opacity 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-}
-
-.markdown-section pre[data-lang]:hover .code-copy-btn,
-.code-copy-btn:focus-visible,
-.code-copy-btn.is-copied,
-.code-copy-btn.is-error {
-  opacity: 1;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .code-copy-btn:hover,

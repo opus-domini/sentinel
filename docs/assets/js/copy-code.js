@@ -51,10 +51,18 @@
     hook.doneEach(function () {
       const blocks = document.querySelectorAll('.markdown-section pre[data-lang]');
       blocks.forEach((pre) => {
-        if (pre.getAttribute('data-lang') === 'mermaid') return;
-        if (pre.querySelector('.code-copy-btn')) return;
+        const lang = (pre.getAttribute('data-lang') || '').trim();
+        if (lang === 'mermaid') return;
+        if (pre.querySelector('.code-block-header')) return;
         const code = pre.querySelector('code');
         if (!code) return;
+
+        const header = document.createElement('div');
+        header.className = 'code-block-header';
+
+        const langBadge = document.createElement('span');
+        langBadge.className = 'code-block-lang';
+        langBadge.textContent = lang;
 
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -97,7 +105,9 @@
             });
         });
 
-        pre.appendChild(btn);
+        header.append(langBadge, btn);
+        pre.classList.add('has-code-header');
+        pre.insertBefore(header, code);
       });
     });
   }
