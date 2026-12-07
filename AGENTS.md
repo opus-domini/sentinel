@@ -8,7 +8,7 @@
 ## Project Structure & Module Organization
 - `cmd/sentinel/`: thin CLI entrypoint (`main()` -> `cli.Run()`).
 - `internal/`: core backend packages (`api`, `cli`, `config`, `daemon`, `events`, `humanize`, `mcpserver`, `notify`, `report`, `runbook`, `scheduler`, `security`, `server`, `services`, `store`, `term`, `tmux`, `tmuxlifecycle`, `ui`, `updater`, `userswitch`, `validate`, `watchtower`, `ws`).
-- `frontend/src/`: React 19 + TypeScript SPA (TanStack Router, TanStack Query, Tailwind CSS v4, xterm.js); static assets and PWA files live in `frontend/public/`.
+- `web/src/`: React 19 + TypeScript SPA (TanStack Router, TanStack Query, Tailwind CSS v4, xterm.js); static assets and PWA files live in `web/public/`.
 - `internal/ui/dist/`: Vite build output embedded via `//go:embed`; only `.gitkeep` is tracked.
 - `docs/`: documentation site content and reference specs.
 - `scripts/`: quality, docs, coverage, and isolation verification scripts.
@@ -20,19 +20,19 @@
 - `modernc.org/sqlite` imports must remain isolated inside `internal/store/**` (enforced by `sqlite-adapter-boundary` in `.golangci.yml`).
 - `internal/api` routes must register via `routes.go` helpers, decode JSON through `decodeJSON`/`decodeOptionalJSON`, classify errors with typed sentinels (`errors.Is`/`errors.As`), and emit JSON errors via `writeError` — enforced by `internal/api/architecture_test.go` and `api_contract_test.go`.
 - Structured `slog` calls must use the canonical `"err"` key (never `"error"`).
-- Frontend enforces strict directional imports (`routes`/`components` -> `hooks` -> `contexts` -> `api` -> `lib` -> `types`), pure `src/lib/` (no React/lucide-react), zero cycles (`import/no-cycle`), and no raw `fetch()` outside `src/api/**` — enforced by `frontend/.oxlintrc.json`.
+- Web SPA enforces strict directional imports (`routes`/`components` -> `hooks` -> `contexts` -> `api` -> `lib` -> `types`), pure `src/lib/` (no React/lucide-react), zero cycles (`import/no-cycle`), and no raw `fetch()` outside `src/api/**` (enforced by `web/.oxlintrc.json`).
 
 ## Build, Test, and Development Commands
 - `make dev`: run Go server and Vite dev server together.
 - `make run`: build frontend, then run the backend locally.
-- `make build`: build embedded frontend assets and produce `bin/sentinel`.
-- `make test` and `make test-frontend`: run Go (`-race -shuffle=on`) and frontend Vitest suites.
-- `make test-contract` and `make test-e2e`: run API contract tests and frontend end-to-end component flows.
-- `make lint`, `make lint-frontend`, and `make typecheck-frontend`: run `golangci-lint`, `oxlint` + `oxfmt --check`, and `tsc`.
+- `make build`: build embedded web assets and produce `bin/sentinel`.
+- `make test`, `make test-short`, `make fuzz`, and `make test-web`: run Go (`-race -shuffle=on`), fast Go `-short`, Go fuzz targets, and web Vitest suites.
+- `make test-contract` and `make test-e2e`: run API contract tests and web end-to-end component flows.
+- `make lint`, `make lint-web`, `make typecheck-web`, and `make fix`: run `golangci-lint`, `oxlint` + `oxfmt --check`, `tsc`, and Go format/tidy autofix.
 - `make docs-serve` and `make docs-check`: serve Docsify docs on `127.0.0.1:3000` (`[blocking]`) and validate links plus the `TestDocsSidebar` contract.
 - `make coverage-html`: write HTML coverage report to `.work/tmp/coverage.html` without opening a browser.
 - `make ci-fast` / `make ci`: PR and full mainline validation gates.
-- Frontend-only equivalents: `npm --prefix frontend run dev|build|test|test:e2e|lint|typecheck|format|check`.
+- Web-only equivalents: `npm --prefix web run dev|build|test|test:e2e|lint|typecheck|format|check`.
 
 ## Coding Style & Naming Conventions
 - Go: idiomatic Go, lowercase packages, explicit readable APIs, formatted/linted via `golangci-lint` (`gofmt` + `goimports` + `depguard`).

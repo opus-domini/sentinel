@@ -384,8 +384,8 @@ publish_staging() {
 	cp "$staging_dir/showcase-manifest.tsv" "$output_dir/showcase-manifest.tsv"
 }
 
-printf 'docs showcase: building real frontend\n'
-npm --prefix "$repo_root/frontend" run build
+printf 'docs showcase: building real web SPA\n'
+npm --prefix "$repo_root/web" run build
 
 printf 'docs showcase: creating independent decoy tmux\n'
 create_decoy_scenario

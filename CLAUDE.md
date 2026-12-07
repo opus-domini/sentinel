@@ -9,20 +9,24 @@ Sentinel is a host operations platform delivered as a single Go binary with an e
 ## Build & Development Commands
 
 ```bash
-make build          # Build frontend + Go binary → bin/sentinel
+make build          # Build web SPA + Go binary -> bin/sentinel
 make dev            # Run Go server + Vite dev server concurrently (hot reload)
-make ci             # Full CI: fmt + lint + lint-frontend + test + test-frontend + build
+make ci             # Full CI: fmt + lint + lint-web + test + test-web + build
 
 make test           # Go tests (go test -race -shuffle=on ./...)
-make test-frontend  # Frontend tests (vitest)
+make test-short     # Fast Go tests (-short -race -shuffle=on ./...)
+make test-web       # Web SPA tests (vitest)
 make test-coverage  # Go tests with race detection + coverage (.work/tmp/coverage.out locally)
 make coverage-html  # HTML coverage report under .work/tmp/coverage.html
+make fuzz           # Run Go Fuzz* targets (FUZZ_TIME=15s)
 make docs-serve     # Serve Docsify docs on 127.0.0.1:3000 [blocking]
 make docs-check     # Validate docs links + TestDocsSidebar contract
 
 make fmt            # Format Go (golangci-lint fmt)
+make fix            # Auto-format Go and tidy go.mod/go.sum
 make lint           # Lint Go (golangci-lint run)
-make lint-frontend    # Lint frontend (oxlint + oxfmt)
+make lint-web       # Lint web SPA (oxlint + oxfmt)
+make typecheck-web  # Typecheck web SPA (tsc)
 ```
 
 ### Install scope (user vs system)
@@ -45,16 +49,16 @@ Run benchmarks:
 go test -run=^$ -bench=. -benchmem ./internal/watchtower/...
 ```
 
-Frontend format + lint fix:
+Web format + lint fix:
 ```bash
-npm --prefix frontend run check    # oxfmt --write + oxlint --fix
+npm --prefix web run check    # oxfmt --write + oxlint --fix
 ```
 
 ## Architecture
 
-**Go backend** (`cmd/sentinel/main.go` → `internal/` packages): `cmd/sentinel/main.go` is a thin entrypoint that calls `cli.Run()`; flow is `main()` → `cli.Run()` → `server.Serve()` → `run()`. The `Serve()`/`run()` split (in `internal/server`) avoids the `exitAfterDefer` lint issue — `run()` returns an exit code and `os.Exit` lives only in `main()`.
+**Go backend** (`cmd/sentinel/main.go` -> `internal/` packages): `cmd/sentinel/main.go` is a thin entrypoint that calls `cli.Run()`; flow is `main()` -> `cli.Run()` -> `server.Serve()` -> `run()`. The `Serve()`/`run()` split (in `internal/server`) avoids the `exitAfterDefer` lint issue (`run()` returns an exit code and `os.Exit` lives only in `main()`).
 
-**React frontend** (`frontend/`): TanStack Router SPA (file-based routes), built with Vite. The build emits into `internal/ui/dist/`, which is embedded into the Go binary via `//go:embed all:dist` in `internal/ui/embed.go`. Only `internal/ui/dist/.gitkeep` is committed; the compiled assets are produced by the frontend build in the Makefile, CI and GoReleaser before each Go build.
+**React web SPA** (`web/`): TanStack Router SPA (file-based routes), built with Vite. The build emits into `internal/ui/dist/`, which is embedded into the Go binary via `//go:embed all:dist` in `internal/ui/embed.go`. Only `internal/ui/dist/.gitkeep` is committed; the compiled assets are produced by the web build in the Makefile, CI and GoReleaser before each Go build.
 
 **WebSocket routes**: `/ws/tmux` (PTY attach), `/ws/events` (pub/sub event stream), `/ws/logs` (service log streaming). Shared PTY logic in `attachPTY()` helper in `internal/ui/ui.go`.
 
@@ -86,7 +90,7 @@ npm --prefix frontend run check    # oxfmt --write + oxlint --fix
 - xterm.js for terminal rendering, Tailwind CSS v4, shadcn/Radix UI components
 - Path alias: `@/*` → `src/*`
 - Contexts (in `__root.tsx`): MetaContext → ConnectionHealthContext → OpsEventsContext → ToastContext → LayoutContext → TooltipProvider
-- Enforced layer hierarchy (`frontend/.oxlintrc.json`): `routes`/`components` → `hooks` → `contexts` → `api` → `lib` → `types` (no `fetch()` outside `src/api/**`; no React/lucide-react inside `src/lib/**`)
+- Enforced layer hierarchy (`web/.oxlintrc.json`): `routes`/`components` -> `hooks` -> `contexts` -> `api` -> `lib` -> `types` (no `fetch()` outside `src/api/**`; no React/lucide-react inside `src/lib/**`)
 
 ## Code Conventions
 

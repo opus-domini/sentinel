@@ -12,7 +12,7 @@ BIN_DIR  := bin
 BIN      := $(BIN_DIR)/$(APP)
 ENTRY    := ./cmd/sentinel
 PKG_LIST := ./...
-FRONTEND := frontend
+WEB      := web
 DOCS_CHECK := ./scripts/docs-check.sh
 DOCS_SHOWCASE_OUTPUT := $(if $(strip $(SENTINEL_DOCS_SHOWCASE_OUTPUT)),$(SENTINEL_DOCS_SHOWCASE_OUTPUT),.work/tmp/docs-showcase)
 WEB_URL    := http://127.0.0.1:4040
@@ -25,25 +25,26 @@ COVERAGE_PROFILE ?= $(if $(CI),coverage.txt,.work/tmp/coverage.out)
 COVERAGE_PKGS    ?= $(shell $(GOCMD) list ./... | grep -v '/internal/testenv$$' | paste -sd, -)
 COVERAGE_CHECK    = ./scripts/coverage-check.sh
 COVERAGE_MIN     ?= 80
+FUZZ_TIME        ?= 15s
 
 .DEFAULT_GOAL := help
 
 # --- Development -----------------------------------------------
 
 .PHONY: run
-run: check-go build-frontend ## Run the server with go run
+run: check-go build-web ## Run the server with go run
 	$(GOCMD) run $(ENTRY)
 
 .PHONY: dev
-dev: check-go frontend-install-dev ## Run Go server and Vite dev server concurrently
+dev: check-go web-install-dev ## Run Go server and Vite dev server concurrently [blocking]
 	@$(GOCMD) run $(ENTRY) & GO_PID=$$!; \
-	$(NPM) --prefix "$(FRONTEND)" run dev & NPM_PID=$$!; \
+	$(NPM) --prefix "$(WEB)" run dev & NPM_PID=$$!; \
 	trap 'kill $$GO_PID $$NPM_PID 2>/dev/null; wait' INT TERM; \
 	wait
 
-.PHONY: dev-frontend
-dev-frontend: frontend-install-dev ## Run the Vite dev server only
-	$(NPM) --prefix "$(FRONTEND)" run dev
+.PHONY: dev-web
+dev-web: web-install-dev ## Run the Vite dev server only [blocking]
+	$(NPM) --prefix "$(WEB)" run dev
 
 .PHONY: docs-serve
 docs-serve: ## Serve Docsify documentation locally on loopback [blocking]
@@ -54,27 +55,27 @@ docs-serve: ## Serve Docsify documentation locally on loopback [blocking]
 # --- Build -----------------------------------------------------
 
 .PHONY: all
-all: build ## Build the frontend and binary
+all: build ## Build the web SPA and binary
 
 .PHONY: build
-build: build-server ## Build the frontend and binary
+build: build-server ## Build the web SPA and binary
 
 .PHONY: build-server
-build-server: check-go build-frontend ## Build the binary into $(BIN)
+build-server: check-go build-web ## Build the binary into $(BIN)
 	@mkdir -p "$(BIN_DIR)"
 	$(GOCMD) build -trimpath -ldflags="$(LDFLAGS)" -o "$(BIN)" $(ENTRY)
 
-.PHONY: build-frontend
-build-frontend: frontend-install ## Build embedded frontend assets
-	$(NPM) --prefix "$(FRONTEND)" run build
+.PHONY: build-web
+build-web: web-install ## Build embedded web SPA assets
+	$(NPM) --prefix "$(WEB)" run build
 
-.PHONY: frontend-install
-frontend-install: check-npm ## Install frontend dependencies reproducibly
-	$(NPM) ci --prefix "$(FRONTEND)"
+.PHONY: web-install
+web-install: check-npm ## Install web dependencies reproducibly
+	$(NPM) ci --prefix "$(WEB)"
 
-.PHONY: frontend-install-dev
-frontend-install-dev: check-npm ## Install frontend dependencies for the local loop, skipping when present
-	@test -d "$(FRONTEND)/node_modules" || $(NPM) --prefix "$(FRONTEND)" install
+.PHONY: web-install-dev
+web-install-dev: check-npm ## Install web dependencies for the local loop, skipping when present
+	@test -d "$(WEB)/node_modules" || $(NPM) --prefix "$(WEB)" install
 
 # --- Quality ---------------------------------------------------
 
@@ -86,10 +87,14 @@ test-isolation: ## Verify every test suite loads the host-isolation guard
 test: check-go test-isolation ## Run Go tests with race detection and shuffle
 	$(GOCMD) test -race -shuffle=on $(PKG_LIST)
 
+.PHONY: test-short
+test-short: check-go test-isolation ## Run fast Go tests (-short) with race detection and shuffle
+	$(GOCMD) test -short -race -shuffle=on $(PKG_LIST)
+
 .PHONY: test-unit
-test-unit: check-go frontend-install-dev test-isolation ## Run fast unit test layer (Go + frontend)
+test-unit: check-go web-install-dev test-isolation ## Run fast unit test layer (Go + web)
 	$(GOCMD) test $(PKG_LIST)
-	$(NPM) --prefix "$(FRONTEND)" run test:unit
+	$(NPM) --prefix "$(WEB)" run test:unit
 
 .PHONY: test-contract
 test-contract: check-go test-isolation ## Run API contract tests
@@ -100,7 +105,7 @@ test-integration: check-go test-isolation ## Run integration tests
 	$(GOCMD) test -tags=integration -run '^TestIntegration' $(PKG_LIST)
 
 .PHONY: test-coverage
-test-coverage: check-go test-isolation build-frontend ## Run tests with race detection and the coverage gate
+test-coverage: check-go test-isolation build-web ## Run tests with race detection and the coverage gate
 	@mkdir -p "$(dir $(COVERAGE_PROFILE))"
 	$(GOCMD) test -race -shuffle=on -covermode=atomic -coverpkg=$(COVERAGE_PKGS) -coverprofile="$(COVERAGE_PROFILE)" $(PKG_LIST)
 	COVERAGE_MIN=$(COVERAGE_MIN) $(COVERAGE_CHECK) "$(COVERAGE_PROFILE)"
@@ -118,13 +123,27 @@ test-cover: test-coverage ## Alias for test-coverage
 coverage-check: check-go ## Validate an existing coverage profile against COVERAGE_MIN
 	COVERAGE_MIN=$(COVERAGE_MIN) $(COVERAGE_CHECK) "$(COVERAGE_PROFILE)"
 
-.PHONY: test-frontend
-test-frontend: frontend-install test-isolation ## Run frontend tests
-	$(NPM) --prefix "$(FRONTEND)" test
+.PHONY: test-web
+test-web: web-install test-isolation ## Run web SPA tests
+	$(NPM) --prefix "$(WEB)" test
 
 .PHONY: test-e2e
-test-e2e: frontend-install test-isolation ## Run frontend end-to-end component flows
-	$(NPM) --prefix "$(FRONTEND)" run test:e2e
+test-e2e: web-install test-isolation ## Run web end-to-end component flows
+	$(NPM) --prefix "$(WEB)" run test:e2e
+
+.PHONY: fuzz
+fuzz: check-go test-isolation ## Run Go Fuzz* targets (FUZZ_TIME=$(FUZZ_TIME) per target)
+	@found=0; \
+	for pkg in $$($(GOCMD) list $(PKG_LIST)); do \
+	  for target in $$($(GOCMD) test -list '^Fuzz' "$$pkg" 2>/dev/null | grep '^Fuzz' || true); do \
+	    found=1; \
+	    echo "==> fuzz $$pkg :: $$target ($(FUZZ_TIME))"; \
+	    $(GOCMD) test -run='^$$' -fuzz="^$${target}$$" -fuzztime="$(FUZZ_TIME)" "$$pkg" || exit 1; \
+	  done; \
+	done; \
+	if [ "$$found" -eq 0 ]; then \
+	  echo "No Fuzz* targets found."; \
+	fi
 
 .PHONY: benchmark
 benchmark: check-go test-isolation ## Run Go benchmarks
@@ -154,13 +173,13 @@ vet: check-go ## Run go vet
 lint: check-go ## Run golangci-lint
 	$(LINT) run
 
-.PHONY: lint-frontend
-lint-frontend: frontend-install ## Lint frontend code
-	$(NPM) --prefix "$(FRONTEND)" run lint
+.PHONY: lint-web
+lint-web: web-install ## Lint web SPA code
+	$(NPM) --prefix "$(WEB)" run lint
 
-.PHONY: typecheck-frontend
-typecheck-frontend: frontend-install ## Typecheck frontend code
-	$(NPM) --prefix "$(FRONTEND)" run typecheck
+.PHONY: typecheck-web
+typecheck-web: web-install ## Typecheck web SPA code
+	$(NPM) --prefix "$(WEB)" run typecheck
 
 .PHONY: tidy
 tidy: check-go ## Tidy go.mod and go.sum
@@ -170,6 +189,9 @@ tidy: check-go ## Tidy go.mod and go.sum
 tidy-check: check-go ## Verify go.mod and go.sum are tidy
 	$(GOCMD) mod tidy
 	git diff --exit-code go.mod go.sum
+
+.PHONY: fix
+fix: fmt tidy ## Auto-format Go code and tidy module dependencies
 
 .PHONY: vuln
 vuln: check-go ## Run vulnerability scanner
@@ -190,15 +212,15 @@ docs-showcase-check: ## Validate the captured documentation showcase
 	./scripts/docs-showcase-check.sh "$(abspath $(DOCS_SHOWCASE_OUTPUT))"
 
 .PHONY: smoke-frontend-terminal
-smoke-frontend-terminal: check-go frontend-install-dev ## Run browser smoke for tmux terminal rendering
+smoke-frontend-terminal: check-go web-install-dev ## Run browser smoke for tmux terminal rendering
 	./scripts/frontend-terminal-smoke.sh
 
 .PHONY: smoke-frontend-terminal-soak
-smoke-frontend-terminal-soak: check-go frontend-install-dev ## Run heavier browser soak for tmux terminal rendering
+smoke-frontend-terminal-soak: check-go web-install-dev ## Run heavier browser soak for tmux terminal rendering
 	SENTINEL_SMOKE_INITIAL_LINES=4000 SENTINEL_SMOKE_LIVE_LINES=12000 ./scripts/frontend-terminal-smoke.sh
 
 .PHONY: ci-fast
-ci-fast: tidy-check fmt-check vet lint lint-frontend typecheck-frontend test-coverage test-frontend docs-check build ## Fast CI gate for pull requests
+ci-fast: tidy-check fmt-check vet lint lint-web typecheck-web test-coverage test-web docs-check build ## Fast CI gate for pull requests
 
 .PHONY: ci-full
 ci-full: ci-fast test-contract test-integration test-e2e test-perf vuln ## Full CI gate for mainline
@@ -207,7 +229,7 @@ ci-full: ci-fast test-contract test-integration test-e2e test-perf vuln ## Full 
 ci: ci-full ## Run the full CI pipeline
 
 .PHONY: check
-check: fmt tidy vet lint lint-frontend typecheck-frontend test-coverage test-frontend vuln docs-check ## Run local validation and apply formatting
+check: fmt tidy vet lint lint-web typecheck-web test-coverage test-web vuln docs-check ## Run local validation and apply formatting
 
 # --- Install ---------------------------------------------------
 
@@ -243,9 +265,9 @@ release-snapshot: check-goreleaser ## Build a local snapshot release (no publish
 # --- Maintenance -----------------------------------------------
 
 .PHONY: clean
-clean: ## Remove build, frontend and ephemeral .work/tmp artifacts
+clean: ## Remove build, web and ephemeral .work/tmp artifacts
 	$(GOCMD) clean
-	rm -rf "$(BIN_DIR)" dist .work/tmp "$(COVERAGE_PROFILE)" coverage.txt "$(FRONTEND)/dist"
+	rm -rf "$(BIN_DIR)" dist .work/tmp "$(COVERAGE_PROFILE)" coverage.txt "$(WEB)/dist"
 	find internal/ui/dist -mindepth 1 -maxdepth 1 ! -name .gitkeep -exec rm -rf {} +
 
 .PHONY: help

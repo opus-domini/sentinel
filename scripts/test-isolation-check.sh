@@ -30,11 +30,11 @@ if ((${#missing[@]} > 0)); then
   exit 1
 fi
 
-for config in frontend/vitest.config.ts frontend/vitest.e2e.config.ts; do
+for config in web/vitest.config.ts web/vitest.e2e.config.ts; do
   if ! grep -Fq "setupFiles: ['./src/test/hostIsolation.ts']" "${config}"; then
     printf 'Vitest config does not load the host isolation guard: %s\n' "${config}" >&2
     exit 1
   fi
 done
 
-printf 'test isolation: ok (%d Go packages, frontend unit and e2e)\n' "${#test_dirs[@]}"
+printf 'test isolation: ok (%d Go packages, web unit and e2e)\n' "${#test_dirs[@]}"

@@ -18,4 +18,5 @@ jobs:
     uses: opus-domini/actions/.github/workflows/ci.yml@fe18d4fdbfe1e3a89fb62e27ffb2b58669b60176
     with:
       frontend: true
+      frontend-lockfile: web/package-lock.json
       upload-codecov: true

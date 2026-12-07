@@ -38,8 +38,8 @@
 /internal/ui/dist/*
 !/internal/ui/dist/.gitkeep
 
-# Frontend (frontend/ carries its own .gitignore)
-!/frontend
+# Web SPA (web/ carries its own .gitignore)
+!/web
 
 # Docs, scripts and CI
 !/docs

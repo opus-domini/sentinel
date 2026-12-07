@@ -1271,7 +1271,7 @@ func embeddedDistFileExists(name string) bool {
 func skipIfEmbeddedDistFileMissing(t *testing.T, name string) {
 	t.Helper()
 	if !embeddedDistFileExists(name) {
-		t.Skipf("embedded UI %s missing; run npm --prefix frontend run build", name)
+		t.Skipf("embedded UI %s missing; run npm --prefix web run build", name)
 	}
 }
 

@@ -30,7 +30,7 @@ func PowerSensorStatus(sensor PowerSensor) string {
 // same verdict as the clamp thresholdSensorPolicy applies to an inverted pair.
 //
 // Two deliberate differences from the metrics UI in
-// frontend/src/lib/metricsView.ts: an asserted alarm outranks a non-finite
+// web/src/lib/metricsView.ts: an asserted alarm outranks a non-finite
 // reading here, and a limit of zero or less is no limit at all rather than a
 // limit every reading meets.
 func sensorStatus(value float64, warningLimit, criticalLimit *float64, alarm *bool) string {

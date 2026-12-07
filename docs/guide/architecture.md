@@ -82,7 +82,7 @@ machine.
 - `internal/daemon` — systemd/launchd installation and lifecycle.
 - `internal/report`, `internal/notify`, and `internal/updater` — auxiliary
   reporting, delivery, and installation maintenance.
-- `frontend` — React/Vite routes for `/`, `/tmux`, `/runbooks`, `/services`,
+- `web` — React/Vite routes for `/`, `/tmux`, `/runbooks`, `/services`,
   `/metrics`, `/settings`, and `/maintenance/storage`.
 
 Auxiliary packages support the core owners; they are not additional top-level

@@ -36,7 +36,7 @@ updates:
           - "*"
 
   - package-ecosystem: "npm"
-    directory: "/frontend"
+    directory: "/web"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -47,6 +47,6 @@ updates:
       prefix: "chore"
       include: "scope"
     groups:
-      frontend-dependencies:
+      web-dependencies:
         patterns:
           - "*"

@@ -11,17 +11,17 @@
       "extra-files": [
         {
           "type": "json",
-          "path": "frontend/package.json",
+          "path": "web/package.json",
           "jsonpath": "$.version"
         },
         {
           "type": "json",
-          "path": "frontend/package-lock.json",
+          "path": "web/package-lock.json",
           "jsonpath": "$.version"
         },
         {
           "type": "json",
-          "path": "frontend/package-lock.json",
+          "path": "web/package-lock.json",
           "jsonpath": "$.packages[''].version"
         }
       ],
