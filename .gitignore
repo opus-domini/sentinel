@@ -15,6 +15,7 @@
 !/CHANGELOG.md
 !/LICENSE
 !/Makefile
+!/.faber.json
 !/.golangci.yml
 !/.goreleaser.yaml
 !/codecov.yml
@@ -47,3 +48,11 @@
 !/scripts/**/*
 !/.github
 !/.github/**/*
+
+# Faber managed SDLC harness
+!/.agents
+!/.agents/skills
+!/.agents/skills/sdlc-*
+!/.agents/skills/sdlc-*/**
+!/specs
+!/specs/**/*

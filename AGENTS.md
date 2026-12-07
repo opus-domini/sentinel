@@ -1,5 +1,10 @@
 # Repository Guidelines
 
+## Language & Conventions
+- **Code, comments, identifiers, CLI flags/help, `Makefile`, `.golangci.yml`, and Conventional Commits:** `en`
+- **Living documentation (`docs/`):** `en` (configured in `.faber.json` `project.docs_lang`)
+- **Specifications & plans (`specs/`):** `en` (configured in `.faber.json` `project.specs_lang`)
+
 ## Project Structure & Module Organization
 - `cmd/sentinel/`: thin CLI entrypoint (`main()` -> `cli.Run()`).
 - `internal/`: core backend packages (`api`, `cli`, `config`, `daemon`, `events`, `humanize`, `mcpserver`, `notify`, `report`, `runbook`, `scheduler`, `security`, `server`, `services`, `store`, `term`, `tmux`, `tmuxlifecycle`, `ui`, `updater`, `userswitch`, `validate`, `watchtower`, `ws`).
@@ -12,6 +17,7 @@
 ## Architectural Boundaries (Enforced by CI)
 - Backend domain and platform packages (`config`, `daemon`, `events`, `humanize`, `notify`, `runbook`, `scheduler`, `security`, `services`, `store`, `term`, `tmux`, `tmuxlifecycle`, `updater`, `userswitch`, `validate`, `watchtower`) must never import transport/wiring packages (`api`, `ui`, `mcpserver`, `server`, `cli`) — enforced by `depguard` in `.golangci.yml`.
 - `internal/cli` must not import `unsafe` (use `github.com/mattn/go-isatty`).
+- `modernc.org/sqlite` imports must remain isolated inside `internal/store/**` (enforced by `sqlite-adapter-boundary` in `.golangci.yml`).
 - `internal/api` routes must register via `routes.go` helpers, decode JSON through `decodeJSON`/`decodeOptionalJSON`, classify errors with typed sentinels (`errors.Is`/`errors.As`), and emit JSON errors via `writeError` — enforced by `internal/api/architecture_test.go` and `api_contract_test.go`.
 - Structured `slog` calls must use the canonical `"err"` key (never `"error"`).
 - Frontend enforces strict directional imports (`routes`/`components` -> `hooks` -> `contexts` -> `api` -> `lib` -> `types`), pure `src/lib/` (no React/lucide-react), zero cycles (`import/no-cycle`), and no raw `fetch()` outside `src/api/**` — enforced by `frontend/.oxlintrc.json`.
@@ -23,6 +29,8 @@
 - `make test` and `make test-frontend`: run Go (`-race -shuffle=on`) and frontend Vitest suites.
 - `make test-contract` and `make test-e2e`: run API contract tests and frontend end-to-end component flows.
 - `make lint`, `make lint-frontend`, and `make typecheck-frontend`: run `golangci-lint`, `oxlint` + `oxfmt --check`, and `tsc`.
+- `make docs-serve` and `make docs-check`: serve Docsify docs on `127.0.0.1:3000` (`[blocking]`) and validate links plus the `TestDocsSidebar` contract.
+- `make coverage-html`: write HTML coverage report to `.work/tmp/coverage.html` without opening a browser.
 - `make ci-fast` / `make ci`: PR and full mainline validation gates.
 - Frontend-only equivalents: `npm --prefix frontend run dev|build|test|test:e2e|lint|typecheck|format|check`.
 
@@ -34,8 +42,14 @@
 ## Testing Guidelines
 - Backend: Go `testing` package with deterministic, parallel (`t.Parallel()`) unit tests in `*_test.go`.
 - Frontend: Vitest (`vitest run`) with colocated `*.test.ts`/`*.test.tsx` files.
-- Use `make test-coverage` (`-race` + coverage gate) for non-trivial backend changes.
+- Use `make test-coverage` (`-race` + coverage gate) for non-trivial backend changes, and `scripts/go-test-nonempty.sh <TestName> -run '^<TestName>$' <pkg>` for focused Go test runs (preventing silent zero-test false positives).
 - Add or update tests whenever behavior, API responses, or state transitions change.
+
+## SDLC Workflow & Local Workspace (Faber Harness)
+- Sentinel uses the `faber` managed harness tracked in `.faber.json` (verify with `faber check .`, evolve managed skills/scripts with `faber update . --dry-run`).
+- **Canonical SDLC skills (`.agents/skills/sdlc-*`):** `sdlc-specify`, `sdlc-research`, `sdlc-plan`, `sdlc-implement`, `sdlc-review`, and `sdlc-docs`.
+- **Versioned history vs living truth:** point-in-time specs/plans/reviews live in `specs/{YYYY-MM}/{DD}-{slug}/` (text-only, no binary media); living documentation lives in `docs/`.
+- **Unified local gitignored workspace (`.work/`):** `.work/tmp/` holds disposable logs, coverage, showcase captures, and previews (wiped by `make clean`); `.work/refs/` holds external read-only references (preserved by `make clean`); `.work/notes/` holds optional personal scratchpads (preserved by `make clean`, never written by skills or cited in `docs/`).
 
 ## Commit & Pull Request Guidelines
 - Use Conventional Commits (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `ci:`, `chore:`).

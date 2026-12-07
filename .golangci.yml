@@ -47,6 +47,13 @@ linters:
           deny:
             - pkg: "unsafe"
               desc: "use github.com/mattn/go-isatty instead of unsafe ioctl syscalls"
+        sqlite-adapter-boundary:
+          files:
+            - "$all"
+            - "!**/internal/store/**"
+          deny:
+            - pkg: "modernc.org/sqlite"
+              desc: "SQLite driver imports must stay isolated inside internal/store"
         domain-no-transport:
           files:
             - "**/internal/config/**"

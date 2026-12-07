@@ -13,9 +13,12 @@ make build          # Build frontend + Go binary → bin/sentinel
 make dev            # Run Go server + Vite dev server concurrently (hot reload)
 make ci             # Full CI: fmt + lint + lint-frontend + test + test-frontend + build
 
-make test           # Go tests (go test -v ./...)
-make test-frontend    # Frontend tests (vitest)
-make test-coverage  # Go tests with race detection + coverage
+make test           # Go tests (go test -race -shuffle=on ./...)
+make test-frontend  # Frontend tests (vitest)
+make test-coverage  # Go tests with race detection + coverage (.work/tmp/coverage.out locally)
+make coverage-html  # HTML coverage report under .work/tmp/coverage.html
+make docs-serve     # Serve Docsify docs on 127.0.0.1:3000 [blocking]
+make docs-check     # Validate docs links + TestDocsSidebar contract
 
 make fmt            # Format Go (golangci-lint fmt)
 make lint           # Lint Go (golangci-lint run)
@@ -32,9 +35,9 @@ install`) for a **system** service (binary in `/usr/local/bin`, unit at
 `/etc/systemd/system`). `PREFIX` defaults to `/usr/local` under root and `$HOME/.local`
 otherwise; the binary's `service install` picks the unit scope from the effective uid.
 
-Run a single Go test:
+Run a single Go test (with non-empty match guard):
 ```bash
-go test ./internal/validate/... -run TestSessionName -v
+./scripts/go-test-nonempty.sh TestSessionName -run '^TestSessionName$' ./internal/validate
 ```
 
 Run benchmarks:

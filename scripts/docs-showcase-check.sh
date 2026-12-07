@@ -2,7 +2,7 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-output_dir="${1:-${SENTINEL_DOCS_SHOWCASE_OUTPUT:-${repo_root}/.artifacts/docs-showcase}}"
+output_dir="${1:-${SENTINEL_DOCS_SHOWCASE_OUTPUT:-${repo_root}/.work/tmp/docs-showcase}}"
 manifest_file="${output_dir}/showcase-manifest.tsv"
 
 expected_files=(

@@ -14,12 +14,14 @@ ENTRY    := ./cmd/sentinel
 PKG_LIST := ./...
 FRONTEND := frontend
 DOCS_CHECK := ./scripts/docs-check.sh
-DOCS_SHOWCASE_OUTPUT := $(if $(strip $(SENTINEL_DOCS_SHOWCASE_OUTPUT)),$(SENTINEL_DOCS_SHOWCASE_OUTPUT),.artifacts/docs-showcase)
+DOCS_SHOWCASE_OUTPUT := $(if $(strip $(SENTINEL_DOCS_SHOWCASE_OUTPUT)),$(SENTINEL_DOCS_SHOWCASE_OUTPUT),.work/tmp/docs-showcase)
 WEB_URL    := http://127.0.0.1:4040
+DOCS_HOST  ?= 127.0.0.1
+DOCS_PORT  ?= 3000
 
 VERSION ?= dev
 LDFLAGS ?= -s -w -X github.com/opus-domini/sentinel/pkg/sentinel.version=$(VERSION)
-COVERAGE_PROFILE ?= coverage.txt
+COVERAGE_PROFILE ?= $(if $(CI),coverage.txt,.work/tmp/coverage.out)
 COVERAGE_PKGS    ?= $(shell $(GOCMD) list ./... | grep -v '/internal/testenv$$' | paste -sd, -)
 COVERAGE_CHECK    = ./scripts/coverage-check.sh
 COVERAGE_MIN     ?= 80
@@ -42,6 +44,12 @@ dev: check-go frontend-install-dev ## Run Go server and Vite dev server concurre
 .PHONY: dev-frontend
 dev-frontend: frontend-install-dev ## Run the Vite dev server only
 	$(NPM) --prefix "$(FRONTEND)" run dev
+
+.PHONY: docs-serve
+docs-serve: ## Serve Docsify documentation locally on loopback [blocking]
+	@command -v python3 >/dev/null 2>&1 || { echo "error: python3 is required to serve docs locally"; exit 1; }
+	@echo "Serving docs at http://$(DOCS_HOST):$(DOCS_PORT) (press Ctrl+C to stop)"
+	python3 -m http.server --bind "$(DOCS_HOST)" -d docs "$(DOCS_PORT)"
 
 # --- Build -----------------------------------------------------
 
@@ -93,8 +101,15 @@ test-integration: check-go test-isolation ## Run integration tests
 
 .PHONY: test-coverage
 test-coverage: check-go test-isolation build-frontend ## Run tests with race detection and the coverage gate
+	@mkdir -p "$(dir $(COVERAGE_PROFILE))"
 	$(GOCMD) test -race -shuffle=on -covermode=atomic -coverpkg=$(COVERAGE_PKGS) -coverprofile="$(COVERAGE_PROFILE)" $(PKG_LIST)
 	COVERAGE_MIN=$(COVERAGE_MIN) $(COVERAGE_CHECK) "$(COVERAGE_PROFILE)"
+
+.PHONY: coverage-html
+coverage-html: test-coverage ## Generate HTML coverage report under .work/tmp/coverage.html
+	@mkdir -p .work/tmp
+	$(GOCMD) tool cover -html="$(COVERAGE_PROFILE)" -o ".work/tmp/coverage.html"
+	@echo "Coverage report written to file://$(CURDIR)/.work/tmp/coverage.html"
 
 .PHONY: test-cover
 test-cover: test-coverage ## Alias for test-coverage
@@ -161,9 +176,10 @@ vuln: check-go ## Run vulnerability scanner
 	$(VULN) $(PKG_LIST)
 
 .PHONY: docs-check
-docs-check: ## Validate docs navigation and file references
+docs-check: check-go ## Validate docs navigation, file references, and sidebar contract
 	$(DOCS_CHECK) --self-test
 	$(DOCS_CHECK)
+	$(GOCMD) test -v ./internal/contract -run '^TestDocsSidebar$$'
 
 .PHONY: docs-showcase
 docs-showcase: ## Capture the isolated Orbital Station documentation showcase
@@ -227,9 +243,9 @@ release-snapshot: check-goreleaser ## Build a local snapshot release (no publish
 # --- Maintenance -----------------------------------------------
 
 .PHONY: clean
-clean: ## Remove build, frontend and coverage artifacts
+clean: ## Remove build, frontend and ephemeral .work/tmp artifacts
 	$(GOCMD) clean
-	rm -rf "$(BIN_DIR)" dist "$(COVERAGE_PROFILE)" "$(FRONTEND)/dist"
+	rm -rf "$(BIN_DIR)" dist .work/tmp "$(COVERAGE_PROFILE)" coverage.txt "$(FRONTEND)/dist"
 	find internal/ui/dist -mindepth 1 -maxdepth 1 ! -name .gitkeep -exec rm -rf {} +
 
 .PHONY: help

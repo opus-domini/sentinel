@@ -7,12 +7,12 @@ set -eu
 #   COVERAGE_MIN=80 ./scripts/coverage-check.sh [coverage-profile]
 #
 # The Makefile passes the profile path explicitly. For manual use, the script
-# falls back to $COVERAGE_PROFILE and then to coverage.txt.
+# falls back to $COVERAGE_PROFILE and then to .work/tmp/coverage.out.
 
 # Force decimal parsing/formatting to be identical on every machine.
 export LC_ALL=C
 
-profile="${1:-${COVERAGE_PROFILE:-coverage.txt}}"
+profile="${1:-${COVERAGE_PROFILE:-.work/tmp/coverage.out}}"
 min="${COVERAGE_MIN:-80}"
 
 fail() {

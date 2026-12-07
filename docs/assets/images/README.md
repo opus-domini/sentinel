@@ -35,7 +35,7 @@ make docs-showcase-check
 
 The capture command builds the real frontend, starts an ephemeral loopback
 daemon, creates an isolated tmux server under a temporary `TMUX_TMPDIR`, and
-writes validated staging output to `.artifacts/docs-showcase/`. It unsets
+writes validated staging output to `.work/tmp/docs-showcase/`. It unsets
 inherited `TMUX` and `TMUX_PANE`, verifies the isolated socket path before
 arming cleanup, and creates a second explicit temporary socket as a decoy. The
 capture proves that the decoy's name, ID, pane PID, and content remain unchanged

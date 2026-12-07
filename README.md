@@ -187,3 +187,5 @@ Sentinel is designed for a trusted operator boundary around one host.
 - [HTTP API](https://opus-domini.github.io/sentinel/#/reference/http-api)
 - [WebSocket and Events](https://opus-domini.github.io/sentinel/#/reference/websockets-events)
 - [Troubleshooting](https://opus-domini.github.io/sentinel/#/troubleshooting/common-issues)
+
+Preview documentation locally with `make docs-serve`.
