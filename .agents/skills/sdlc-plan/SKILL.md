@@ -3,7 +3,7 @@ name: sdlc-plan
 description: Transforms a specification (spec.md), research note, issue, or technical context into an incremental implementation plan with verifiable WBS milestones and saves it to specs/{YYYY-MM}/{DD}-{slug}/plan.md. Use before implementing any feature or structural refactor.
 metadata:
   author: faber
-  version: "1.2.0"
+  version: "1.3.0"
 ---
 
 # SDLC Plan
@@ -21,7 +21,9 @@ When invoking this skill:
 - audit actual source code, interfaces, callers, `depguard` rules, tests, `Makefile`, and `docs/` before citing paths or commands;
 - lock architectural decisions wherever evidence supports it, and flag when the change requires a new ADR under `docs/adr/`;
 - convert current limitations into explicit enabling prerequisites rather than quietly shrinking the target state;
-- save the plan to `specs/{YYYY-MM}/{DD}-{slug}/plan.md` as plain text and Mermaid only (no binary media);
+- save the plan to `specs/{YYYY-MM}/{DD}-{slug}/plan.md` as plain text and Mermaid only (no binary media or HTML previews);
+- on `architectural` or One-Way Door decisions, optionally invoke `sdlc-challenge` before locking Section 2 and distill its Decision Block into Section 2;
+- when visual validation of layout, flows, or architecture helps before Gate #2, optionally invoke `sdlc-preview` and sync accepted changes back into `plan.md` before gate sign-off;
 - do not implement code, edit `docs/`, or create commits or branches during this invocation.
 
 ## Default Execution Policy (Team-Ready)

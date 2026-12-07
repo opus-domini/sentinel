@@ -6,9 +6,9 @@
 - **Specifications & plans (`specs/`):** `en` (configured in `.faber.json` `project.specs_lang`)
 
 ## Project Structure & Module Organization
-- `cmd/sentinel/`: thin CLI entrypoint (`main()` -> `cli.Run()`).
-- `internal/`: core backend packages (`api`, `cli`, `config`, `daemon`, `events`, `humanize`, `mcpserver`, `notify`, `report`, `runbook`, `scheduler`, `security`, `server`, `services`, `store`, `term`, `tmux`, `tmuxlifecycle`, `ui`, `updater`, `userswitch`, `validate`, `watchtower`, `ws`).
-- `web/src/`: React 19 + TypeScript SPA (TanStack Router, TanStack Query, Tailwind CSS v4, xterm.js); static assets and PWA files live in `web/public/`.
+- `cmd/sentinel/`: thin CLI entrypoint (`main()` -> `cli.Run()` -> `server.Serve()` -> `run()`; `Serve()`/`run()` split avoids `exitAfterDefer`, leaving `os.Exit` exclusively in `main()`).
+- `internal/`: core backend packages (`api`, `cli`, `config` [TOML + `SENTINEL_*`], `daemon`, `events` [in-process pub/sub Hub], `humanize`, `mcpserver` [Streamable HTTP MCP], `notify`, `report`, `runbook`, `scheduler`, `security` [cookie/bearer auth, proxy TLS, CORS], `server`, `services` [systemd/launchd], `store` [SQLite WAL, `SetMaxOpenConns(1)`, `~/.sentinel/sentinel.db`], `term`, `tmux` [typed `Error` + `tmux.IsKind`], `tmuxlifecycle`, `ui` [SPA + WebSocket `/ws/tmux`, `/ws/events`, `/ws/logs`, shared `attachPTY()`], `updater`, `userswitch`, `validate`, `watchtower`, `ws` [zero-dep RFC 6455: `ws.OpText`, `ws.OpBinary`]).
+- `web/src/`: React 19 + TypeScript SPA (TanStack Router [no SSR], TanStack Query, Tailwind CSS v4, shadcn/Radix UI, xterm.js, `@/*` -> `src/*`; contexts in `__root.tsx`: Meta -> ConnectionHealth -> OpsEvents -> Toast -> Layout -> TooltipProvider); static assets and PWA files live in `web/public/`.
 - `internal/ui/dist/`: Vite build output embedded via `//go:embed`; only `.gitkeep` is tracked.
 - `docs/`: documentation site content and reference specs.
 - `scripts/`: quality, docs, coverage, and isolation verification scripts.
@@ -32,11 +32,13 @@
 - `make docs-serve` and `make docs-check`: serve Docsify docs on `127.0.0.1:3000` (`[blocking]`) and validate links plus the `TestDocsSidebar` contract.
 - `make coverage-html`: write HTML coverage report to `.work/tmp/coverage.html` without opening a browser.
 - `make ci-fast` / `make ci`: PR and full mainline validation gates.
+- `make install`: follows invoking user (no `require-user` guard, since Sentinel supports both user and system service scope): non-root installs to `~/.local/bin` + `~/.config/systemd/user`; `sudo make install` installs to `/usr/local/bin` + `/etc/systemd/system` (`service install` picks scope from effective uid).
 - Web-only equivalents: `npm --prefix web run dev|build|test|test:e2e|lint|typecheck|format|check`.
 
 ## Coding Style & Naming Conventions
-- Go: idiomatic Go, lowercase packages, explicit readable APIs, formatted/linted via `golangci-lint` (`gofmt` + `goimports` + `depguard`).
-- TypeScript/React: formatted with `oxfmt` (`singleQuote: true`, `semi: false`, `trailingComma: 'all'`) and linted with `oxlint --deny-warnings`.
+- Go: idiomatic Go, lowercase packages, local consumer interfaces (mocked via function fields), `fmt.Errorf("...: %w", err)`, nil receiver guards, context timeouts on blocking ops, `//nolint` with explanation, formatted/linted via `golangci-lint` (`gofmt` + `goimports` + `depguard`).
+- TypeScript/React: formatted with `oxfmt` (`singleQuote: true`, `semi: false`, `trailingComma: 'all'`) and linted with `oxlint --deny-warnings` (type imports precede regular imports from the same module; co-locate shared state in route components to avoid hook cycles).
+- UI conventions: header refresh buttons are icon-only (`variant="outline" size="icon"`) wrapped in `<TooltipHelper content="Refresh">`; tmux header actions are icon-only ghost buttons with tooltips; tmux-scoped dialogs use `min-h-[24rem] max-h-[88vh] sm:min-h-[38rem] sm:max-w-6xl`.
 - Keep names descriptive (`SessionListPanel.tsx`, `service_test.go`) and changes focused.
 
 ## Testing Guidelines
@@ -47,8 +49,8 @@
 
 ## SDLC Workflow & Local Workspace (Faber Harness)
 - Sentinel uses the `faber` managed harness tracked in `.faber.json` (verify with `faber check .`, evolve managed skills/scripts with `faber update . --dry-run`).
-- **Canonical SDLC skills (`.agents/skills/sdlc-*`):** `sdlc-specify`, `sdlc-research`, `sdlc-plan`, `sdlc-implement`, `sdlc-review`, and `sdlc-docs`.
-- **Versioned history vs living truth:** point-in-time specs/plans/reviews live in `specs/{YYYY-MM}/{DD}-{slug}/` (text-only, no binary media); living documentation lives in `docs/`.
+- **Canonical SDLC skills (`.agents/skills/sdlc-*`):** `sdlc-specify`, `sdlc-research`, `sdlc-plan`, `sdlc-implement`, `sdlc-review`, `sdlc-docs`, plus optional read-only `sdlc-preview` (disposable offline HTML previews in `.work/tmp/previews/` with mandatory Markdown Sync-Back) and `sdlc-challenge` (bounded adversarial consensus for pre-implementation One-Way Doors).
+- **Versioned history vs living truth:** point-in-time specs/plans/reviews live in `specs/{YYYY-MM}/{DD}-{slug}/` (text-only, no binary media or HTML previews); living documentation lives in `docs/`.
 - **Unified local gitignored workspace (`.work/`):** `.work/tmp/` holds disposable logs, coverage, showcase captures, and previews (wiped by `make clean`); `.work/refs/` holds external read-only references (preserved by `make clean`); `.work/notes/` holds optional personal scratchpads (preserved by `make clean`, never written by skills or cited in `docs/`).
 
 ## Commit & Pull Request Guidelines

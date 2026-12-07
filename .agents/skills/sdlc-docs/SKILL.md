@@ -3,7 +3,7 @@ name: sdlc-docs
 description: Synchronizes living documentation in docs/ (Docsify + Mermaid), docs/adr/, and README.md with actual code behavior and validates with make docs-check. Use after finishing milestones or initiatives that change architecture, CLI, API, configuration, or contracts.
 metadata:
   author: faber
-  version: "1.3.0"
+  version: "1.4.0"
 ---
 
 # SDLC Docs
@@ -30,7 +30,7 @@ When invoking this skill:
 
 - **Text and Mermaid first:** prefer Mermaid diagrams for architecture, workflows, states, and sequences so PR diffs stay reviewable with zero binary bloat in Git history.
 - **Durable images only under `docs/assets/<topic>/`:** when a real screenshot or permanent visual asset is indispensable in living docs, store it exclusively under `docs/assets/<topic>/` with a descriptive `kebab-case` filename and optimized size, referenced via relative path.
-- **Never under `specs/`:** binary media is prohibited under `specs/` (blocked by `specs-no-binaries` in `faber check`). Ephemeral debug or visual-check captures belong in `.work/tmp/previews/` (gitignored and cleaned by `make clean`).
+- **Never under `specs/` or from prototypes:** binary media and HTML previews (`.html`, `.htm`) are prohibited under `specs/` (blocked by `specs-no-binaries` in `faber check`). Disposable previews under `.work/tmp/previews/` are never promoted to `docs/`; durable visuals in `docs/assets/<topic>/` come only from the implemented system.
 
 ## Mermaid Convention for Docsify and GitHub
 

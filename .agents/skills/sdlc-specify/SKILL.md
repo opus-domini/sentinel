@@ -3,7 +3,7 @@ name: sdlc-specify
 description: Produces a technical and functional specification grounded in evidence from the current repository and saves it to specs/{YYYY-MM}/{DD}-{slug}/spec.md. Use at the start of an initiative to align problem, scope, non-goals, requirements, BDD/EARS acceptance criteria, and risks before technical planning.
 metadata:
   author: faber
-  version: "1.2.0"
+  version: "1.3.0"
 ---
 
 # SDLC Specify
@@ -22,7 +22,8 @@ When invoking this skill:
 - explicitly classify the **proportionality track** (`fast`, `standard`, or `architectural`) and recommend simplifying when the problem does not warrant the full flow;
 - separate **what and why** (this skill) from **step-by-step implementation design** (`sdlc-plan`);
 - write testable acceptance criteria in **BDD (`Given/When/Then`)** or **EARS (`When <trigger>, the system shall <behavior>`)**;
-- save `specs/{YYYY-MM}/{DD}-{slug}/spec.md` as plain text and Mermaid only (never commit binary media under `specs/`);
+- save `specs/{YYYY-MM}/{DD}-{slug}/spec.md` as plain text and Mermaid only (never commit binary media or HTML previews under `specs/`);
+- when visual UX or flow inspection helps before Gate #1, optionally invoke `sdlc-preview` (isolated from `spec.md`) and sync accepted decisions back into `spec.md` before gate sign-off;
 - do not modify product code or `docs/`;
 - do not create commits, branches, or pushes.
 

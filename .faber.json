@@ -16,14 +16,18 @@
     ]
   },
   "managed_files": {
-    ".agents/skills/sdlc-docs/SKILL.md": "sha256:8c845170b5056722b7f8b5ece8640851f4ed9d554f607b917687534d01940eb7",
-    ".agents/skills/sdlc-implement/SKILL.md": "sha256:575f9b0df4e104f078a1769a6f016d80463f87955c711c12afb941905f83933e",
-    ".agents/skills/sdlc-plan/SKILL.md": "sha256:e1dbfb35b87b5d9326d73482993afbcc71a8442de9cac57dce8ebc3da1edcdcf",
-    ".agents/skills/sdlc-research/SKILL.md": "sha256:c386615979c19a1ce355135fab879af6accd14190e4afc2a9f879ecb06dacabd",
+    ".agents/skills/sdlc-challenge/SKILL.md": "sha256:43b625c6e77d732ccc966fbc889c2a33774a66d69911a53fe3fa11eda2e93550",
+    ".agents/skills/sdlc-docs/SKILL.md": "sha256:d3fb5308a70dd4659313c081fd59bd335641ecc8d900c62d29beb68e7bbb6986",
+    ".agents/skills/sdlc-implement/SKILL.md": "sha256:f453df38335e1d99b40d3ca3529c8cf5fe66b66400636b46664e23e56e464755",
+    ".agents/skills/sdlc-plan/SKILL.md": "sha256:4259c18529a809d89403a49f8d47e92630045202891ed7df82907971296087b5",
+    ".agents/skills/sdlc-preview/SKILL.md": "sha256:49a2f08b1f8bc080fc61a07fe40a732534aec3cd13405e33f36934037e1d618f",
+    ".agents/skills/sdlc-preview/assets/preview-shell.html": "sha256:82c52aa68a112a7309b27e606c1ac88de3aceebaf3e810c08eb7f5428fe8f3cd",
+    ".agents/skills/sdlc-preview/scripts/check-preview.sh": "sha256:fd8b4f119f52a1944542b25dd5e3102446a945b2c1bab12f0cd15fcfe91ae2cd",
+    ".agents/skills/sdlc-research/SKILL.md": "sha256:53445a6ba7b01d1b36f135fba41cb0c43b8b78865b4cd8b7571dda900969fd88",
     ".agents/skills/sdlc-review/SKILL.md": "sha256:018bb2d10099e18803c47bbb332320ae47217f7ac71aa0e674c7621d5efbfcd5",
-    ".agents/skills/sdlc-specify/SKILL.md": "sha256:a579a08bfacb0459db29cd56605bcc9f5fbc3d54a5045e623d559a8908bd2be3",
+    ".agents/skills/sdlc-specify/SKILL.md": "sha256:cef9d74f725b6c8596e00552894dbededa59f7d5989e0635b6a9f4bc3617f767",
     "internal/contract/docs_test.go": "sha256:90fe8f28338603ab5e6f8ab515162fbc2e7c6cbc7973f4f83847686af214c7a9",
     "scripts/go-test-nonempty.sh": "sha256:2c40f2e36ec5da9cc57fc227f8ba3e66c506e565d5a40780018b0c9011e9d9a0",
-    "specs/README.md": "sha256:f7260c9f3e86f8e0c48fdff82c080febf69dab889422519b3169a5e0817ef182"
+    "specs/README.md": "sha256:3037ead31f7138c43026f939ba821d1882d727d55d8b1225de9bea2db418a5b1"
   }
 }

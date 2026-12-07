@@ -3,7 +3,7 @@ name: sdlc-research
 description: Produces a formal comparative analysis of external references (repositories, docs, RFCs, specs) against the current codebase and saves it to specs/{YYYY-MM}/{DD}-{slug}/research.md. Use when an initiative needs technical benchmarking or comparison with external patterns before specifying or planning.
 metadata:
   author: faber
-  version: "1.2.0"
+  version: "1.3.0"
 ---
 
 # SDLC Research
@@ -22,7 +22,8 @@ When invoking this skill:
 - separate external facts, local repository facts, trade-offs, and recommendations clearly;
 - store cloned reference repositories and local source summaries exclusively under `.work/refs/` (always gitignored and preserved by `make clean`);
 - place disposable analysis scripts or temporary outputs exclusively under `.work/tmp/` (cleaned by `make clean`);
-- save the report as plain text and Mermaid only in `specs/{YYYY-MM}/{DD}-{slug}/research.md` (no binary media);
+- save the report as plain text and Mermaid only in `specs/{YYYY-MM}/{DD}-{slug}/research.md` (no binary media or HTML previews);
+- when competing architectures or One-Way Doors remain genuinely contested before locking Section 7 Recommendations, optionally invoke `sdlc-challenge` and distill its Decision Block into Sections 5 and 7;
 - never commit `.work/`;
 - do not modify source code, `docs/`, commits, or branches.
 
