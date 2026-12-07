@@ -197,10 +197,11 @@ main.hidden {
 
 .sidebar > h1 .app-name-link img {
   display: block;
-  height: 30px;
+  height: 28px;
   width: auto;
-  max-width: 100%;
+  max-width: 156px;
   object-fit: contain;
+  object-position: left center;
   transition: opacity 0.15s ease;
 }
 
