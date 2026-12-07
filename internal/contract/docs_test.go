@@ -14,10 +14,15 @@ var sidebarLinkRe = regexp.MustCompile(`\[[^\]]+\]\(([^)]+)\)`)
 
 func TestDocsSidebar(t *testing.T) {
 	const docsRoot = "../../docs"
-	sidebarPath := filepath.Join(docsRoot, "_sidebar.md")
-	sidebar, err := os.ReadFile(sidebarPath)
+	docsFS, err := os.OpenRoot(docsRoot)
 	if err != nil {
-		t.Fatalf("missing sidebar file %s: %v", sidebarPath, err)
+		t.Fatalf("open docs root %s: %v", docsRoot, err)
+	}
+	defer func() { _ = docsFS.Close() }()
+
+	sidebar, err := docsFS.ReadFile("_sidebar.md")
+	if err != nil {
+		t.Fatalf("missing sidebar file %s: %v", filepath.Join(docsRoot, "_sidebar.md"), err)
 	}
 
 	referenced := map[string]bool{
@@ -43,10 +48,10 @@ func TestDocsSidebar(t *testing.T) {
 		if strings.HasSuffix(rel, "/") {
 			rel += "README.md"
 		}
-		target := filepath.Join(docsRoot, filepath.FromSlash(rel))
+		target := filepath.FromSlash(rel)
 		checked++
-		if info, statErr := os.Stat(target); statErr != nil || info.IsDir() {
-			t.Errorf("sidebar link %s points to missing file %s", match[1], target)
+		if info, statErr := docsFS.Stat(target); statErr != nil || info.IsDir() {
+			t.Errorf("sidebar link %s points to missing file %s", match[1], filepath.Join(docsRoot, target))
 			continue
 		}
 		referenced[filepath.ToSlash(filepath.Clean(rel))] = true
@@ -55,26 +60,21 @@ func TestDocsSidebar(t *testing.T) {
 		t.Fatal("sidebar has no resolvable links")
 	}
 
-	err = filepath.WalkDir(docsRoot, func(path string, d fs.DirEntry, walkErr error) error {
+	err = fs.WalkDir(docsFS.FS(), ".", func(relPath string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
-		rel, relErr := filepath.Rel(docsRoot, path)
-		if relErr != nil {
-			return relErr
-		}
-		relSlash := filepath.ToSlash(rel)
 		if d.IsDir() {
-			if relSlash == "assets" {
-				return filepath.SkipDir
+			if relPath == "assets" {
+				return fs.SkipDir
 			}
 			return nil
 		}
 		if !strings.HasSuffix(d.Name(), ".md") {
 			return nil
 		}
-		if !referenced[relSlash] {
-			t.Errorf("docs page %s is orphaned (not linked in docs/_sidebar.md)", relSlash)
+		if !referenced[relPath] {
+			t.Errorf("docs page %s is orphaned (not linked in docs/_sidebar.md)", relPath)
 		}
 		return nil
 	})

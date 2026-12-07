@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "faber_version": "dev",
+  "faber_version": "0.1.0",
   "project": {
     "name": "sentinel",
     "module": "github.com/opus-domini/sentinel",
@@ -22,7 +22,7 @@
     ".agents/skills/sdlc-research/SKILL.md": "sha256:c386615979c19a1ce355135fab879af6accd14190e4afc2a9f879ecb06dacabd",
     ".agents/skills/sdlc-review/SKILL.md": "sha256:018bb2d10099e18803c47bbb332320ae47217f7ac71aa0e674c7621d5efbfcd5",
     ".agents/skills/sdlc-specify/SKILL.md": "sha256:a579a08bfacb0459db29cd56605bcc9f5fbc3d54a5045e623d559a8908bd2be3",
-    "internal/contract/docs_test.go": "sha256:623645347655228e117729126f23e1196adbecae072e69569fbe7afeb22e730f",
+    "internal/contract/docs_test.go": "sha256:763e19ba566e37e6826d60ffe9a64e758e1a8f8c2ea06c50cbe3a567fbf24323",
     "scripts/go-test-nonempty.sh": "sha256:2c40f2e36ec5da9cc57fc227f8ba3e66c506e565d5a40780018b0c9011e9d9a0",
     "specs/README.md": "sha256:f7260c9f3e86f8e0c48fdff82c080febf69dab889422519b3169a5e0817ef182"
   }
