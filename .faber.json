@@ -18,14 +18,14 @@
   "managed_files": {
     ".agents/skills/sdlc-challenge/SKILL.md": "sha256:43b625c6e77d732ccc966fbc889c2a33774a66d69911a53fe3fa11eda2e93550",
     ".agents/skills/sdlc-docs/SKILL.md": "sha256:d3fb5308a70dd4659313c081fd59bd335641ecc8d900c62d29beb68e7bbb6986",
-    ".agents/skills/sdlc-implement/SKILL.md": "sha256:f453df38335e1d99b40d3ca3529c8cf5fe66b66400636b46664e23e56e464755",
-    ".agents/skills/sdlc-plan/SKILL.md": "sha256:4259c18529a809d89403a49f8d47e92630045202891ed7df82907971296087b5",
+    ".agents/skills/sdlc-implement/SKILL.md": "sha256:d70a7f65c59ac37feeb51c30fa21426d4e0c46da8255ca0e42eb2fa4634c1b73",
+    ".agents/skills/sdlc-plan/SKILL.md": "sha256:eab05ceaf174e90493d0c78d1afa3e2bd460a6e9044d0d04d6a48874995ab314",
     ".agents/skills/sdlc-preview/SKILL.md": "sha256:49a2f08b1f8bc080fc61a07fe40a732534aec3cd13405e33f36934037e1d618f",
     ".agents/skills/sdlc-preview/assets/preview-shell.html": "sha256:82c52aa68a112a7309b27e606c1ac88de3aceebaf3e810c08eb7f5428fe8f3cd",
     ".agents/skills/sdlc-preview/scripts/check-preview.sh": "sha256:fd8b4f119f52a1944542b25dd5e3102446a945b2c1bab12f0cd15fcfe91ae2cd",
     ".agents/skills/sdlc-research/SKILL.md": "sha256:53445a6ba7b01d1b36f135fba41cb0c43b8b78865b4cd8b7571dda900969fd88",
-    ".agents/skills/sdlc-review/SKILL.md": "sha256:018bb2d10099e18803c47bbb332320ae47217f7ac71aa0e674c7621d5efbfcd5",
-    ".agents/skills/sdlc-specify/SKILL.md": "sha256:cef9d74f725b6c8596e00552894dbededa59f7d5989e0635b6a9f4bc3617f767",
+    ".agents/skills/sdlc-review/SKILL.md": "sha256:459748acaab3e98478e1392b31c9ac07b4d1ff96d2c4a95185cafc2e6b84b78c",
+    ".agents/skills/sdlc-specify/SKILL.md": "sha256:b32cdce8e47490571ee2d51f1ba87705f9601a99ba82fd3c724a390371e710e1",
     "internal/contract/docs_test.go": "sha256:90fe8f28338603ab5e6f8ab515162fbc2e7c6cbc7973f4f83847686af214c7a9",
     "scripts/go-test-nonempty.sh": "sha256:2c40f2e36ec5da9cc57fc227f8ba3e66c506e565d5a40780018b0c9011e9d9a0",
     "specs/README.md": "sha256:3037ead31f7138c43026f939ba821d1882d727d55d8b1225de9bea2db418a5b1"

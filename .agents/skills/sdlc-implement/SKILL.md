@@ -3,7 +3,7 @@ name: sdlc-implement
 description: Executes an approved specs/{YYYY-MM}/{DD}-{slug}/plan.md milestone by milestone on a dedicated branch, requiring real evidence for every checkbox, CI gates, post-review remediation, and exactly one local Conventional Commit per validated milestone. Use when a plan is approved for implementation or when remediating findings from review.md.
 metadata:
   author: faber
-  version: "1.3.0"
+  version: "1.4.0"
 ---
 
 # SDLC Implement
@@ -28,6 +28,7 @@ When invoking this skill:
 ## Anti-Test-Theater Rule
 
 - Write tests that prove observable invariants, contracts, error paths, negative cases, and real edge cases.
+- Place a `// AC-xx: <short title>` comment directly above each test function or `t.Run` subtest that proves an acceptance criterion from `spec.md`.
 - For parsers, normalizers, validators, and security-sensitive paths, add native Go `Fuzz*` targets with a clean seed corpus.
 - Never write hollow tests solely to raise line coverage: no `_ = fn()`, no getter/setter-only tests, and no mocks that merely mirror the implementation.
 
@@ -51,9 +52,10 @@ git worktree remove ../.worktrees/<repo>/<slug>
 ## Required Preflight
 
 1. Resolve `plan.md` and read it to EOF.
-2. Verify the target branch in the plan; if currently on `main` and the plan requires a feature branch, create it before the first edit.
-3. Confirm real `Makefile` targets and verify `scripts/go-test-nonempty.sh` exists.
-4. Check for factual drift between the plan and current code; if found, update the plan description while preserving WBS IDs and recording the technical reason.
+2. Verify that a baseline commit exists (`git rev-parse --verify HEAD`, and `git rev-parse --verify main` when branching from `main`). If the repository has no commits yet (for example, a freshly scaffolded repo before its baseline commit), **stop immediately without creating a branch or editing files** and ask the human to run `make tidy && make ci-fast` and commit the baseline first. Never auto-commit the scaffold on the human's behalf.
+3. Verify the target branch in the plan; if currently on `main` and the plan requires a feature branch, create it before the first edit.
+4. Confirm real `Makefile` targets and verify `scripts/go-test-nonempty.sh` exists.
+5. Check for factual drift between the plan and current code; if found, update the plan description while preserving WBS IDs and recording the technical reason.
 
 ## Milestone-by-Milestone Execution
 
@@ -61,7 +63,7 @@ For each milestone (`M01`, `M02`, ...):
 
 1. **Implement tasks:** execute each task in order, keeping the codebase compilable and cohesive. Disposable scripts or ad-hoc benchmarks belong in `.work/tmp/bench/` (never at repo root or under `scripts/`).
 2. **Run validations:**
-   - execute each named test via `scripts/go-test-nonempty.sh <TestName> -run '^<TestName>$' <package>`;
+   - execute each named test via `scripts/go-test-nonempty.sh <TestName> -run '^<TestName>$' <package>` and record the command output as concise evidence in `plan.md`;
    - verify BDD/EARS scenarios and run `make fuzz` whenever parsers or validators change.
 3. **Close the milestone:**
    - inspect `git diff --check` and `git status --short`;

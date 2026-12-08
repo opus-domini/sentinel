@@ -53,5 +53,8 @@
 !/.agents/skills
 !/.agents/skills/sdlc-*
 !/.agents/skills/sdlc-*/**
+!/.claude
+!/.claude/skills
+!/.claude/skills/sdlc-*
 !/specs
 !/specs/**/*
