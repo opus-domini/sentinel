@@ -1,6 +1,6 @@
 /* Faber Docsify native search plugin v2 (two-level index discovery, bounded concurrency, quota-safe cache & ADR ranking) */
 (function () {
-  const INDEX_VERSION = 2;
+  const INDEX_VERSION = 3;
   const MAX_RESULTS = 12;
   const CONCURRENCY = 6;
   const LAZY_CHILD_THRESHOLD = 30;
@@ -51,14 +51,17 @@
   }
 
   function cleanInlineMarkdown(text) {
+    // Protect code spans first so `<placeholder>` and `snake_case` survive tag and emphasis stripping.
+    const code = [];
     return String(text || '')
+      .replace(/`([^`]*)`/g, (_, c) => '\u0000' + (code.push(c) - 1) + '\u0000')
       .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
       .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
       .replace(/<[^>]+>/g, ' ')
-      .replace(/`([^`]*)`/g, '$1')
       .replace(/(\*\*|__)(.*?)\1/g, '$2')
       .replace(/(\*|_)(.*?)\1/g, '$2')
       .replace(/~~(.*?)~~/g, '$1')
+      .replace(/\u0000(\d+)\u0000/g, (_, i) => code[Number(i)])
       .replace(/\s+/g, ' ')
       .trim();
   }
@@ -319,7 +322,8 @@
               }
             }
             currentTitle = cleanHeading;
-            currentSlug = slugify(cleanHeading);
+            // Docsify slugifies the HTML-escaped heading text (`&` -> `amp`, `<pkg>` -> `ltpkggt`).
+            currentSlug = slugify(escapeHTML(cleanHeading));
             continue;
           }
         }
@@ -335,6 +339,11 @@
       }
     }
 
+    // Docsify's slugify keeps a global duplicate counter that it clears only after its own
+    // compile; reset it so the next page render does not emit ids like `_2-decision-1`.
+    if (window.Docsify && window.Docsify.slugify && typeof window.Docsify.slugify.clear === 'function') {
+      window.Docsify.slugify.clear();
+    }
     return entries;
   }
 

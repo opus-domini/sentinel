@@ -174,7 +174,7 @@ main.hidden {
   overflow-y: auto;
   padding: 0 0 2.5rem;
   transform: translateX(0);
-  transition: transform 0.22s ease;
+  transition: transform 0.22s ease, visibility 0s linear 0s;
 }
 
 .sidebar > h1 {
@@ -634,6 +634,8 @@ main.hidden {
 
 body.close .sidebar {
   transform: translateX(-100%);
+  visibility: hidden;
+  transition: transform 0.22s ease, visibility 0s linear 0.22s;
 }
 
 body.close .content {
@@ -666,7 +668,7 @@ body.close .sidebar-toggle {
   font-weight: 650;
   letter-spacing: -0.024em;
   line-height: 1.28;
-  scroll-margin-top: 1.5rem;
+  scroll-margin-top: var(--faber-anchor-offset, 1.5rem);
 }
 
 .markdown-section h1 {
@@ -808,6 +810,7 @@ body.close .sidebar-toggle {
 .markdown-section code {
   font-family: var(--font-mono);
   font-size: 0.84em;
+  font-variant-ligatures: none;
 }
 
 .markdown-section :not(pre) > code {
@@ -816,6 +819,47 @@ body.close .sidebar-toggle {
   background: rgba(148, 163, 184, 0.11);
   border: 1px solid rgba(148, 163, 184, 0.14);
   color: #e2e8f0;
+}
+
+/* Inline code pills: a short token (flag, path, command) that does not fit moves to the next line as one unit instead
+   of splitting at '-' or '/'; a token longer than its line or cell still wraps inside its pill. :where() keeps this
+   base rule at low specificity so the heading and table rules can refine it. */
+.markdown-section :where(p, li, blockquote, .adr-meta-note, .code-glue) > code,
+.markdown-section :where(p, li, .code-glue) > :where(strong, em, a) > code,
+.markdown-section :where(table:not(.adr-catalog-table)) :where(td, th) > code,
+.markdown-section :where(table:not(.adr-catalog-table)) :where(td, th) > :where(strong, em, a) > code,
+.markdown-section :where(h1, h2, h3, h4) code {
+  display: inline-block;
+  max-width: 100%;
+  line-height: 1.5;
+}
+
+/* Heading pills keep the heading's tight line spacing. */
+.markdown-section :is(h1, h2, h3, h4) code {
+  line-height: 1.1;
+}
+
+/* Prose wraps an over-long token anywhere; table cells and headings keep their own wrap rules. */
+.markdown-section :is(p, li, blockquote, .adr-meta-note) > code,
+.markdown-section :is(p, li) > :is(strong, em, a) > code,
+.markdown-section :is(p, li, blockquote, .adr-meta-note) > .code-glue code {
+  overflow-wrap: anywhere;
+}
+
+/* A line may wrap right before or after an inline-block pill, so copy-code.js wraps a pill and its adjacent
+   punctuation ('(', ',', '.', ')') in .code-glue to keep them on one line. */
+.markdown-section .code-glue {
+  white-space: nowrap;
+}
+
+.markdown-section .code-glue code {
+  white-space: normal;
+}
+
+/* Outside tables, leave room on a full-width pill's line for its glued punctuation (--glue-chars, set by
+   copy-code.js, at about 0.4em of the pill font each); table cells already size to fit the glued span. */
+.markdown-section :is(p, li, blockquote, .adr-meta-note, h1, h2, h3, h4) .code-glue code {
+  max-width: calc(100% - var(--glue-chars, 0) * 0.4em);
 }
 
 /* Code blocks & native header + copy button */
@@ -879,6 +923,14 @@ body.close .sidebar-toggle {
   tab-size: 4;
 }
 
+/* Wide screens: soft-wrap sample-output rows wider than the column, as a terminal does, instead of clipping them
+   behind a thin scrollbar. Narrower screens keep horizontal scrolling so directory trees stay aligned. */
+@media (min-width: 1240px) {
+  .markdown-section pre[data-lang="text"] > code {
+    white-space: pre-wrap;
+  }
+}
+
 .code-copy-btn {
   display: inline-flex;
   align-items: center;
@@ -935,7 +987,7 @@ body.close .sidebar-toggle {
 .token.prolog,
 .token.doctype,
 .token.cdata {
-  color: #64748b;
+  color: #7c8aa5;
   font-style: italic;
 }
 
@@ -1042,8 +1094,43 @@ body.close .sidebar-toggle {
   overflow-wrap: anywhere;
 }
 
+/* First-column keys (commands, rule IDs, skill names) stay on one line; the column widens to fit them. */
+.markdown-section td:first-child code {
+  max-width: none;
+  white-space: nowrap;
+}
+
+/* Wide desktop: give narrow columns a floor and keep table code tokens whole. Unlike anywhere, break-word does not shrink
+   a column's min-content width, so the auto layout widens columns to fit test names and paths instead of splitting them. */
+@media (min-width: 1280px) {
+  .markdown-section table:not(.adr-catalog-table) td {
+    min-width: 7.5rem;
+  }
+
+  .markdown-section td:not(:first-child) code {
+    overflow-wrap: break-word;
+  }
+}
+
+/* Tablet and split-window widths: a table wider than the column scrolls inside its own box instead of the page,
+   so table code can use break-word, which keeps each column at least as wide as its longest word. A table narrower
+   than the column shrinks its frame to its content instead of leaving an empty strip inside the border. */
+@media (min-width: 769px) and (max-width: 1279px) {
+  .markdown-section table:not(.adr-catalog-table) {
+    display: block;
+    overflow-x: auto;
+    width: max-content;
+    max-width: 100%;
+  }
+
+  .markdown-section td:not(:first-child) code {
+    overflow-wrap: break-word;
+  }
+}
+
+/* Above mobile, a cell holding a single link (page or ADR names in routing tables) keeps it on one line. */
 @media (min-width: 769px) {
-  .markdown-section td:first-child code {
+  .markdown-section table:not(.adr-catalog-table) td:last-child > a:only-child {
     white-space: nowrap;
   }
 }
@@ -1846,6 +1933,11 @@ body.close .sidebar-toggle {
   color: var(--text);
 }
 
+/* adr.js wraps ISO dates in the note in <time> so '2026-12-07' does not split at a hyphen. */
+.adr-meta-note time {
+  white-space: nowrap;
+}
+
 .adr-meta-extras {
   margin-top: 0.7rem;
   padding-top: 0.65rem;
@@ -1967,82 +2059,8 @@ body.close .sidebar-toggle {
   font-size: 0.84rem;
 }
 
-/* Responsive mobile drawer (Docsify inverts body.close on small viewports) */
-@media (max-width: 768px) {
-  .sidebar {
-    transform: translateX(-100%);
-    box-shadow: none;
-  }
-
-  .content {
-    margin-left: 0;
-  }
-
-  .sidebar-toggle {
-    top: 0.75rem;
-    left: 0.75rem;
-  }
-
-  body.close .sidebar {
-    transform: translateX(0);
-    box-shadow: 0 20px 55px rgba(0, 0, 0, 0.72);
-  }
-
-  body.close .sidebar-toggle {
-    left: min(calc(var(--sidebar-width) + 0.6rem), calc(100vw - 2.9rem));
-  }
-
-  .github-corner svg {
-    width: 48px;
-    height: 48px;
-  }
-
-  .markdown-section {
-    padding: 3.5rem 1.25rem 3.5rem;
-  }
-
-  .markdown-section h1 {
-    font-size: 1.65rem;
-  }
-
-  .markdown-section h1 code {
-    display: inline-block;
-    max-width: 100%;
-    font-size: 0.82em;
-    overflow-wrap: break-word;
-    vertical-align: baseline;
-  }
-
-  .markdown-section h2 {
-    font-size: 1.22rem;
-  }
-
-  .markdown-section table {
-    display: block;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .adr-toolbar-top {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .adr-sort-btn {
-    justify-content: center;
-  }
-
-  .adr-status-pills {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    padding-bottom: 0.15rem;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .adr-status-pill {
-    flex-shrink: 0;
-  }
-
+/* ADR catalog cards: the 654px table no longer fits beside the fixed sidebar below about 1080px. */
+@media (max-width: 1080px) {
   .markdown-section table.adr-catalog-table {
     display: block;
     overflow: visible;
@@ -2141,6 +2159,122 @@ body.close .sidebar-toggle {
   .markdown-section table.adr-catalog-table td.adr-col-rel.adr-col-empty {
     display: none;
   }
+}
+
+/* Responsive mobile drawer (Docsify inverts body.close on small viewports) */
+@media (max-width: 768px) {
+  .sidebar {
+    transform: translateX(-100%);
+    box-shadow: none;
+    visibility: hidden;
+    transition: transform 0.22s ease, visibility 0s linear 0.22s;
+  }
+
+  .content {
+    margin-left: 0;
+  }
+
+  .sidebar-toggle {
+    top: 0.75rem;
+    left: 0.75rem;
+  }
+
+  body.close .sidebar {
+    transform: translateX(0);
+    box-shadow: 0 20px 55px rgba(0, 0, 0, 0.72);
+    visibility: visible;
+    transition: transform 0.22s ease, visibility 0s linear 0s;
+  }
+
+  body.close .sidebar-toggle {
+    left: min(calc(var(--sidebar-width) + 0.6rem), calc(100vw - 2.9rem));
+  }
+
+  .github-corner {
+    position: absolute;
+  }
+
+  .github-corner svg {
+    width: 48px;
+    height: 48px;
+  }
+
+  .markdown-section {
+    padding: 3.5rem 1.25rem 3.5rem;
+  }
+
+  .markdown-section h1 {
+    font-size: 1.65rem;
+  }
+
+  .markdown-section h1 code {
+    font-size: 0.82em;
+  }
+
+  .markdown-section h2 {
+    font-size: 1.22rem;
+  }
+
+  .markdown-section table {
+    display: block;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Stack each row (key first, then each remaining cell) instead of crushing or hiding columns off-screen. In
+     tables of 3+ columns, copy-code.js labels every non-key cell with its column header (data-label). */
+  .markdown-section table:not(.adr-catalog-table),
+  .markdown-section table:not(.adr-catalog-table) :is(tbody, tr, td) {
+    display: block;
+  }
+
+  .markdown-section table:not(.adr-catalog-table) thead {
+    display: none;
+  }
+
+  .markdown-section table:not(.adr-catalog-table) td:not(:last-child) {
+    padding-bottom: 0.25rem;
+    border-bottom: 0;
+  }
+
+  .markdown-section table:not(.adr-catalog-table) td + td {
+    padding-top: 0.25rem;
+  }
+
+  .markdown-section table:not(.adr-catalog-table) td:first-child code {
+    max-width: 100%;
+    white-space: normal;
+  }
+
+  /* Header text keeps its case: headers can hold case-sensitive tokens such as `--json` or `go.mod`. */
+  .markdown-section table:not(.adr-catalog-table) td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 0.15rem;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+
+  .adr-toolbar-top {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .adr-sort-btn {
+    justify-content: center;
+  }
+
+  .adr-status-pills {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 0.15rem;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .adr-status-pill {
+    flex-shrink: 0;
+  }
 
   .adr-window-bar {
     flex-direction: column;
@@ -2175,4 +2309,16 @@ body.close .sidebar-toggle {
   .mermaid-lightbox-bar {
     justify-content: flex-end;
   }
+}
+
+/* Visible keyboard focus for custom controls that suppress the native outline. */
+.sidebar-toggle:focus-visible,
+.code-copy-btn:focus-visible,
+.mermaid-btn:focus-visible,
+.adr-filter-clear:focus-visible,
+.adr-sort-btn:focus-visible,
+.adr-status-pill:focus-visible,
+.adr-action-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }

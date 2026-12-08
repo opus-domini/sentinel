@@ -43,7 +43,7 @@
     const custom = (window.$docsify && window.$docsify.adrI18n) || {};
     const customStatuses = custom.statusNames || {};
     return {
-      filterPlaceholder: custom.filterPlaceholder || 'Filter ADRs by ID, decision, or keyword...',
+      filterPlaceholder: custom.filterPlaceholder || 'Filter by ID or keyword...',
       filterAriaLabel: custom.filterAriaLabel || 'Filter ADRs',
       clearFilter: custom.clearFilter || 'Clear filter',
       allStatuses: custom.allStatuses || 'All',
@@ -649,7 +649,7 @@
     const sortBtn = document.createElement('button');
     sortBtn.type = 'button';
     sortBtn.className = 'adr-sort-btn';
-    sortBtn.setAttribute('aria-label', i18n.sortToggleAriaLabel);
+    sortBtn.title = i18n.sortToggleAriaLabel;
 
     topRow.append(filterWrap, sortBtn);
     toolbar.appendChild(topRow);
@@ -941,7 +941,7 @@
     const sortBtn = document.createElement('button');
     sortBtn.type = 'button';
     sortBtn.className = 'adr-sort-btn';
-    sortBtn.setAttribute('aria-label', i18n.sortToggleAriaLabel);
+    sortBtn.title = i18n.sortToggleAriaLabel;
 
     topRow.append(filterWrap, sortBtn);
     toolbar.appendChild(topRow);
@@ -1089,6 +1089,31 @@
     render();
   }
 
+  // Browsers may wrap an ISO date after a hyphen ('2026-12-' | '07'); wrap each date in the Status note in a
+  // <time> element that theme.css keeps on one line.
+  function keepIsoDatesWhole(root) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    nodes.forEach((node) => {
+      if (node.parentElement && node.parentElement.closest('code')) return;
+      const parts = node.nodeValue.split(/(\d{4}-\d{2}-\d{2})/);
+      if (parts.length === 1) return;
+      const frag = document.createDocumentFragment();
+      parts.forEach((part, i) => {
+        if (i % 2 === 1) {
+          const time = document.createElement('time');
+          time.dateTime = part;
+          time.textContent = part;
+          frag.appendChild(time);
+        } else if (part) {
+          frag.appendChild(document.createTextNode(part));
+        }
+      });
+      node.replaceWith(frag);
+    });
+  }
+
   function parseMetaListItem(li) {
     const clone = li.cloneNode(true);
     let label = '';
@@ -1156,6 +1181,7 @@
       const note = document.createElement('div');
       note.className = 'adr-meta-note';
       note.appendChild(extracted.noteFrag);
+      keepIsoDatesWhole(note);
       card.appendChild(note);
     }
 

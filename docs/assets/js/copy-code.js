@@ -1,4 +1,4 @@
-/* Faber Docsify native copy-code plugin (zero external CDN dependency) */
+/* Faber Docsify native copy-code plugin (zero external CDN dependency), inline-code punctuation glue, and mobile table cell labels */
 (function () {
   const COPY_ICON =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -40,6 +40,60 @@
     return fallbackCopy(text);
   }
 
+  // Inline code pills are inline-blocks (theme.css), and a line may wrap right before or after one, which
+  // strands an opening '(' at a line end or starts a line with ',' or ')'. Wrap each pill and its adjacent
+  // punctuation in a nowrap .code-glue span. Keep the selector in sync with the pill rule in theme.css.
+  const PILL_SELECTOR = [
+    '.markdown-section :is(p, li, blockquote) > code',
+    '.markdown-section :is(p, li) > :is(strong, em, a) > code',
+    '.markdown-section .adr-meta-note > code',
+    '.markdown-section table:not(.adr-catalog-table) :is(td, th) > code',
+    '.markdown-section table:not(.adr-catalog-table) :is(td, th) > :is(strong, em, a) > code',
+    '.markdown-section table.adr-catalog-table td.adr-col-decision a > code',
+    '.markdown-section :is(h1, h2, h3, h4) code'
+  ].join(', ');
+  const LEADING_PUNCT = /[([{"'\u2018\u201c]+$/;
+  const TRAILING_PUNCT = /^[.,;:!?)\]}"'\u2019\u201d]+/;
+
+  function glueCodePunctuation() {
+    document.querySelectorAll(PILL_SELECTOR).forEach((code) => {
+      // A link or emphasis that holds only the code moves with it.
+      const parent = code.parentElement;
+      const pill = parent.matches('strong, em, a') && parent.childNodes.length === 1 ? parent : code;
+      if (pill.parentElement.classList.contains('code-glue')) return;
+
+      const prev = pill.previousSibling;
+      const next = pill.nextSibling;
+      const lead = prev && prev.nodeType === Node.TEXT_NODE ? LEADING_PUNCT.exec(prev.data) : null;
+      const trail = next && next.nodeType === Node.TEXT_NODE ? TRAILING_PUNCT.exec(next.data) : null;
+      if (!lead && !trail) return;
+
+      const glue = document.createElement('span');
+      glue.className = 'code-glue';
+      glue.style.setProperty('--glue-chars', (lead ? lead[0].length : 0) + (trail ? trail[0].length : 0));
+      pill.before(glue);
+      if (lead) glue.append(prev.splitText(prev.data.length - lead[0].length));
+      glue.append(pill);
+      if (trail) {
+        next.splitText(trail[0].length);
+        glue.append(next);
+      }
+    });
+  }
+
+  // Mobile stacks table rows (theme.css); label each non-key cell of a 3+ column table with its column header.
+  function labelTableCells() {
+    document.querySelectorAll('.markdown-section table:not(.adr-catalog-table)').forEach((table) => {
+      const heads = Array.from(table.querySelectorAll('thead th'), (th) => th.textContent.trim());
+      if (heads.length < 3) return;
+      table.querySelectorAll('tbody tr').forEach((tr) => {
+        Array.from(tr.cells).forEach((td, i) => {
+          if (i > 0 && heads[i]) td.setAttribute('data-label', heads[i]);
+        });
+      });
+    });
+  }
+
   function copyCodePlugin(hook) {
     const cfg = (window.$docsify && window.$docsify.copyCode) || {};
     const labels = {
@@ -49,6 +103,12 @@
     };
 
     hook.doneEach(function () {
+      // Next frame: after every plugin's doneEach, so adr.js has built its status note and catalog table.
+      window.requestAnimationFrame(() => {
+        labelTableCells();
+        glueCodePunctuation();
+      });
+
       const blocks = document.querySelectorAll('.markdown-section pre[data-lang]');
       blocks.forEach((pre) => {
         const lang = (pre.getAttribute('data-lang') || '').trim();

@@ -1,8 +1,24 @@
 /* Faber Docsify Mermaid v11 renderer, inline zoom, fullscreen lightbox & anchor re-scroll */
 (function () {
-  window.mermaidReady = import(
-    'https://cdn.jsdelivr.net/npm/mermaid@11.12.0/dist/mermaid.esm.min.mjs'
-  ).then(({ default: mermaid }) => {
+  // Anchor jumps land $docsify.topMargin px below the viewport top; share that offset with
+  // the CSS scroll-margin and the post-render re-scroll so all three agree.
+  const ANCHOR_OFFSET = (window.$docsify && window.$docsify.topMargin) || 24;
+  document.documentElement.style.setProperty('--faber-anchor-offset', ANCHOR_OFFSET + 'px');
+
+  // Wait (at most 3s) for the Inter faces so Mermaid measures labels with the final font.
+  const fontsReady = document.fonts
+    ? Promise.race([
+        Promise.all([
+          document.fonts.load('400 14px "Inter"'),
+          document.fonts.load('600 14px "Inter"')
+        ]),
+        new Promise((resolve) => setTimeout(resolve, 3000))
+      ]).catch(() => undefined)
+    : Promise.resolve();
+  window.mermaidReady = Promise.all([
+    import('https://cdn.jsdelivr.net/npm/mermaid@11.12.0/dist/mermaid.esm.min.mjs'),
+    fontsReady
+  ]).then(([{ default: mermaid }]) => {
     mermaid.initialize({
       startOnLoad: false,
       theme: 'base',
@@ -147,12 +163,15 @@
         tx: 0,
         ty: 0,
         dragging: false,
+        downOnBackdrop: false,
+        moved: false,
         startX: 0,
         startY: 0,
         origTx: 0,
         origTy: 0,
         prevOverflow: ''
       };
+      let opener = null;
 
       function applyTransform() {
         canvas.style.transform =
@@ -196,6 +215,8 @@
         root.hidden = true;
         canvas.innerHTML = '';
         document.body.style.overflow = state.prevOverflow;
+        if (opener && opener.isConnected && typeof opener.focus === 'function') opener.focus();
+        opener = null;
       }
 
       function open(svg) {
@@ -216,6 +237,7 @@
         root.hidden = false;
         state.open = true;
         fitToStage();
+        opener = document.activeElement;
         btnClose.focus();
       }
 
@@ -246,20 +268,29 @@
       stage.addEventListener('pointerdown', (e) => {
         if (!state.open || e.button !== 0) return;
         state.dragging = true;
+        state.downOnBackdrop = e.target === stage;
+        state.moved = false;
         state.startX = e.clientX;
         state.startY = e.clientY;
         state.origTx = state.tx;
         state.origTy = state.ty;
         stage.classList.add('is-dragging');
         if (typeof stage.setPointerCapture === 'function') {
-          stage.setPointerCapture(e.pointerId);
+          try {
+            stage.setPointerCapture(e.pointerId);
+          } catch (_) {}
         }
       });
 
       stage.addEventListener('pointermove', (e) => {
         if (!state.dragging) return;
-        state.tx = state.origTx + (e.clientX - state.startX);
-        state.ty = state.origTy + (e.clientY - state.startY);
+        const dx = e.clientX - state.startX;
+        const dy = e.clientY - state.startY;
+        if (!state.moved && Math.hypot(dx, dy) >= 4) {
+          state.moved = true;
+        }
+        state.tx = state.origTx + dx;
+        state.ty = state.origTy + dy;
         applyTransform();
       });
 
@@ -277,19 +308,62 @@
       stage.addEventListener('pointerup', endDrag);
       stage.addEventListener('pointercancel', endDrag);
 
-      stage.addEventListener('click', (e) => {
-        if (
-          e.target === stage &&
-          Math.abs(e.clientX - state.startX) < 4 &&
-          Math.abs(e.clientY - state.startY) < 4
-        ) {
+      stage.addEventListener('click', () => {
+        const shouldClose = state.open && state.downOnBackdrop && !state.moved;
+        state.downOnBackdrop = false;
+        if (shouldClose) {
           close();
         }
       });
 
+      // Two-finger pinch zooms the canvas; touch-action: none on the stage disables native zoom.
+      const touches = new Map();
+      let pinchDist = 0;
+      let pinchScale = 1;
+      const spread = () => {
+        const [a, b] = Array.from(touches.values());
+        return { d: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
+      };
+      stage.addEventListener('pointerdown', (e) => {
+        if (e.pointerType !== 'touch') return;
+        touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (touches.size === 2) {
+          // Stop the pan but keep the stage's capture on this finger, so its pointerup
+          // reaches the stage (even when lifted over the toolbar) and leaves the Map.
+          state.downOnBackdrop = false;
+          state.moved = true;
+          endDrag();
+          pinchDist = spread().d;
+          pinchScale = state.scale;
+        }
+      });
+      stage.addEventListener('pointermove', (e) => {
+        if (!touches.has(e.pointerId)) return;
+        touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (touches.size === 2 && pinchDist > 0) {
+          const s = spread();
+          zoomAt((pinchScale * s.d) / pinchDist / state.scale, s.cx, s.cy);
+        }
+      });
+      ['pointerup', 'pointercancel'].forEach((type) =>
+        stage.addEventListener(type, (e) => {
+          touches.delete(e.pointerId);
+          if (touches.size < 2) pinchDist = 0;
+        })
+      );
+
+      const focusOrder = [btnOut, btnReset, btnIn, btnClose];
+
       window.addEventListener('keydown', (e) => {
         if (!state.open) return;
-        if (e.key === 'Escape') {
+        if (e.key === 'Tab') {
+          // Keep focus inside the modal, including after a click on the stage moved it to body.
+          e.preventDefault();
+          const i = focusOrder.indexOf(document.activeElement);
+          const step = e.shiftKey ? focusOrder.length - 1 : 1;
+          const next = i === -1 ? (e.shiftKey ? focusOrder.length - 1 : 0) : (i + step) % focusOrder.length;
+          focusOrder[next].focus();
+        } else if (e.key === 'Escape') {
           e.preventDefault();
           close();
         } else if (e.key === '+' || e.key === '=') {
@@ -306,6 +380,19 @@
 
       lightbox = { open, close };
       return lightbox;
+    }
+
+    // Mermaid paints g.clusters before g.edgePaths, so edges entering a subgraph
+    // strike through its title. Re-insert titles above edge paths (still below edge
+    // labels and nodes) so the .cluster-label span background in theme.css masks them.
+    function raiseClusterLabels(diagram) {
+      diagram.querySelectorAll('g.root').forEach((root) => {
+        const edgeLabels = root.querySelector(':scope > g.edgeLabels');
+        if (!edgeLabels) return;
+        root
+          .querySelectorAll(':scope > g.clusters > g.cluster > g.cluster-label')
+          .forEach((label) => root.insertBefore(label, edgeLabels));
+      });
     }
 
     function attachZoomControls(diagram) {
@@ -398,6 +485,15 @@
       toolbar.append(btnOut, btnReset, btnIn, btnExpand);
       diagram.parentNode.insertBefore(frame, diagram);
       frame.append(toolbar, diagram);
+
+      // A diagram wider than its frame (phones) would open on its left edge; start the view
+      // centered on the first node of the palette's `entry` class, where the flow starts.
+      const entry = svg.querySelector('g.node.entry');
+      if (entry && diagram.scrollWidth > diagram.clientWidth) {
+        const d = diagram.getBoundingClientRect();
+        const n = entry.getBoundingClientRect();
+        diagram.scrollLeft = Math.max(0, n.left + n.width / 2 - d.left - diagram.clientWidth / 2);
+      }
     }
 
     function clearAnchorTimer() {
@@ -432,7 +528,7 @@
       target.scrollIntoView({ behavior: 'auto', block: 'start' });
     }
 
-    function schedulePostMermaidAnchorScroll(generation) {
+    function scheduleAnchorRealign(generation) {
       clearAnchorTimer();
       if (!getHashAnchorTarget()) return;
       window.requestAnimationFrame(() => {
@@ -444,7 +540,7 @@
         if (generation !== renderGeneration) return;
         const target = getHashAnchorTarget();
         if (!target) return;
-        if (Math.abs(target.getBoundingClientRect().top - 24) > 24) {
+        if (Math.abs(target.getBoundingClientRect().top - ANCHOR_OFFSET) > 8) {
           target.scrollIntoView({ behavior: 'auto', block: 'start' });
         }
       }, 560);
@@ -452,8 +548,10 @@
 
     hook.doneEach(function () {
       const generation = ++renderGeneration;
-      clearAnchorTimer();
       if (lightbox) lightbox.close();
+      // Content inserted after Docsify's anchor jump (code-block headers, then any diagrams)
+      // pushes the ?id= target down, so re-align it on every render and again after Mermaid.
+      scheduleAnchorRealign(generation);
       const diagrams = [];
       window.mermaidReady
         .then((mermaid) => {
@@ -473,8 +571,9 @@
           ) {
             return mermaid.run({ nodes: diagrams }).then(() => {
               if (generation === renderGeneration) {
+                diagrams.forEach(raiseClusterLabels);
                 diagrams.forEach(attachZoomControls);
-                schedulePostMermaidAnchorScroll(generation);
+                scheduleAnchorRealign(generation);
               }
             });
           }
@@ -482,7 +581,7 @@
         .catch((error) => {
           const renderWasCancelled =
             generation !== renderGeneration ||
-            diagrams.every((diagram) => !diagram.isConnected);
+            (diagrams.length > 0 && diagrams.every((diagram) => !diagram.isConnected));
           if (!renderWasCancelled) {
             console.error('failed to render Mermaid', error);
           }
