@@ -3,7 +3,7 @@ name: sdlc-implement
 description: Executes an approved specs/{YYYY-MM}/{DD}-{slug}/plan.md milestone by milestone on a dedicated branch, requiring real evidence for every checkbox, CI gates, post-review remediation, and exactly one local Conventional Commit per validated milestone. Use when a plan is approved for implementation or when remediating findings from review.md.
 metadata:
   author: faber
-  version: "1.4.0"
+  version: "1.4.1"
 ---
 
 # SDLC Implement
@@ -22,7 +22,7 @@ When invoking this skill:
 - write high-signal behavioral tests alongside every change (Anti-Test-Theater rule below); never comment out, `.Skip`, or weaken assertions to force green builds;
 - mark `[x]` only after real evidence exists and was produced after the last edit;
 - create exactly 1 local Conventional Commit at the close of each fully validated milestone;
-- store logs, temporary scripts, benchmarks, and previews exclusively in `.work/tmp/` (`.work/tmp/logs/`, `.work/tmp/bench/`, `.work/tmp/previews/`); never read `.work/tmp/previews/` as requirements or copy prototype HTML/CSS into production code, and never stage `.work/`, secrets, binary media or HTML previews in `specs/`, or unrelated files;
+- store all local test results (`test-results/`), coverage profiles, logs, temporary scripts, benchmarks, previews, and scratch outputs exclusively under `.work/tmp/` (`.work/tmp/logs/`, `.work/tmp/bench/`, `.work/tmp/previews/`, `.work/tmp/coverage.out`), never at repository root; never read `.work/tmp/previews/` as requirements or copy prototype HTML/CSS into production code, and never stage `.work/`, secrets, binary media or HTML previews in `specs/`, or unrelated files;
 - never run `push`, `amend` on a closed milestone, PR creation, or deployment without explicit instruction.
 
 ## Anti-Test-Theater Rule

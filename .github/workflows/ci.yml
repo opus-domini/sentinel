@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   ci:
-    uses: opus-domini/actions/.github/workflows/ci.yml@fe18d4fdbfe1e3a89fb62e27ffb2b58669b60176
+    uses: opus-domini/actions/.github/workflows/ci.yml@3a033abd46630a69e2d1e68790f6e81b6f2a81b7
     with:
       frontend: true
       frontend-lockfile: web/package-lock.json

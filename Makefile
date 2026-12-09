@@ -21,7 +21,7 @@ DOCS_PORT  ?= 3000
 
 VERSION ?= dev
 LDFLAGS ?= -s -w -X github.com/opus-domini/sentinel/pkg/sentinel.version=$(VERSION)
-COVERAGE_PROFILE ?= $(if $(CI),coverage.txt,.work/tmp/coverage.out)
+COVERAGE_PROFILE ?= .work/tmp/coverage.out
 COVERAGE_PKGS    ?= $(shell $(GOCMD) list ./... | grep -v '/internal/testenv$$' | paste -sd, -)
 COVERAGE_CHECK    = ./scripts/coverage-check.sh
 COVERAGE_MIN     ?= 80
@@ -267,7 +267,7 @@ release-snapshot: check-goreleaser ## Build a local snapshot release (no publish
 .PHONY: clean
 clean: ## Remove build, web and ephemeral .work/tmp artifacts
 	$(GOCMD) clean
-	rm -rf "$(BIN_DIR)" dist .work/tmp "$(COVERAGE_PROFILE)" coverage.txt "$(WEB)/dist"
+	rm -rf "$(BIN_DIR)" dist .work/tmp "$(COVERAGE_PROFILE)" coverage.txt cover.out coverage.out coverage.html test-results "$(WEB)/dist"
 	find internal/ui/dist -mindepth 1 -maxdepth 1 ! -name .gitkeep -exec rm -rf {} +
 
 .PHONY: help

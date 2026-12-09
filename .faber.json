@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "faber_version": "dev",
+  "faber_version": "0.1.3",
   "project": {
     "name": "sentinel",
     "module": "github.com/opus-domini/sentinel",
@@ -18,7 +18,7 @@
   "managed_files": {
     ".agents/skills/sdlc-challenge/SKILL.md": "sha256:43b625c6e77d732ccc966fbc889c2a33774a66d69911a53fe3fa11eda2e93550",
     ".agents/skills/sdlc-docs/SKILL.md": "sha256:d3fb5308a70dd4659313c081fd59bd335641ecc8d900c62d29beb68e7bbb6986",
-    ".agents/skills/sdlc-implement/SKILL.md": "sha256:d70a7f65c59ac37feeb51c30fa21426d4e0c46da8255ca0e42eb2fa4634c1b73",
+    ".agents/skills/sdlc-implement/SKILL.md": "sha256:1c960233fa26e39e53d4f0d26005711d1d4afffaa51c4677bc0e95a0a12133e5",
     ".agents/skills/sdlc-plan/SKILL.md": "sha256:eab05ceaf174e90493d0c78d1afa3e2bd460a6e9044d0d04d6a48874995ab314",
     ".agents/skills/sdlc-preview/SKILL.md": "sha256:49a2f08b1f8bc080fc61a07fe40a732534aec3cd13405e33f36934037e1d618f",
     ".agents/skills/sdlc-preview/assets/preview-shell.html": "sha256:82c52aa68a112a7309b27e606c1ac88de3aceebaf3e810c08eb7f5428fe8f3cd",
@@ -28,6 +28,6 @@
     ".agents/skills/sdlc-specify/SKILL.md": "sha256:b32cdce8e47490571ee2d51f1ba87705f9601a99ba82fd3c724a390371e710e1",
     "internal/contract/docs_test.go": "sha256:90fe8f28338603ab5e6f8ab515162fbc2e7c6cbc7973f4f83847686af214c7a9",
     "scripts/go-test-nonempty.sh": "sha256:2c40f2e36ec5da9cc57fc227f8ba3e66c506e565d5a40780018b0c9011e9d9a0",
-    "specs/README.md": "sha256:3037ead31f7138c43026f939ba821d1882d727d55d8b1225de9bea2db418a5b1"
+    "specs/README.md": "sha256:3b5cb6777fb94309763917c05f6efdc00527ae75124fbc8237b37bd93adbf033"
   }
 }
