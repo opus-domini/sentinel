@@ -3,7 +3,7 @@ name: sdlc-specify
 description: Produces a technical and functional specification grounded in evidence from the current repository and saves it to specs/{YYYY-MM}/{DD}-{slug}/spec.md. Use at the start of an initiative to align problem, scope, non-goals, requirements, BDD/EARS acceptance criteria, and risks before technical planning.
 metadata:
   author: faber
-  version: "1.4.0"
+  version: "1.5.0"
 ---
 
 # SDLC Specify
@@ -42,7 +42,7 @@ Resolution rules (per `specs/README.md`):
 ## Required Workflow
 
 1. **Understand the request:** extract the core problem, affected users/operators, expected value, constraints, and success criteria.
-2. **Audit the current state:** check whether the repository has a baseline commit (`git rev-parse --verify HEAD`). If no commit exists yet, continue drafting `spec.md` (specification does not require a commit) and place a clear warning at the start of the final response asking the human to run `make tidy && make ci-fast` and create the baseline commit (`git add -A && git commit -m "chore: scaffold <name> with faber"`) before `sdlc-implement`. Inspect only the relevant packages, contracts, CLI/API surfaces, configs, and `docs/`. Treat source code as the source of truth when `docs/` diverges.
+2. **Audit the current state:** inspect only the relevant packages, contracts, CLI/API surfaces, configs, and `docs/`. Treat source code as the source of truth when `docs/` diverges.
 3. **Classify the track:**
    - `fast`: small fix or localized tweak; recommend direct execution when there is no architectural ambiguity.
    - `standard`: meaningful feature or change; follows `sdlc-specify` -> `sdlc-plan` -> `sdlc-implement` -> `sdlc-review` -> `sdlc-docs`. For small initiatives (1 to 2 milestones, no package boundary changes), prefer the 4-section **Compact Format** below.

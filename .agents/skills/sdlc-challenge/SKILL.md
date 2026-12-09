@@ -3,7 +3,7 @@ name: sdlc-challenge
 description: Runs a bounded, strictly read-only adversarial review and consensus session on pre-implementation One-Way Door decisions (specs, research comparisons, architecture plans, or ADRs) and distills a compact Decision Block into existing artifacts. Distinct from post-implementation sdlc-review.
 metadata:
   author: faber
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # SDLC Challenge
@@ -20,7 +20,7 @@ This skill is **strictly read-only** over product code, tests, `specs/`, `docs/`
 
 Invoke `sdlc-challenge` only when the decision justifies adversarial overhead:
 
-- **Invoke when >= 1 One-Way Door applies:** public CLI/API or manifest schema break, storage engine or dependency boundary change, security/confinement boundary, or multi-repository `faber update` blast radius.
+- **Invoke when >= 1 One-Way Door applies:** public CLI/API or persisted data/config schema break, storage engine or dependency boundary change, security/confinement boundary, or a change that propagates to other repositories or consumers.
 - **Or when >= 2 High-Tension signals apply:** `architectural`-track Gate #2 or ADR lock-in, competing engineering axes (simplicity vs extensibility, latency vs consistency), or high-risk concurrency/migration design.
 - **Skip explicitly** on `fast`-track fixes, reversible `standard`-track changes, or any question settleable directly by running a test, linter, fuzz target, or benchmark.
 
@@ -67,7 +67,7 @@ When only a single active session is available:
 
 ## Distillation Contract (Decision Block)
 
-Persist outcomes **only** by distilling the block below into Faber's existing canonical slots (`spec.md` Sections 9-10, `research.md` Sections 5 and 7, `plan.md` Section 2, or `docs/adr/NNNN-slug.md` Sections 3-4). Never commit transcripts or `debate.md` to `specs/`.
+Persist outcomes **only** by distilling the block below into the existing canonical slots (`spec.md` Sections 9-10, `research.md` Sections 5 and 7, `plan.md` Section 2, or `docs/adr/NNNN-slug.md` Sections 3-4). Never commit transcripts or `debate.md` to `specs/`.
 
 ```markdown
 ### Adversarial Consensus Summary

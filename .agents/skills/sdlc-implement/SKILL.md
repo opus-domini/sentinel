@@ -3,7 +3,7 @@ name: sdlc-implement
 description: Executes an approved specs/{YYYY-MM}/{DD}-{slug}/plan.md milestone by milestone on a dedicated branch, requiring real evidence for every checkbox, CI gates, post-review remediation, and exactly one local Conventional Commit per validated milestone. Use when a plan is approved for implementation or when remediating findings from review.md.
 metadata:
   author: faber
-  version: "1.4.1"
+  version: "1.5.0"
 ---
 
 # SDLC Implement
@@ -22,13 +22,12 @@ When invoking this skill:
 - write high-signal behavioral tests alongside every change (Anti-Test-Theater rule below); never comment out, `.Skip`, or weaken assertions to force green builds;
 - mark `[x]` only after real evidence exists and was produced after the last edit;
 - create exactly 1 local Conventional Commit at the close of each fully validated milestone;
-- store all local test results (`test-results/`), coverage profiles, logs, temporary scripts, benchmarks, previews, and scratch outputs exclusively under `.work/tmp/` (`.work/tmp/logs/`, `.work/tmp/bench/`, `.work/tmp/previews/`, `.work/tmp/coverage.out`), never at repository root; never read `.work/tmp/previews/` as requirements or copy prototype HTML/CSS into production code, and never stage `.work/`, secrets, binary media or HTML previews in `specs/`, or unrelated files;
+- store logs, coverage profiles, scratch scripts, benchmarks, and previews in gitignored `.work/tmp/`, never at the repository root; never read `.work/tmp/previews/` as requirements or copy prototype HTML/CSS into production code, and never stage `.work/`, secrets, binary media or HTML previews in `specs/`, or unrelated files;
 - never run `push`, `amend` on a closed milestone, PR creation, or deployment without explicit instruction.
 
 ## Anti-Test-Theater Rule
 
 - Write tests that prove observable invariants, contracts, error paths, negative cases, and real edge cases.
-- Place a `// AC-xx: <short title>` comment directly above each test function or `t.Run` subtest that proves an acceptance criterion from `spec.md`.
 - For parsers, normalizers, validators, and security-sensitive paths, add native Go `Fuzz*` targets with a clean seed corpus.
 - Never write hollow tests solely to raise line coverage: no `_ = fn()`, no getter/setter-only tests, and no mocks that merely mirror the implementation.
 
@@ -37,14 +36,14 @@ When invoking this skill:
 Work on the standard local branch when only one task is active. Create a sibling worktree outside the repository root at `../.worktrees/<repo>/<slug>` (**never** inside the repo root, to prevent dirty working trees, accidental `go test ./...` traversal, or linter noise) only when one of these 4 triggers applies:
 
 1. **Parallel execution:** multiple agents or independent workstreams editing the same repository concurrently.
-2. **Active baseline comparison:** side-by-side A/B benchmarking or regression diagnosis against `main`.
+2. **Active baseline comparison:** side-by-side A/B benchmarking or regression diagnosis against the default branch.
 3. **Urgent hotfix or review with a dirty tree:** switching to another branch without disturbing work in progress.
 4. **Clean isolated verification:** building or auditing on a clean checkout without touching local state.
 
 Safe creation and cleanup example:
 
 ```bash
-git worktree add ../.worktrees/<repo>/<slug> -b <branch> main
+git worktree add ../.worktrees/<repo>/<slug> -b <branch> <base>
 # ... validated work ...
 git worktree remove ../.worktrees/<repo>/<slug>
 ```
@@ -52,8 +51,8 @@ git worktree remove ../.worktrees/<repo>/<slug>
 ## Required Preflight
 
 1. Resolve `plan.md` and read it to EOF.
-2. Verify that a baseline commit exists (`git rev-parse --verify HEAD`, and `git rev-parse --verify main` when branching from `main`). If the repository has no commits yet (for example, a freshly scaffolded repo before its baseline commit), **stop immediately without creating a branch or editing files** and ask the human to run `make tidy && make ci-fast` and commit the baseline first. Never auto-commit the scaffold on the human's behalf.
-3. Verify the target branch in the plan; if currently on `main` and the plan requires a feature branch, create it before the first edit.
+2. If `git rev-parse --verify HEAD` fails (no baseline commit yet), **stop before creating a branch or editing files** and ask the human to get `make ci-fast` green and create the baseline commit; never create it yourself.
+3. Verify the target branch in the plan; if currently on the default branch and the plan requires a feature branch, create it before the first edit.
 4. Confirm real `Makefile` targets and verify `scripts/go-test-nonempty.sh` exists.
 5. Check for factual drift between the plan and current code; if found, update the plan description while preserving WBS IDs and recording the technical reason.
 
@@ -61,9 +60,9 @@ git worktree remove ../.worktrees/<repo>/<slug>
 
 For each milestone (`M01`, `M02`, ...):
 
-1. **Implement tasks:** execute each task in order, keeping the codebase compilable and cohesive. Disposable scripts or ad-hoc benchmarks belong in `.work/tmp/bench/` (never at repo root or under `scripts/`).
+1. **Implement tasks:** execute each task in order, keeping the codebase compilable and cohesive. Never put disposable scripts or ad-hoc benchmarks under `scripts/`.
 2. **Run validations:**
-   - execute each named test via `scripts/go-test-nonempty.sh <TestName> -run '^<TestName>$' <package>` and record the command output as concise evidence in `plan.md`;
+   - execute each named Go test via `scripts/go-test-nonempty.sh <TestName> -run '^<TestName>$' <package>`, and any other check with the exact command its `VALxx` names;
    - verify BDD/EARS scenarios and run `make fuzz` whenever parsers or validators change.
 3. **Close the milestone:**
    - inspect `git diff --check` and `git status --short`;

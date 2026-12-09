@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "faber_version": "0.1.3",
+  "faber_version": "0.2.1",
   "project": {
     "name": "sentinel",
     "module": "github.com/opus-domini/sentinel",
@@ -16,18 +16,18 @@
     ]
   },
   "managed_files": {
-    ".agents/skills/sdlc-challenge/SKILL.md": "sha256:43b625c6e77d732ccc966fbc889c2a33774a66d69911a53fe3fa11eda2e93550",
+    ".agents/skills/sdlc-challenge/SKILL.md": "sha256:628408f8fbfc06cb62fc31ad77df4bc49eca0aba5467ccd9ea00a4175f88c30f",
     ".agents/skills/sdlc-docs/SKILL.md": "sha256:d3fb5308a70dd4659313c081fd59bd335641ecc8d900c62d29beb68e7bbb6986",
-    ".agents/skills/sdlc-implement/SKILL.md": "sha256:1c960233fa26e39e53d4f0d26005711d1d4afffaa51c4677bc0e95a0a12133e5",
-    ".agents/skills/sdlc-plan/SKILL.md": "sha256:eab05ceaf174e90493d0c78d1afa3e2bd460a6e9044d0d04d6a48874995ab314",
-    ".agents/skills/sdlc-preview/SKILL.md": "sha256:49a2f08b1f8bc080fc61a07fe40a732534aec3cd13405e33f36934037e1d618f",
+    ".agents/skills/sdlc-implement/SKILL.md": "sha256:d1adadcbeaacb519d9281cd71003a2d110f9212a1c4003dbd81c1c51fa94446f",
+    ".agents/skills/sdlc-plan/SKILL.md": "sha256:8341f4e8dec08fa914f56d4404e6ebe623f54d75983011e5019037ae75a7dac9",
+    ".agents/skills/sdlc-preview/SKILL.md": "sha256:342c8ab64494317ec55816d897f0a17531cb652f164049aff44aa9255877b4e7",
     ".agents/skills/sdlc-preview/assets/preview-shell.html": "sha256:82c52aa68a112a7309b27e606c1ac88de3aceebaf3e810c08eb7f5428fe8f3cd",
     ".agents/skills/sdlc-preview/scripts/check-preview.sh": "sha256:fd8b4f119f52a1944542b25dd5e3102446a945b2c1bab12f0cd15fcfe91ae2cd",
     ".agents/skills/sdlc-research/SKILL.md": "sha256:53445a6ba7b01d1b36f135fba41cb0c43b8b78865b4cd8b7571dda900969fd88",
-    ".agents/skills/sdlc-review/SKILL.md": "sha256:459748acaab3e98478e1392b31c9ac07b4d1ff96d2c4a95185cafc2e6b84b78c",
-    ".agents/skills/sdlc-specify/SKILL.md": "sha256:b32cdce8e47490571ee2d51f1ba87705f9601a99ba82fd3c724a390371e710e1",
+    ".agents/skills/sdlc-review/SKILL.md": "sha256:0f3dbeada840870b8bad49bc40962c05ba726b47964fef2e98fb6e0028ea1208",
+    ".agents/skills/sdlc-specify/SKILL.md": "sha256:19411075758612a8c695d6bd481750e90766b51c372212ee0c77c6e9b78554d6",
     "internal/contract/docs_test.go": "sha256:90fe8f28338603ab5e6f8ab515162fbc2e7c6cbc7973f4f83847686af214c7a9",
     "scripts/go-test-nonempty.sh": "sha256:2c40f2e36ec5da9cc57fc227f8ba3e66c506e565d5a40780018b0c9011e9d9a0",
-    "specs/README.md": "sha256:3b5cb6777fb94309763917c05f6efdc00527ae75124fbc8237b37bd93adbf033"
+    "specs/README.md": "sha256:3037ead31f7138c43026f939ba821d1882d727d55d8b1225de9bea2db418a5b1"
   }
 }

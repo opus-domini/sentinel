@@ -3,7 +3,7 @@ name: sdlc-plan
 description: Transforms a specification (spec.md), research note, issue, or technical context into an incremental implementation plan with verifiable WBS milestones and saves it to specs/{YYYY-MM}/{DD}-{slug}/plan.md. Use before implementing any feature or structural refactor.
 metadata:
   author: faber
-  version: "1.4.0"
+  version: "1.5.0"
 ---
 
 # SDLC Plan
@@ -30,7 +30,7 @@ When invoking this skill:
 
 Unless the user explicitly records an exception in the plan, every generated plan must require during `sdlc-implement`:
 
-- **Dedicated feature branch** (`feat/<slug>`, `fix/<slug>`, or `refactor/<slug>`) branched from `main`;
+- **Dedicated feature branch** (`feat/<slug>`, `fix/<slug>`, or `refactor/<slug>`) branched from the default branch;
 - **1 local Conventional Commit per validated milestone** (never bundle multiple milestones into one commit);
 - **`make ci-fast`** when closing each milestone (saving logs under `.work/tmp/logs/ci-fast.log`);
 - **`make ci-full`** at final integrated closeout;
@@ -43,12 +43,12 @@ Unless the user explicitly records an exception in the plan, every generated pla
 Use stable IDs only inside milestones (`M01`, `M02`, ...) so closeout stays compact with zero duplicate checklists:
 
 - `M01.TASK01`, `M01.TASK02`, ...: small, objective implementation, test, and documentation tasks (no sub-tasks);
-- `M01.VAL01 (AC-01)`, `M01.VAL02`, ...: milestone-specific validations (named tests, BDD/EARS scenarios, negative proofs, or fuzz checks). Every behavioral validation that proves an acceptance criterion must cite its `AC-*` ID and named test via `scripts/go-test-nonempty.sh`;
+- `M01.VAL01 (AC-01)`, `M01.VAL02`, ...: milestone-specific validations (named tests, BDD/EARS scenarios, negative proofs, or fuzz checks);
 - `M01.CLOSE01`, `M01.CLOSE02`: single milestone closeout gate covering diff hygiene, `plan.md` updates, `make ci-fast`, `docs/`, and local commit without duplicating `DOD` blocks.
 
 Rules:
 - every milestone must compile, pass tests without breaking `depguard`, and be independently committable;
-- every `AC-*` in `spec.md` must appear in at least one `VALxx` across the milestones and in the `AC Coverage` summary table below;
+- every `AC-*` in `spec.md` must be cited by at least one `VALxx (AC-xx)` that names the check proving it: a named Go test run via `scripts/go-test-nonempty.sh`, or the exact test or gate command for non-Go surfaces (for example web tests or `make` gates);
 - never renumber existing IDs when revising a plan;
 - the final integrated validation section uses plain checkboxes without IDs;
 - declare `docs/` and `docs/adr/` impact explicitly in every milestone (or state `Docs update: not applicable in this milestone.`).
@@ -99,12 +99,6 @@ Rules:
 - [ ] Run `make ci-full` on the integrated final state and record the outcome.
 - [ ] Confirm zero temporary files, `.work/` artifacts, binary media in `specs/`, or secrets in the diff.
 - [ ] Confirm no `push` occurred without explicit authorization.
-
-## 7. AC Coverage
-
-| AC | Milestone | Test |
-| --- | --- | --- |
-| AC-01 | M01 | `Test<Behavior>` (`<package>`) |
 ```
 
 ## Human Gate
