@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.13.1](https://github.com/opus-domini/sentinel/compare/v0.13.0...v0.13.1) (2026-12-12)
+
+
+### Features
+
+* **api:** expose status-only liveness and readiness probes ([aa38df3](https://github.com/opus-domini/sentinel/commit/aa38df37f93fa2fd460677e74242a9ebfba44643))
+
+
+### Documentation
+
+* adopt the Faber v0.5.0 portal and align sidebar navigation ([39ecde4](https://github.com/opus-domini/sentinel/commit/39ecde438238b5c3e3e8ee8f1e8d5ff25882b2b1))
+* make the tmux decision searchable by ADR number ([3323820](https://github.com/opus-domini/sentinel/commit/33238204be11f3961efba65ce50d7e2d2a301492))
+
 ## [0.13.0](https://github.com/opus-domini/sentinel/compare/v0.12.0...v0.13.0) (2026-12-12)
 
 
