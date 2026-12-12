@@ -108,6 +108,8 @@ export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
         ...state,
         openTabs,
         activeSession,
+        activeEpoch:
+          activeSession === state.activeSession ? state.activeEpoch : state.activeEpoch + 1,
       }
     }
     case 'reorder': {

@@ -39,6 +39,7 @@ type UseTmuxEventsSocketOptions = {
   runtimeMetricsRef: React.MutableRefObject<RuntimeMetrics>
   lastSessionsRefreshAtRef: React.MutableRefObject<number>
   sendPresenceOverWS: (force: boolean) => boolean
+  pauseInput?: () => void
   refreshSessions: () => Promise<void>
   refreshInspector: (
     target: string,
@@ -46,8 +47,12 @@ type UseTmuxEventsSocketOptions = {
   ) => Promise<void>
   applySessionActivityPatches: (
     rawPatches: Array<SessionActivityPatch> | undefined,
+    checkOnly?: boolean,
   ) => SessionPatchApplyResult
-  applyInspectorProjectionPatches: (rawPatches: Array<InspectorSessionPatch> | undefined) => boolean
+  applyInspectorProjectionPatches: (
+    rawPatches: Array<InspectorSessionPatch> | undefined,
+    source?: 'activity' | 'check',
+  ) => boolean
   settlePendingSeenAcks: (ok: boolean) => void
   seenAckWaitersRef: React.MutableRefObject<Map<string, (ok: boolean) => void>>
   handleTmuxSessionsEvent?: (payload: TmuxSessionsUpdatedPayload | undefined) => boolean
@@ -66,6 +71,7 @@ export function useTmuxEventsSocket(options: UseTmuxEventsSocketOptions) {
     runtimeMetricsRef,
     lastSessionsRefreshAtRef,
     sendPresenceOverWS,
+    pauseInput,
     refreshSessions,
     refreshInspector,
     applySessionActivityPatches,
@@ -83,6 +89,11 @@ export function useTmuxEventsSocket(options: UseTmuxEventsSocketOptions) {
   const lastEventIDRef = useRef(0)
   const lastDeltaSyncAtRef = useRef(0)
   const deltaSyncInFlightRef = useRef(false)
+  const deltaPending = useRef(false)
+  const deltaTimer = useRef<number | null>(null)
+  const deltaGeneration = useRef(0)
+  const gapPending = useRef(false)
+  const sawOpen = useRef(false)
   const refreshTimerRef = useRef<{
     sessions: number | null
     inspector: number | null
@@ -93,21 +104,29 @@ export function useTmuxEventsSocket(options: UseTmuxEventsSocketOptions) {
   }, [eventsSocketConnected, eventsSocketConnectedRef])
 
   const syncActivityDelta = useCallback(
-    async (params?: { reason?: string; force?: boolean }) => {
+    async function sync(params?: { reason?: string; force?: boolean }) {
       if (tokenRequired && !authenticated) {
         return
       }
       if (deltaSyncInFlightRef.current) {
+        deltaPending.current = true
         return
       }
       if (!params?.force && !eventsSocketConnectedRef.current) {
         return
       }
       const now = Date.now()
-      if (now - lastDeltaSyncAtRef.current < 900) {
+      const remaining = 900 - (now - lastDeltaSyncAtRef.current)
+      if (remaining > 0) {
+        if (deltaTimer.current === null)
+          deltaTimer.current = window.setTimeout(() => {
+            deltaTimer.current = null
+            void sync({ force: true })
+          }, remaining)
         return
       }
-
+      const generation = deltaGeneration.current
+      deltaPending.current = false
       deltaSyncInFlightRef.current = true
       lastDeltaSyncAtRef.current = now
       runtimeMetricsRef.current.deltaSyncCount += 1
@@ -123,14 +142,16 @@ export function useTmuxEventsSocket(options: UseTmuxEventsSocketOptions) {
           data.globalRev >= 0
             ? Math.trunc(data.globalRev)
             : 0
-        if (responseGlobalRev > lastGlobalRevRef.current) {
-          lastGlobalRevRef.current = responseGlobalRev
-        }
-
+        if (generation !== deltaGeneration.current) return
+        if (responseGlobalRev < lastGlobalRevRef.current && responseGlobalRev >= since) return
+        const reset = responseGlobalRev < since
         applySessionActivityPatches(data.sessionPatches)
         applyInspectorProjectionPatches(data.inspectorPatches)
-
-        if (data.overflow === true) {
+        lastGlobalRevRef.current = responseGlobalRev
+        // A visibility change and a socket open can request the same delta.
+        // A queued read alone is never evidence of a missed event.
+        gapPending.current = gapPending.current && deltaPending.current
+        if (data.overflow === true || reset) {
           runtimeMetricsRef.current.deltaOverflowCount += 1
           void refreshSessions()
           const active = tabsStateRef.current.activeSession.trim()
@@ -142,6 +163,8 @@ export function useTmuxEventsSocket(options: UseTmuxEventsSocketOptions) {
         runtimeMetricsRef.current.deltaSyncErrors += 1
       } finally {
         deltaSyncInFlightRef.current = false
+        if (deltaPending.current && generation === deltaGeneration.current)
+          void sync({ force: true })
       }
     },
     [
@@ -165,9 +188,10 @@ export function useTmuxEventsSocket(options: UseTmuxEventsSocketOptions) {
     void refreshSessions()
     const active = tabsStateRef.current.activeSession.trim()
     if (active !== '') {
+      pauseInput?.()
       void refreshInspector(active)
     }
-  }, [refreshInspector, refreshSessions, tabsStateRef, authenticated, tokenRequired])
+  }, [pauseInput, refreshInspector, refreshSessions, tabsStateRef, authenticated, tokenRequired])
 
   // Initial sessions sync on page load. The inspector hook owns active-session
   // details, so doing both here would duplicate /windows and /panes requests on
@@ -186,10 +210,7 @@ export function useTmuxEventsSocket(options: UseTmuxEventsSocketOptions) {
   useEffect(() => {
     const onVisibility = () => {
       if (document.visibilityState === 'visible') {
-        if (eventsSocketConnected) {
-          void syncActivityDelta({ reason: 'visibility-visible' })
-          return
-        }
+        if (eventsSocketConnected) void syncActivityDelta({ reason: 'visibility-visible' })
         refreshAllState()
       }
     }
@@ -197,10 +218,7 @@ export function useTmuxEventsSocket(options: UseTmuxEventsSocketOptions) {
       if (document.visibilityState !== 'visible') {
         return
       }
-      if (eventsSocketConnected) {
-        void syncActivityDelta({ reason: 'browser-online' })
-        return
-      }
+      if (eventsSocketConnected) void syncActivityDelta({ reason: 'browser-online' })
       refreshAllState()
     }
     document.addEventListener('visibilitychange', onVisibility)
@@ -248,34 +266,66 @@ export function useTmuxEventsSocket(options: UseTmuxEventsSocketOptions) {
       return
     }
 
-    const schedule = (kind: 'sessions' | 'inspector', scheduleOptions?: { minGapMs?: number }) => {
-      if (refreshTimerRef.current[kind] !== null) return
-      let delay = 180
-      if (kind === 'sessions' && (scheduleOptions?.minGapMs ?? 0) > 0) {
-        const elapsed = Date.now() - lastSessionsRefreshAtRef.current
-        const gap = scheduleOptions?.minGapMs ?? 0
-        if (elapsed < gap) {
-          delay = Math.max(delay, gap - elapsed)
-        }
+    type ReadKind = 'sessions' | 'inspector'
+    // An unconditional notification supersedes activity hints. Re-evaluate
+    // hints after the delay, since the command's own read may have landed.
+    const due: Record<ReadKind, number> = { sessions: 0, inspector: 0 }
+    const checks: Partial<Record<ReadKind, () => boolean>> = {}
+    const schedule = (
+      kind: ReadKind,
+      scheduleOptions?: { minGapMs?: number; check?: () => boolean },
+    ) => {
+      const now = Date.now()
+      const next = Math.max(
+        now + 180,
+        kind === 'sessions'
+          ? lastSessionsRefreshAtRef.current + (scheduleOptions?.minGapMs ?? 0)
+          : 0,
+      )
+      const timer = refreshTimerRef.current[kind]
+      if (timer === null) checks[kind] = scheduleOptions?.check
+      else {
+        const prior = checks[kind]
+        const check = scheduleOptions?.check
+        checks[kind] = prior && check ? () => prior() || check() : undefined
+        if (next >= due[kind]) return
+        window.clearTimeout(timer)
       }
+      due[kind] = next
       refreshTimerRef.current[kind] = window.setTimeout(() => {
         refreshTimerRef.current[kind] = null
-        if (kind === 'sessions') {
-          void refreshSessions()
-          return
-        }
-        if (kind === 'inspector') {
+        const check = checks[kind]
+        delete checks[kind]
+        if (check && !check()) return
+        if (kind === 'sessions') void refreshSessions()
+        else {
           const active = tabsStateRef.current.activeSession
-          if (active.trim() !== '') {
-            void refreshInspector(active, { background: true })
-          }
-          return
+          if (active.trim() !== '') void refreshInspector(active, { background: true })
         }
-      }, delay)
+      }, next - now)
     }
 
+    const scheduleActivity = (patches: Array<SessionActivityPatch> | undefined) => {
+      const decision = shouldRefreshSessionsFromEvent(
+        'activity',
+        applySessionActivityPatches(patches),
+      )
+      if (decision.refresh)
+        schedule('sessions', {
+          minGapMs: decision.minGapMs,
+          check: patches?.length
+            ? () =>
+                shouldRefreshSessionsFromEvent(
+                  'activity',
+                  applySessionActivityPatches(patches, true),
+                ).refresh
+            : undefined,
+        })
+    }
     const handleOpen = () => {
       lastEventIDRef.current = 0
+      if (sawOpen.current) refreshAllState()
+      sawOpen.current = true
       runtimeMetricsRef.current.wsOpenCount += 1
       setRawEventsSocketConnected(true)
       sendPresenceOverWS(true)
@@ -313,7 +363,24 @@ export function useTmuxEventsSocket(options: UseTmuxEventsSocketOptions) {
         asNonNegativeInt(msg.globalRev, 0),
         asNonNegativeInt(msg.payload?.globalRev, 0),
       )
-      if (messageGlobalRev > lastGlobalRevRef.current) {
+      if (hasEventGap) {
+        gapPending.current = true
+        pauseInput?.()
+        schedule('sessions')
+        if (tabsStateRef.current.activeSession) schedule('inspector')
+      }
+      // Continue catching up without invalidating a newly confirmed target
+      // on each activity notification or seen acknowledgement.
+      if (hasEventGap || (gapPending.current && messageGlobalRev > lastGlobalRevRef.current)) {
+        void syncActivityDelta({ reason: 'event-gap', force: true })
+      }
+      if (
+        !gapPending.current &&
+        messageGlobalRev > lastGlobalRevRef.current &&
+        (msg.type === 'tmux.activity.updated' ||
+          msg.type === 'tmux.sessions.updated' ||
+          msg.type === 'tmux.seen.ack')
+      ) {
         lastGlobalRevRef.current = messageGlobalRev
       }
 
@@ -333,45 +400,35 @@ export function useTmuxEventsSocket(options: UseTmuxEventsSocketOptions) {
 
       switch (msg.type) {
         case 'tmux.activity.updated': {
-          applyInspectorProjectionPatches(msg.payload?.inspectorPatches)
-          const decision = shouldRefreshSessionsFromEvent(
-            'activity',
-            applySessionActivityPatches(msg.payload?.sessionPatches),
-          )
-          if (decision.refresh) {
-            if (typeof decision.minGapMs === 'number') {
-              schedule('sessions', { minGapMs: decision.minGapMs })
-            } else {
-              schedule('sessions')
-            }
-          }
-          if (hasEventGap) {
-            void syncActivityDelta({
-              reason: 'activity-event-gap',
-              force: true,
+          const inspectorPatches = msg.payload?.inspectorPatches
+          if (applyInspectorProjectionPatches(inspectorPatches, 'activity'))
+            schedule('inspector', {
+              check: () => applyInspectorProjectionPatches(inspectorPatches, 'check'),
             })
-          }
+          scheduleActivity(msg.payload?.sessionPatches)
           break
         }
         case 'tmux.sessions.updated': {
+          if (msg.payload?.action === 'ambiguous') {
+            pauseInput?.()
+            schedule('inspector')
+          }
+          if (msg.payload?.action === 'activity') {
+            scheduleActivity(msg.payload.sessionPatches)
+            break
+          }
           applyInspectorProjectionPatches(msg.payload?.inspectorPatches)
           const handledTmuxSessionsEvent = handleTmuxSessionsEvent?.(msg.payload) === true
           const decision = shouldRefreshSessionsFromEvent(
             msg.payload?.action,
             applySessionActivityPatches(msg.payload?.sessionPatches),
           )
-          if (!handledTmuxSessionsEvent && decision.refresh) {
+          if (!handledTmuxSessionsEvent && decision.refresh && msg.payload?.action !== 'seen') {
             if (typeof decision.minGapMs === 'number') {
               schedule('sessions', { minGapMs: decision.minGapMs })
             } else {
               schedule('sessions')
             }
-          }
-          if (hasEventGap) {
-            void syncActivityDelta({
-              reason: 'sessions-event-gap',
-              force: true,
-            })
           }
           break
         }
@@ -383,21 +440,15 @@ export function useTmuxEventsSocket(options: UseTmuxEventsSocketOptions) {
           const handledTmuxInspectorEvent = handleTmuxInspectorEvent?.(msg.payload) === true
           const target = msg.payload?.session?.trim() ?? ''
           const active = tabsStateRef.current.activeSession
-          const skipInspectorRefresh =
-            action === 'seen' || action === 'select-window' || action === 'select-pane'
+          const skipInspectorRefresh = action === 'seen' || action === 'active-window-changed'
           if (
             !handledTmuxInspectorEvent &&
             !skipInspectorRefresh &&
             target !== '' &&
             target === active
           ) {
+            if (action !== 'rename-window' && action !== 'rename-pane') pauseInput?.()
             schedule('inspector')
-          }
-          if (hasEventGap) {
-            schedule('sessions')
-            if (active.trim() !== '') {
-              schedule('inspector')
-            }
           }
           break
         }
@@ -407,6 +458,7 @@ export function useTmuxEventsSocket(options: UseTmuxEventsSocketOptions) {
     }
 
     const refreshTimers = refreshTimerRef.current
+    const subscription = deltaGeneration.current
     const unsubscribe = subscribe(handleMessage, {
       onOpen: handleOpen,
       onClose: handleClose,
@@ -415,6 +467,10 @@ export function useTmuxEventsSocket(options: UseTmuxEventsSocketOptions) {
 
     return () => {
       unsubscribe()
+      deltaGeneration.current = subscription + 1
+      deltaPending.current = false
+      if (deltaTimer.current !== null) window.clearTimeout(deltaTimer.current)
+      deltaTimer.current = null
       settlePendingSeenAcks(false)
       setRawEventsSocketConnected(false)
       for (const key of ['sessions', 'inspector'] as const) {
@@ -431,7 +487,9 @@ export function useTmuxEventsSocket(options: UseTmuxEventsSocketOptions) {
     canConnect,
     handleTmuxInspectorEvent,
     handleTmuxSessionsEvent,
+    refreshAllState,
     lastSessionsRefreshAtRef,
+    pauseInput,
     refreshInspector,
     refreshSessions,
     runtimeMetricsRef,

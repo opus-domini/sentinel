@@ -69,6 +69,7 @@ export type InspectorWindowPatch = {
 }
 
 export type InspectorPanePatch = {
+  tmuxWindowId?: string
   session?: string
   windowIndex?: number
   paneIndex?: number
@@ -87,6 +88,8 @@ export type InspectorPanePatch = {
 }
 
 export type InspectorSessionPatch = {
+  capturedUs?: number
+  user?: string
   session?: string
   windows?: Array<InspectorWindowPatch>
   panes?: Array<InspectorPanePatch>
@@ -161,6 +164,7 @@ export function sameWindowProjection(left: Array<WindowInfo>, right: Array<Windo
     if (
       a.session !== b.session ||
       a.index !== b.index ||
+      a.sessionIdentity !== b.sessionIdentity ||
       a.name !== b.name ||
       a.displayName !== b.displayName ||
       (a.displayIcon ?? '') !== (b.displayIcon ?? '') ||
@@ -189,6 +193,9 @@ export function samePaneProjection(left: Array<PaneInfo>, right: Array<PaneInfo>
     if (
       a.session !== b.session ||
       a.windowIndex !== b.windowIndex ||
+      a.windowActive !== b.windowActive ||
+      a.sessionIdentity !== b.sessionIdentity ||
+      a.tmuxWindowId !== b.tmuxWindowId ||
       a.paneIndex !== b.paneIndex ||
       a.paneId !== b.paneId ||
       a.title !== b.title ||

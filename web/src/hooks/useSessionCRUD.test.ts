@@ -14,6 +14,7 @@ import type { ApiFunction, DispatchTabs, RuntimeMetrics, TabsStateRef } from './
 function makeSession(name: string, overrides?: Partial<Session>): Session {
   return {
     name,
+    sessionIdentity: name,
     windows: 1,
     panes: 1,
     attached: 1,
@@ -32,14 +33,12 @@ type MockOptions = {
   sessions?: Array<Session>
   activeSession?: string
   openTabs?: Array<string>
-  connectionState?: 'connected' | 'connecting' | 'disconnected' | 'error'
 }
 
 function createMockOptions(overrides: MockOptions = {}) {
   const sessions = overrides.sessions ?? [makeSession('prod')]
   const activeSession = overrides.activeSession ?? 'prod'
   const openTabs = overrides.openTabs ?? ['prod']
-  const connectionState = overrides.connectionState ?? 'connected'
 
   const api = (overrides.api ?? vi.fn()) as ApiFunction
   const dispatchTabs = vi.fn<DispatchTabs>()
@@ -73,7 +72,6 @@ function createMockOptions(overrides: MockOptions = {}) {
     },
   }
   const pendingCreateSessionsRef = { current: new Map<string, string>() }
-  const pendingKillSessionsRef = { current: new Set<string>() }
 
   return {
     api,
@@ -86,13 +84,11 @@ function createMockOptions(overrides: MockOptions = {}) {
     closeCurrentSocket,
     resetTerminal,
     setConnection,
-    connectionState,
     refreshInspector,
     clearPendingInspectorSessionState,
     pushErrorToast,
     pushSuccessToast,
     pendingCreateSessionsRef,
-    pendingKillSessionsRef,
     refreshSessionPresets,
   }
 }
@@ -101,230 +97,192 @@ function createMockOptions(overrides: MockOptions = {}) {
 // Tests
 // ---------------------------------------------------------------------------
 
-describe('useSessionCRUD – killSession', () => {
-  it('applies optimistic UI after API resolves', async () => {
-    const api = vi.fn().mockResolvedValue(undefined)
-    const opts = createMockOptions({ api })
-
-    const { result } = renderHook(() => useSessionCRUD(opts))
-
-    await act(async () => {
-      await result.current.killSession('prod')
-    })
-
-    // Optimistic UI was applied after successful API response
-    expect(opts.setSessions).toHaveBeenCalled()
-    expect(opts.dispatchTabs).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'close', session: 'prod' }),
-    )
-    expect(opts.closeCurrentSocket).toHaveBeenCalledWith('session killed')
-    expect(opts.pushSuccessToast).toHaveBeenCalledWith('Kill Session', 'session "prod" killed')
-  })
-})
-
 describe('useSessionCRUD – createSession', () => {
-  it('sends icon when creating a session', async () => {
-    const api = vi.fn().mockResolvedValueOnce({ name: 'dev' })
-    const opts = createMockOptions({
-      api,
-      sessions: [],
-      activeSession: '',
-      openTabs: [],
-    })
-
-    const { result } = renderHook(() => useSessionCRUD(opts))
-
-    await act(async () => {
-      await result.current.createSession('dev', '/tmp', 'code')
-    })
-
-    expect(api).toHaveBeenNthCalledWith(1, '/api/tmux/sessions', {
-      method: 'POST',
-      body: expect.any(String),
-    })
-    const request = api.mock.calls[0]?.[1]
-    const body = typeof request?.body === 'string' ? JSON.parse(request.body) : null
-    expect(body).toMatchObject({
-      name: 'dev',
-      cwd: '/tmp',
-      icon: 'code',
-      operationId: expect.stringMatching(/^session-create-/),
-    })
-    expect(
-      opts.dispatchTabs.mock.calls.filter(
-        ([action]) => action.type === 'activate' && action.session === 'dev',
-      ),
-    ).toHaveLength(2)
-  })
-
-  it('keeps pending create until the sessions list confirms the new session', async () => {
+  it.each(['before', 'missing', 'after'])(
+    'opens only the final name with a %s event',
+    async (order) => {
+      const gate = Promise.withResolvers<{ name: string }>()
+      const api = vi
+        .fn()
+        .mockReturnValueOnce(gate.promise)
+        .mockResolvedValue({ sessions: [makeSession('prod'), makeSession('work-1')] })
+      const opts = createMockOptions({ api })
+      const { result } = renderHook(() => useSessionCRUD(opts))
+      const pending = result.current.createSession('work', '/work', 'code', 'alice')
+      const init = api.mock.calls[0][1]
+      expect(init.method).toBe('POST')
+      const body = JSON.parse(init.body)
+      expect(body).toMatchObject({ name: 'work', cwd: '/work', icon: 'code', user: 'alice' })
+      expect(opts.pendingCreateSessionsRef.current.has('work')).toBe(true)
+      const event = { action: 'create', session: 'work-1', operationId: body.operationId }
+      if (order === 'before') expect(result.current.handleTmuxSessionsEvent(event)).toBe(true)
+      expect(opts.dispatchTabs).not.toHaveBeenCalled()
+      await act(async () => {
+        gate.resolve({ name: 'work-1' })
+        await pending
+      })
+      if (order === 'after') expect(result.current.handleTmuxSessionsEvent(event)).toBe(true)
+      expect(opts.pendingCreateSessionsRef.current.size).toBe(0)
+      expect(
+        opts.dispatchTabs.mock.calls.map(([d]) => d).filter((d) => d.type === 'activate'),
+      ).toEqual([{ type: 'activate', session: 'work-1' }])
+      expect(api).toHaveBeenCalledTimes(2)
+    },
+  )
+  it('keeps a later manual selection while a new session is being created', async () => {
+    const gate = Promise.withResolvers<{ name: string }>()
     const api = vi
       .fn()
-      .mockResolvedValueOnce({ name: 'dev' })
-      .mockResolvedValueOnce({ sessions: [] })
-    const opts = createMockOptions({
-      api,
-      sessions: [],
-      activeSession: '',
-      openTabs: [],
-    })
-
+      .mockReturnValueOnce(gate.promise)
+      .mockResolvedValue({ sessions: ['prod', 'chosen', 'work'].map((name) => makeSession(name)) })
+    const opts = createMockOptions({ api })
     const { result } = renderHook(() => useSessionCRUD(opts))
-
+    const pending = result.current.createSession('work', '')
+    act(() => result.current.activateSession('chosen'))
     await act(async () => {
-      await result.current.createSession('dev', '/tmp')
+      gate.resolve({ name: 'work' })
+      await pending
     })
-
-    expect(opts.refreshInspector).not.toHaveBeenCalled()
-    expect(opts.pendingCreateSessionsRef.current.has('dev')).toBe(true)
-
-    const request = api.mock.calls[0]?.[1]
-    const body = typeof request?.body === 'string' ? JSON.parse(request.body) : null
-
-    act(() => {
-      result.current.handleTmuxSessionsEvent({
-        action: 'create',
-        session: 'dev',
-        operationId: body?.operationId,
-      })
-    })
-
-    expect(opts.refreshInspector).toHaveBeenCalledWith('dev', { force: true })
-    expect(opts.pendingCreateSessionsRef.current.has('dev')).toBe(true)
+    expect(
+      opts.dispatchTabs.mock.calls.map(([d]) => d).filter((d) => d.type === 'activate'),
+    ).toEqual([{ type: 'activate', session: 'chosen' }])
+    expect(opts.pendingCreateSessionsRef.current.size).toBe(0)
   })
-
-  it('clears pending create after refreshSessions sees the session in backend state', async () => {
-    const api = vi.fn().mockResolvedValue({
-      sessions: [makeSession('dev')],
-    })
-    const opts = createMockOptions({
-      api,
-      sessions: [],
-      activeSession: '',
-      openTabs: [],
-    })
-    opts.pendingCreateSessionsRef.current.set('dev', '2026-02-14T12:00:00Z')
-
-    const { result } = renderHook(() => useSessionCRUD(opts))
-
-    await act(async () => {
-      await result.current.refreshSessions()
-    })
-
-    expect(opts.pendingCreateSessionsRef.current.has('dev')).toBe(false)
-  })
-
-  it('does not roll back a created session that already attached before list convergence', async () => {
-    vi.useFakeTimers()
+  it('bounds a lost create reply and reconciles without repeating the command', async () => {
+    const abort = new AbortController()
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(abort.signal)
     try {
       const api = vi
         .fn()
-        .mockResolvedValueOnce({ name: 'dev' })
-        .mockResolvedValueOnce({ sessions: [] })
-      const opts = createMockOptions({
-        api,
-        sessions: [],
-        activeSession: '',
-        openTabs: [],
-        connectionState: 'connecting',
-      })
-
-      const { result, rerender } = renderHook(() => useSessionCRUD(opts))
-
+        .mockImplementationOnce(
+          (_url: string, init: RequestInit) =>
+            new Promise((_, reject) =>
+              init.signal?.addEventListener('abort', () => reject(new Error('timeout'))),
+            ),
+        )
+        .mockResolvedValue({ sessions: [makeSession('prod'), makeSession('work-1')] })
+      const opts = createMockOptions({ api })
+      const { result } = renderHook(() => useSessionCRUD(opts))
+      const pending = result.current.createSession('work', '')
+      expect(timeout).toHaveBeenCalledWith(10_000)
       await act(async () => {
-        await result.current.createSession('dev', '/tmp')
+        abort.abort()
+        await expect(pending).rejects.toThrow('timeout')
       })
-
-      act(() => {
-        opts.tabsStateRef.current = { openTabs: ['dev'], activeSession: 'dev', activeEpoch: 1 }
-        opts.connectionState = 'connected'
-        rerender()
-      })
-
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(4_000)
-      })
-
-      expect(opts.pushSuccessToast).toHaveBeenCalledWith('Create Session', 'session "dev" created')
-      expect(opts.pushErrorToast).not.toHaveBeenCalledWith(
-        'Create Session',
-        'timed out waiting for session "dev" to be ready',
-      )
-      expect(opts.dispatchTabs).not.toHaveBeenCalledWith({ type: 'close', session: 'dev' })
-      expect(opts.setConnection).not.toHaveBeenCalledWith(
-        'error',
-        'timed out waiting for session "dev" to be ready',
-      )
-      expect(opts.pendingCreateSessionsRef.current.has('dev')).toBe(true)
+      expect(opts.pendingCreateSessionsRef.current.size).toBe(0)
+      expect(api.mock.calls.filter(([, init]) => init.method === 'POST')).toHaveLength(1)
+      expect(opts.dispatchTabs).toHaveBeenCalledWith({ type: 'sync', sessions: ['prod', 'work-1'] })
     } finally {
-      vi.useRealTimers()
+      timeout.mockRestore()
     }
   })
 })
 
-describe('useSessionCRUD – refreshSessions', () => {
-  it('preserves the active session while the terminal is still connecting', async () => {
-    const api = vi.fn().mockResolvedValue({
-      sessions: [makeSession('Home')],
-    })
-    const opts = createMockOptions({
-      api,
-      sessions: [makeSession('Hugo'), makeSession('Home')],
-      activeSession: 'Hugo',
-      openTabs: ['Hugo'],
-      connectionState: 'connecting',
-    })
-
+describe('useSessionCRUD – killSession', () => {
+  it('closes only a session whose removal is live', async () => {
+    const api = vi.fn().mockResolvedValueOnce(undefined).mockResolvedValue({ sessions: [] })
+    const opts = createMockOptions({ api })
     const { result } = renderHook(() => useSessionCRUD(opts))
-
-    await act(async () => {
-      await result.current.refreshSessions()
-    })
-
-    expect(opts.closeCurrentSocket).not.toHaveBeenCalled()
-    expect(opts.resetTerminal).not.toHaveBeenCalled()
-    expect(opts.setConnection).not.toHaveBeenCalledWith('disconnected', 'active session removed')
-    expect(opts.dispatchTabs).toHaveBeenCalledWith({
-      type: 'sync',
-      sessions: ['Hugo', 'Home'],
-    })
-    expect(opts.setSessions).toHaveBeenCalledWith(
-      expect.arrayContaining([
-        expect.objectContaining({ name: 'Hugo' }),
-        expect.objectContaining({ name: 'Home' }),
-      ]),
-    )
+    await act(() => result.current.killSession('prod'))
+    expect(JSON.parse(api.mock.calls[0][1].body).sessionIdentity).toBe('prod')
+    expect(opts.dispatchTabs).toHaveBeenCalledWith({ type: 'sync', sessions: [] })
+    expect(opts.closeCurrentSocket).toHaveBeenCalledWith('active session removed')
   })
-
-  it('uses the latest connection state when preserving a connecting active session', async () => {
-    const api = vi.fn().mockResolvedValue({
-      sessions: [makeSession('Home')],
+  it('does not close an already confirmed replacement on late delete', async () => {
+    const gate = Promise.withResolvers<void>()
+    const replacement = makeSession('prod', { sessionIdentity: 'second' })
+    const api = vi
+      .fn()
+      .mockReturnValueOnce(gate.promise)
+      .mockResolvedValue({ sessions: [replacement] })
+    const opts = createMockOptions({ api })
+    const { result } = renderHook(() => useSessionCRUD(opts))
+    const request = result.current.killSession('prod')
+    opts.sessionsRef.current = [replacement]
+    await act(async () => {
+      gate.resolve()
+      await request
     })
+    expect(opts.dispatchTabs).toHaveBeenCalledWith({ type: 'sync', sessions: ['prod'] })
+    expect(opts.closeCurrentSocket).not.toHaveBeenCalled()
+  })
+  it('changes the session name only once the same runtime is live under the new name', async () => {
+    const gate = Promise.withResolvers<void>()
+    const api = vi
+      .fn()
+      .mockReturnValueOnce(gate.promise)
+      .mockResolvedValue({
+        sessions: [
+          makeSession('other', { sessionIdentity: 'prod' }),
+          makeSession('prod', { sessionIdentity: 'reused' }),
+        ],
+      })
+    const opts = createMockOptions({ api })
+    const { result } = renderHook(() => useSessionCRUD(opts))
+    act(() => {
+      result.current.handleOpenRenameDialogForSession('prod')
+      result.current.setRenameValue('other')
+    })
+    const pending = result.current.handleSubmitRename()
+    expect(opts.dispatchTabs).not.toHaveBeenCalled()
+    await act(async () => {
+      gate.resolve()
+      await pending
+    })
+    expect(opts.dispatchTabs).toHaveBeenCalledWith({
+      type: 'rename',
+      oldName: 'prod',
+      newName: 'other',
+    })
+    expect(opts.closeCurrentSocket).not.toHaveBeenCalled()
+  })
+})
+
+describe('useSessionCRUD – refreshSessions', () => {
+  it('never changes the PTY state on a session read failure or a duplicate rename', async () => {
+    const api = vi
+      .fn()
+      .mockRejectedValueOnce(Error('HTTP 503'))
+      .mockResolvedValue({ sessions: [makeSession('dev'), makeSession('prod')] })
     const opts = createMockOptions({
       api,
-      sessions: [makeSession('Hugo'), makeSession('Home')],
-      activeSession: 'Hugo',
-      openTabs: ['Hugo'],
-      connectionState: 'disconnected',
+      sessions: [makeSession('dev'), makeSession('prod')],
+      activeSession: 'dev',
     })
-
-    const { result, rerender } = renderHook(() => useSessionCRUD(opts))
-
-    opts.connectionState = 'connecting'
-    rerender()
-
-    await act(async () => {
-      await result.current.refreshSessions()
+    const { result } = renderHook(() => useSessionCRUD(opts))
+    await act(() => result.current.refreshSessions())
+    expect(opts.pushErrorToast).toHaveBeenCalledWith('Refresh Sessions', 'HTTP 503')
+    await act(() => result.current.refreshSessions())
+    act(() => {
+      result.current.handleOpenRenameDialogForSession('dev')
+      result.current.setRenameValue('prod')
     })
-
+    await expect(result.current.handleSubmitRename()).rejects.toThrow('already exists')
+    expect(opts.setConnection).not.toHaveBeenCalled()
     expect(opts.closeCurrentSocket).not.toHaveBeenCalled()
-    expect(opts.resetTerminal).not.toHaveBeenCalled()
-    expect(opts.dispatchTabs).toHaveBeenCalledWith({
-      type: 'sync',
-      sessions: ['Hugo', 'Home'],
-    })
   })
-
+  it('preserves a session only when its account was unavailable or a create is pending', async () => {
+    const api = vi
+      .fn()
+      .mockResolvedValueOnce({ sessions: [], unavailableUsers: [''] })
+      .mockResolvedValue({ sessions: [] })
+    const opts = createMockOptions({
+      api,
+      sessions: [makeSession('dev')],
+      activeSession: 'dev',
+      openTabs: ['dev'],
+    })
+    const { result } = renderHook(() => useSessionCRUD(opts))
+    await act(() => result.current.refreshSessions())
+    expect(opts.closeCurrentSocket).not.toHaveBeenCalled()
+    opts.pendingCreateSessionsRef.current.set('dev', new Date().toISOString())
+    await act(() => result.current.refreshSessions())
+    expect(opts.closeCurrentSocket).not.toHaveBeenCalled()
+    opts.pendingCreateSessionsRef.current.clear()
+    await act(() => result.current.refreshSessions())
+    expect(opts.closeCurrentSocket).toHaveBeenCalledWith('active session removed')
+    expect(opts.dispatchTabs).toHaveBeenLastCalledWith({ type: 'sync', sessions: [] })
+  })
   it('removes the active session when it disappears after the terminal is connected', async () => {
     const api = vi.fn().mockResolvedValue({
       sessions: [makeSession('Home')],
@@ -334,7 +292,6 @@ describe('useSessionCRUD – refreshSessions', () => {
       sessions: [makeSession('Hugo'), makeSession('Home')],
       activeSession: 'Hugo',
       openTabs: ['Hugo'],
-      connectionState: 'connected',
     })
 
     const { result } = renderHook(() => useSessionCRUD(opts))

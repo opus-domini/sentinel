@@ -19,6 +19,7 @@ function makeWindow(overrides?: Partial<WindowInfo>): WindowInfo {
   return {
     session: 'dev',
     index: 0,
+    tmuxWindowId: `@${overrides?.index ?? 0}`,
     name: 'main',
     displayName: 'main',
     active: true,
@@ -30,6 +31,8 @@ function makeWindow(overrides?: Partial<WindowInfo>): WindowInfo {
 function makePane(overrides?: Partial<PaneInfo>): PaneInfo {
   return {
     session: 'dev',
+    tmuxWindowId: `@${overrides?.windowIndex ?? 0}`,
+    windowActive: (overrides?.windowIndex ?? 0) === 0,
     windowIndex: 0,
     paneIndex: 0,
     paneId: '%1',
@@ -43,6 +46,7 @@ function makePane(overrides?: Partial<PaneInfo>): PaneInfo {
 function makeSession(name: string): Session {
   return {
     name,
+    sessionIdentity: 'live',
     windows: 2,
     panes: 2,
     attached: 1,
@@ -86,9 +90,15 @@ function createMockOptions(overrides: MockOptions = {}) {
   ]
   const panes = overrides.panes ?? [
     makePane({ windowIndex: 0, paneId: '%1', active: true }),
-    makePane({ windowIndex: 1, paneId: '%2', paneIndex: 0, active: false }),
+    makePane({ windowIndex: 1, paneId: '%2', paneIndex: 0, active: true }),
   ]
-  const api = overrides.api ?? makeApi(windows, panes)
+  const raw = overrides.api ?? makeApi(windows, panes)
+  const api: ApiFunction = async <T>(url: string, init?: RequestInit) => {
+    const response = await raw<T>(url, init)
+    if (url.endsWith('/windows') || url.endsWith('/panes'))
+      return { sessionIdentity: 'live', degraded: false, ...response }
+    return response
+  }
   const activeSession = overrides.activeSession ?? 'dev'
 
   const tabsStateRef: TabsStateRef = {
@@ -112,13 +122,16 @@ function createMockOptions(overrides: MockOptions = {}) {
 
   return {
     api,
+    inputSessionRef: { current: '' },
     tabsStateRef,
     sessionsRef,
     runtimeMetricsRef,
     activeSession,
     setTmuxUnavailable: vi.fn(),
     setSessions: vi.fn(),
-    refreshSessions: vi.fn(() => Promise.resolve()),
+    refreshSessions: vi.fn(async (onLive?: (data: { sessions: Array<Session> }) => void) => {
+      onLive?.({ sessions: windows.length > 1 ? [makeSession(activeSession)] : [] })
+    }),
     pushErrorToast: vi.fn(),
     pushSuccessToast: vi.fn(),
     setConnection: vi.fn(),
@@ -156,7 +169,7 @@ describe('useInspector – selectWindow', () => {
     })
 
     act(() => {
-      result.current.selectWindow(1)
+      result.current.selectWindow(result.current.windows[1])
     })
 
     expect(result.current.activeWindowIndexOverride).toBe(1)
@@ -176,7 +189,7 @@ describe('useInspector – selectWindow', () => {
         return Promise.resolve({
           panes: [
             makePane({ windowIndex: 0, paneId: '%1', active: true }),
-            makePane({ windowIndex: 1, paneId: '%2', active: false }),
+            makePane({ windowIndex: 1, paneId: '%2', active: true }),
           ],
         })
       }
@@ -193,7 +206,7 @@ describe('useInspector – selectWindow', () => {
     })
 
     await act(async () => {
-      result.current.selectWindow(1)
+      result.current.selectWindow(result.current.windows[1])
       // Allow the rejection to propagate
       await vi.waitFor(() => {
         expect(opts.pushErrorToast).toHaveBeenCalled()
@@ -210,7 +223,9 @@ describe('useInspector – reorderWindows', () => {
     const apiMock = vi.fn((url: string, init?: RequestInit) => {
       if (typeof url === 'string' && url.includes('/windows/order')) {
         expect(init?.method).toBe('PATCH')
-        expect(init?.body).toBe(JSON.stringify({ windowIds: ['@2', '@1'] }))
+        expect(init?.body).toBe(
+          JSON.stringify({ windowIds: ['@2', '@1'], sessionIdentity: 'live' }),
+        )
         return Promise.resolve(undefined)
       }
       if (typeof url === 'string' && url.includes('/windows')) {
@@ -230,8 +245,8 @@ describe('useInspector – reorderWindows', () => {
       if (typeof url === 'string' && url.includes('/panes')) {
         return Promise.resolve({
           panes: [
-            makePane({ windowIndex: 0, paneId: '%1', active: true }),
-            makePane({ windowIndex: 1, paneId: '%2', active: false }),
+            makePane({ tmuxWindowId: '@1', windowIndex: 0, paneId: '%1', active: true }),
+            makePane({ tmuxWindowId: '@2', windowIndex: 1, paneId: '%2', active: true }),
           ],
         })
       }
@@ -256,29 +271,21 @@ describe('useInspector – reorderWindows', () => {
         '/api/tmux/sessions/dev/windows/order',
         expect.objectContaining({
           method: 'PATCH',
-          body: JSON.stringify({ windowIds: ['@2', '@1'] }),
+          body: JSON.stringify({ windowIds: ['@2', '@1'], sessionIdentity: 'live' }),
         }),
       )
     })
   })
 
-  it('shows an error when runtime ids are unavailable', async () => {
-    const opts = createMockOptions()
+  it('rejects live rows without runtime identities before a reorder', async () => {
+    const opts = createMockOptions({
+      windows: [makeWindow({ tmuxWindowId: undefined }), makeWindow({ index: 1, active: false })],
+    })
     const { wrapper } = createWrapper()
     const { result } = renderHook(() => useInspector(opts), { wrapper })
-
-    await waitFor(() => {
-      expect(result.current.windows).toHaveLength(2)
-    })
-
-    act(() => {
-      result.current.reorderWindows('@2', '@1')
-    })
-
-    expect(opts.pushErrorToast).toHaveBeenCalledWith(
-      'Reorder Windows',
-      'window order is not ready yet; refresh and try again',
-    )
+    await waitFor(() => expect(result.current.inspectorError).toContain('Refresh'))
+    expect(result.current.inputReady).toBe(false)
+    expect(result.current.windows).toEqual([])
   })
 })
 
@@ -318,7 +325,7 @@ describe('useInspector – window presentation stability', () => {
       }
       if (typeof url === 'string' && url.includes('/panes')) {
         return Promise.resolve({
-          panes: [makePane({ windowIndex: 0, paneId: '%1', active: true })],
+          panes: [makePane({ tmuxWindowId: '@1', windowIndex: 0, paneId: '%1', active: true })],
         })
       }
       return Promise.resolve(undefined)
@@ -380,7 +387,14 @@ describe('useInspector – window presentation stability', () => {
       }
       if (typeof url === 'string' && url.includes('/panes')) {
         return Promise.resolve({
-          panes: [makePane({ windowIndex: 0, paneId: '%1', active: true })],
+          panes: [
+            makePane({
+              tmuxWindowId: refreshCount === 1 ? '@1' : '@2',
+              windowIndex: 0,
+              paneId: '%1',
+              active: true,
+            }),
+          ],
         })
       }
       return Promise.resolve(undefined)
@@ -441,7 +455,7 @@ describe('useInspector – window presentation stability', () => {
       }
       if (typeof url === 'string' && url.includes('/panes')) {
         return Promise.resolve({
-          panes: [makePane({ windowIndex: 0, paneId: '%1', active: true })],
+          panes: [makePane({ tmuxWindowId: '@1', windowIndex: 0, paneId: '%1', active: true })],
         })
       }
       return Promise.resolve(undefined)
@@ -467,13 +481,14 @@ describe('useInspector – window presentation stability', () => {
     })
   })
 
-  it('normalizes malformed refresh payloads before exposing them to the strips', async () => {
+  it('normalizes optional fields before exposing a coherent pair to the strips', async () => {
     const api = vi.fn((url: string) => {
       if (typeof url === 'string' && url.includes('/windows')) {
         return Promise.resolve({
           windows: [
             {
               session: 'dev',
+              tmuxWindowId: '@0',
               index: 0,
               name: 'runner',
               displayName: undefined,
@@ -488,7 +503,9 @@ describe('useInspector – window presentation stability', () => {
           panes: [
             {
               session: 'dev',
+              tmuxWindowId: '@0',
               windowIndex: 0,
+              windowActive: true,
               paneIndex: 0,
               paneId: '%1',
               title: undefined,
@@ -497,15 +514,6 @@ describe('useInspector – window presentation stability', () => {
               currentPath: '/workspace',
               currentCommand: 'vim',
               startCommand: 'bash',
-            },
-            {
-              session: 'dev',
-              windowIndex: 0,
-              paneIndex: 1,
-              paneId: undefined,
-              title: 'skip-me',
-              active: false,
-              tty: '/dev/pts/2',
             },
           ],
         })
@@ -656,8 +664,8 @@ describe('useInspector – refreshInspector override reconciliation', () => {
       makeWindow({ index: 1, name: 'alt', active: true }),
     ]
     const panes = [
-      makePane({ windowIndex: 0, paneId: '%1', active: false }),
-      makePane({ windowIndex: 1, paneId: '%2', active: true }),
+      makePane({ windowIndex: 0, windowActive: false, paneId: '%1', active: true }),
+      makePane({ windowIndex: 1, windowActive: true, paneId: '%2', active: true }),
     ]
     const api = makeApi(windows, panes)
     const opts = createMockOptions({ api, windows, panes })
@@ -709,13 +717,15 @@ describe('useInspector – refreshInspector override reconciliation', () => {
           panes: [
             makePane({
               windowIndex: 0,
+              windowActive: !serverConfirmed,
               paneId: '%1',
-              active: !serverConfirmed,
+              active: true,
             }),
             makePane({
               windowIndex: 1,
+              windowActive: serverConfirmed,
               paneId: '%2',
-              active: serverConfirmed,
+              active: true,
             }),
           ],
         })
@@ -737,7 +747,7 @@ describe('useInspector – refreshInspector override reconciliation', () => {
 
     // Start selectWindow — API call hangs (selectInFlightRef > 0)
     act(() => {
-      result.current.selectWindow(1)
+      result.current.selectWindow(result.current.windows[1])
     })
     expect(result.current.activeWindowIndexOverride).toBe(1)
 
@@ -775,7 +785,7 @@ describe('useInspector – selectPane', () => {
     const api = vi.fn((url: string) => {
       if (typeof url === 'string' && url.includes('/windows')) {
         return Promise.resolve({
-          windows: [makeWindow({ index: 0, active: true })],
+          windows: [makeWindow({ index: 0, panes: 2, active: true })],
         })
       }
       if (typeof url === 'string' && url.includes('/panes')) {
@@ -856,7 +866,7 @@ describe('useInspector – optimistic createWindow', () => {
         return Promise.resolve({
           panes: [
             makePane({ windowIndex: 0, paneId: '%1', active: true }),
-            makePane({ windowIndex: 1, paneId: '%2', active: false }),
+            makePane({ windowIndex: 1, paneId: '%2', active: true }),
           ],
         })
       }
@@ -889,7 +899,7 @@ describe('useInspector – optimistic createWindow', () => {
     ).toBe(true)
   })
 
-  it('sends an operation id and waits for the correlated event before refreshing session state', async () => {
+  it('reconciles once on HTTP completion with a correlated event', async () => {
     const apiMock = vi.fn((url: string, init?: RequestInit) => {
       if (typeof url === 'string' && url.includes('/windows')) {
         return Promise.resolve({
@@ -903,7 +913,7 @@ describe('useInspector – optimistic createWindow', () => {
         return Promise.resolve({
           panes: [
             makePane({ windowIndex: 0, paneId: '%1', active: true }),
-            makePane({ windowIndex: 1, paneId: '%2', active: false }),
+            makePane({ windowIndex: 1, paneId: '%2', active: true }),
           ],
         })
       }
@@ -948,7 +958,7 @@ describe('useInspector – optimistic createWindow', () => {
       expect(handled).toBe(true)
     })
 
-    expect(opts.refreshSessions).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(opts.refreshSessions).toHaveBeenCalledTimes(1))
   })
 
   it('rolls back the optimistic window and reports the failure when the create fails', async () => {
@@ -965,7 +975,7 @@ describe('useInspector – optimistic createWindow', () => {
         return Promise.resolve({
           panes: [
             makePane({ windowIndex: 0, paneId: '%1', active: true }),
-            makePane({ windowIndex: 1, paneId: '%2', active: false }),
+            makePane({ windowIndex: 1, paneId: '%2', active: true }),
           ],
         })
       }
@@ -997,7 +1007,7 @@ describe('useInspector – optimistic createWindow', () => {
 })
 
 describe('useInspector – splitPane', () => {
-  it('sends an operation id and waits for the correlated event before refreshing session state', async () => {
+  it('reconciles once on HTTP completion with a correlated event', async () => {
     const apiMock = vi.fn((url: string, init?: RequestInit) => {
       if (typeof url === 'string' && url.includes('/windows')) {
         return Promise.resolve({
@@ -1011,7 +1021,7 @@ describe('useInspector – splitPane', () => {
         return Promise.resolve({
           panes: [
             makePane({ windowIndex: 0, paneId: '%1', active: true }),
-            makePane({ windowIndex: 1, paneId: '%2', active: false }),
+            makePane({ windowIndex: 1, paneId: '%2', active: true }),
           ],
         })
       }
@@ -1059,7 +1069,7 @@ describe('useInspector – splitPane', () => {
       expect(handled).toBe(true)
     })
 
-    expect(opts.refreshSessions).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(opts.refreshSessions).toHaveBeenCalledTimes(1))
   })
 })
 
@@ -1121,7 +1131,7 @@ describe('useInspector – selectWindow invalidates stale refreshInspector', () 
         return Promise.resolve({
           panes: [
             makePane({ windowIndex: 0, paneId: '%1', active: true }),
-            makePane({ windowIndex: 1, paneId: '%2', active: false }),
+            makePane({ windowIndex: 1, paneId: '%2', active: true }),
           ],
         })
       }
@@ -1149,7 +1159,7 @@ describe('useInspector – selectWindow invalidates stale refreshInspector', () 
     // While the refresh is awaiting /windows, user clicks selectWindow(1).
     // This bumps inspectorGenerationRef, invalidating the in-flight refresh.
     act(() => {
-      result.current.selectWindow(1)
+      result.current.selectWindow(result.current.windows[1])
     })
     expect(result.current.activeWindowIndexOverride).toBe(1)
 
@@ -1175,7 +1185,30 @@ describe('useInspector – selectWindow invalidates stale refreshInspector', () 
 // ---------------------------------------------------------------------------
 
 describe('useInspector – applyInspectorProjectionPatches', () => {
-  it('clears override when overridden window is removed', async () => {
+  it('uses server read order to distinguish delayed activity from newer external changes', async () => {
+    const opts = createMockOptions()
+    opts.sessionsRef.current[0].readStartedUs = 200
+    const { wrapper, queryClient } = createWrapper()
+    const { result } = renderHook(() => useInspector(opts), { wrapper })
+    await waitFor(() => expect(result.current.inputReady).toBe(true))
+    const key = tmuxInspectorQueryKey('dev')
+    queryClient.setQueryData(key, { ...queryClient.getQueryData<object>(key), readStartedUs: 200 })
+    for (const capturedUs of [180, 220]) {
+      act(() => {
+        const hint = result.current.applyInspectorProjectionPatches([
+          { session: 'dev', windows: [], capturedUs },
+        ])
+        const sessions = result.current.applySessionActivityPatches([
+          { name: 'dev', windows: 99, capturedUs },
+        ])
+        expect(hint).toBe(capturedUs === 220)
+        expect(sessions.structureChanged).toBe(capturedUs === 220)
+      })
+    }
+    expect(result.current.windows.length).toBe(2)
+  })
+
+  it('keeps an override when a stale receipt omits that window', async () => {
     const opts = createMockOptions()
     const { wrapper } = createWrapper()
 
@@ -1220,8 +1253,8 @@ describe('useInspector – applyInspectorProjectionPatches', () => {
       ])
     })
 
-    // Override should be cleared — the target window no longer exists
-    expect(result.current.activeWindowIndexOverride).toBeNull()
+    expect(result.current.windows).toHaveLength(2)
+    expect(result.current.activeWindowIndexOverride).toBe(1)
   })
 
   it('keeps override when overridden window still exists', async () => {
@@ -1295,6 +1328,24 @@ describe('useInspector – applyInspectorProjectionPatches', () => {
 // ---------------------------------------------------------------------------
 
 describe('useInspector – closeWindow', () => {
+  it('keeps a survivor moved into the closed window slot before the reply', async () => {
+    const windows = [makeWindow(), makeWindow({ index: 1, active: false })]
+    const panes = [makePane(), makePane({ windowIndex: 1, paneId: '%2' })]
+    const opts = createMockOptions({ windows, panes })
+    const { wrapper } = createWrapper()
+    const { result } = renderHook(() => useInspector(opts), { wrapper })
+    await waitFor(() => expect(result.current.windows).toHaveLength(2))
+    const target = result.current.windows[1]
+    windows[1] = makeWindow({ index: 1, tmuxWindowId: '@3', active: false })
+    panes[1] = makePane({ windowIndex: 1, tmuxWindowId: '@3', paneId: '%3' })
+    act(() => result.current.closeWindow(target))
+    await waitFor(() =>
+      expect(result.current.windows.map((w) => w.tmuxWindowId)).toEqual(['@0', '@3']),
+    )
+    expect(result.current.panes.map((p) => p.paneId)).toEqual(['%1', '%3'])
+    expect(result.current.inputReady).toBe(true)
+  })
+
   it('moves focus off the session when its last window is closed', async () => {
     const opts = createMockOptions({
       windows: [makeWindow({ index: 0, active: true })],
@@ -1309,7 +1360,7 @@ describe('useInspector – closeWindow', () => {
     })
 
     await act(async () => {
-      result.current.closeWindow(0)
+      result.current.closeWindow(result.current.windows[0])
       await waitFor(() => {
         expect(opts.dispatchTabs).toHaveBeenCalledWith({
           type: 'close',
@@ -1322,7 +1373,6 @@ describe('useInspector – closeWindow', () => {
     expect(result.current.panes).toEqual([])
     expect(result.current.activeWindowIndexOverride).toBeNull()
     expect(result.current.activePaneIDOverride).toBeNull()
-    expect(result.current.pendingKillSessionsRef.current.has('dev')).toBe(true)
     expect(opts.closeCurrentSocket).toHaveBeenCalledWith('last window closed', 'dev')
     expect(opts.resetTerminal).toHaveBeenCalledWith('dev')
     expect(opts.setConnection).toHaveBeenCalledWith('disconnected', 'last window closed', 'dev')
@@ -1359,7 +1409,7 @@ describe('useInspector – closeWindow', () => {
     })
 
     act(() => {
-      result.current.closeWindow(0)
+      result.current.closeWindow(result.current.windows[0])
     })
 
     // The user switches to another session while the kill is still in flight.
@@ -1412,7 +1462,7 @@ describe('useInspector – closeWindow', () => {
     })
 
     await act(async () => {
-      result.current.closeWindow(0)
+      result.current.closeWindow(result.current.windows[0])
       await waitFor(() => {
         expect(opts.pushErrorToast).toHaveBeenCalledWith('Kill Window', 'tmux kill-window failed')
       })
@@ -1420,7 +1470,6 @@ describe('useInspector – closeWindow', () => {
 
     expect(result.current.windows).toHaveLength(1)
     expect(result.current.panes).toHaveLength(1)
-    expect(result.current.pendingKillSessionsRef.current.has('dev')).toBe(false)
     expect(opts.closeCurrentSocket).not.toHaveBeenCalledWith('last window closed')
     expect(opts.resetTerminal).not.toHaveBeenCalled()
     expect(opts.dispatchTabs).not.toHaveBeenCalledWith({ type: 'close', session: 'dev' })
@@ -1434,7 +1483,7 @@ describe('useInspector – closeWindow', () => {
       ],
       panes: [
         makePane({ windowIndex: 0, paneId: '%1', active: true }),
-        makePane({ windowIndex: 1, paneId: '%2', active: false }),
+        makePane({ windowIndex: 1, paneId: '%2', active: true }),
       ],
     })
     const { wrapper } = createWrapper()
@@ -1446,15 +1495,14 @@ describe('useInspector – closeWindow', () => {
     })
 
     act(() => {
-      result.current.closeWindow(0)
+      result.current.closeWindow(result.current.windows[0])
     })
 
     expect(result.current.windows.length).toBe(1)
-    expect(result.current.activeWindowIndexOverride).toBe(1)
+    expect(result.current.activeWindowIndexOverride).toBeNull()
     expect(opts.closeCurrentSocket).not.toHaveBeenCalled()
     expect(opts.resetTerminal).not.toHaveBeenCalled()
     expect(opts.dispatchTabs).not.toHaveBeenCalled()
-    expect(result.current.pendingKillSessionsRef.current.has('dev')).toBe(false)
   })
 })
 
@@ -1490,7 +1538,6 @@ describe('useInspector – closePane', () => {
     expect(result.current.panes).toEqual([])
     expect(result.current.activeWindowIndexOverride).toBeNull()
     expect(result.current.activePaneIDOverride).toBeNull()
-    expect(result.current.pendingKillSessionsRef.current.has('dev')).toBe(true)
     expect(opts.closeCurrentSocket).toHaveBeenCalledWith('last pane closed', 'dev')
     expect(opts.resetTerminal).toHaveBeenCalledWith('dev')
     expect(opts.setConnection).toHaveBeenCalledWith('disconnected', 'last pane closed', 'dev')
@@ -1539,7 +1586,6 @@ describe('useInspector – closePane', () => {
 
     expect(result.current.windows).toHaveLength(1)
     expect(result.current.panes).toHaveLength(1)
-    expect(result.current.pendingKillSessionsRef.current.has('dev')).toBe(false)
     expect(opts.closeCurrentSocket).not.toHaveBeenCalled()
     expect(opts.resetTerminal).not.toHaveBeenCalled()
     expect(opts.dispatchTabs).not.toHaveBeenCalledWith({ type: 'close', session: 'dev' })
@@ -1561,7 +1607,7 @@ describe('useInspector – splitPane rollback', () => {
         return Promise.resolve({
           panes: [
             makePane({ windowIndex: 0, paneId: '%1', active: true }),
-            makePane({ windowIndex: 1, paneId: '%2', active: false }),
+            makePane({ windowIndex: 1, paneId: '%2', active: true }),
           ],
         })
       }
@@ -1675,7 +1721,7 @@ describe('useInspector – convergence timeout', () => {
       }
       if (typeof url === 'string' && url.includes('/windows')) {
         const windows = [
-          makeWindow({ index: 0, active: true }),
+          makeWindow({ index: 0, active: !created }),
           makeWindow({ index: 1, name: 'alt', active: false }),
         ]
         if (created) {
@@ -1685,11 +1731,11 @@ describe('useInspector – convergence timeout', () => {
       }
       if (typeof url === 'string' && url.includes('/panes')) {
         const panes = [
-          makePane({ windowIndex: 0, paneId: '%1', active: true }),
-          makePane({ windowIndex: 1, paneId: '%2', active: false }),
+          makePane({ windowIndex: 0, windowActive: !created, paneId: '%1', active: true }),
+          makePane({ windowIndex: 1, windowActive: false, paneId: '%2', active: true }),
         ]
         if (created) {
-          panes.push(makePane({ windowIndex: 2, paneId: '%3', active: true }))
+          panes.push(makePane({ windowIndex: 2, windowActive: true, paneId: '%3', active: true }))
         }
         return Promise.resolve({ panes })
       }
@@ -1726,4 +1772,306 @@ describe('useInspector – convergence timeout', () => {
     expect(opts.pushErrorToast).not.toHaveBeenCalled()
     expect(result.current.windows.some((windowInfo) => windowInfo.index === 2)).toBe(true)
   })
+})
+
+describe('live inspector ownership', () => {
+  it('preserves live structure across delayed empty, split and middle-close receipts', async () => {
+    const opts = createMockOptions({
+      windows: [
+        makeWindow({ tmuxWindowId: '@1', panes: 2 }),
+        makeWindow({ index: 2, active: false, tmuxWindowId: '@3' }),
+      ],
+      panes: [
+        makePane({ tmuxWindowId: '@1' }),
+        makePane({ paneIndex: 1, paneId: '%2', active: false, tmuxWindowId: '@1' }),
+        makePane({ windowIndex: 2, paneId: '%3', tmuxWindowId: '@3' }),
+      ],
+    })
+    const { wrapper, queryClient } = createWrapper()
+    const { result } = renderHook(() => useInspector(opts), { wrapper })
+    await waitFor(() => expect(result.current.panes).toHaveLength(3))
+    vi.useFakeTimers()
+    try {
+      for (const windows of [
+        [],
+        [makeWindow({ tmuxWindowId: '@1' })],
+        [makeWindow({ tmuxWindowId: '@2', index: 1 })],
+      ]) {
+        setTimeout(
+          () =>
+            result.current.applyInspectorProjectionPatches([
+              {
+                session: 'dev',
+                windows,
+                panes: windows.length
+                  ? [makePane({ active: false, revision: 4, seenRevision: 4 })]
+                  : [],
+              },
+            ]),
+          1000,
+        )
+        act(() => {
+          vi.advanceTimersByTime(1000)
+        })
+        expect(result.current.windows.map((w) => w.index)).toEqual([0, 2])
+        expect(result.current.panes).toHaveLength(3)
+        expect(result.current.panes[0].active).toBe(true)
+        expect(queryClient.getQueryData(tmuxInspectorQueryKey('dev'))).toMatchObject({
+          windows: result.current.windows,
+          panes: result.current.panes,
+        })
+      }
+      expect(result.current.panes[0].seenRevision).toBe(4)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+  it('discards the old activation before starting a read, including A to B to A', async () => {
+    const api = vi.fn(async (url: string) => {
+      const session = url.includes('/ops/') ? 'ops' : 'dev'
+      return url.endsWith('/windows')
+        ? { windows: [makeWindow({ session })] }
+        : { panes: [makePane({ session })] }
+    })
+    const opts = createMockOptions({ api: api as ApiFunction })
+    const { wrapper } = createWrapper()
+    const { result, rerender } = renderHook(
+      ({ activeSession }) => useInspector({ ...opts, activeSession }),
+      { wrapper, initialProps: { activeSession: 'dev' } },
+    )
+    await waitFor(() => expect(result.current.panes[0]?.session).toBe('dev'))
+    const stale = result.current.refreshInspector
+    for (const activeSession of ['ops', 'dev']) {
+      opts.tabsStateRef.current.activeSession = activeSession
+      rerender({ activeSession })
+      await waitFor(() => expect(result.current.panes[0]?.session).toBe(activeSession))
+      api.mockClear()
+      await act(() => stale('dev', { force: true }))
+      expect(api).not.toHaveBeenCalled()
+      expect(result.current.windows[0].session).toBe(activeSession)
+    }
+  })
+})
+
+it('keeps the apparent last session when another window arrived before close', async () => {
+  const opts = createMockOptions({ windows: [makeWindow()], panes: [makePane()] })
+  opts.refreshSessions.mockImplementation(async (onLive) => {
+    onLive?.({ sessions: [makeSession('dev')] })
+  })
+  const { wrapper } = createWrapper()
+  const { result } = renderHook(() => useInspector(opts), { wrapper })
+  await waitFor(() => expect(result.current.windows).toHaveLength(1))
+  act(() => {
+    result.current.closeWindow(result.current.windows[0])
+  })
+  await waitFor(() => expect(opts.refreshSessions).toHaveBeenCalled())
+  expect(opts.dispatchTabs).not.toHaveBeenCalled()
+  expect(opts.closeCurrentSocket).not.toHaveBeenCalled()
+})
+
+it('serializes selection, keeps only the last queued intent and gates input across a late failure', async () => {
+  const first = Promise.withResolvers<void>()
+  const second = Promise.withResolvers<void>()
+  const selections: Array<string> = []
+  let active = 0
+  const api = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('select-window')) {
+      const id = JSON.parse(String(init?.body)).tmuxWindowId
+      selections.push(id)
+      if (selections.length === 1) return first.promise
+      active = 2
+      return second.promise
+    }
+    if (url.endsWith('/windows'))
+      return { windows: [0, 1, 2].map((index) => makeWindow({ index, active: index === active })) }
+    return {
+      panes: [0, 1, 2].map((windowIndex) =>
+        makePane({ windowIndex, windowActive: windowIndex === active, paneId: `%${windowIndex}` }),
+      ),
+    }
+  })
+  const opts = createMockOptions({ api: api as ApiFunction })
+  const { wrapper } = createWrapper()
+  const { result } = renderHook(() => useInspector(opts), { wrapper })
+  await waitFor(() => expect(result.current.inputReady).toBe(true))
+  act(() => {
+    result.current.selectWindow(result.current.windows[1])
+    result.current.selectWindow(result.current.windows[0])
+    result.current.selectWindow(result.current.windows[2])
+  })
+  expect(opts.inputSessionRef.current).toBe('')
+  expect(selections).toEqual(['@1'])
+  await act(async () => {
+    first.reject(new Error('late'))
+  })
+  expect(result.current.activeWindowIndexOverride).toBe(2)
+  expect(selections).toEqual(['@1', '@2'])
+  expect(opts.inputSessionRef.current).toBe('')
+  await act(async () => {
+    second.resolve()
+  })
+  expect(opts.inputSessionRef.current).toBe('dev')
+  expect(result.current.windows[2].active).toBe(true)
+  expect(opts.pushErrorToast).not.toHaveBeenCalled()
+})
+
+it.each(['reorder', 'selection'])(
+  'rejects equal-sized windows with a changed %s across reads and retries just once',
+  async (change) => {
+    let swapped = false
+    const api = vi.fn(async (url: string) =>
+      url.endsWith('/windows')
+        ? { windows: [makeWindow(), makeWindow({ index: 1, active: false })] }
+        : {
+            panes: [0, 1].map((windowIndex) =>
+              makePane({
+                windowIndex,
+                tmuxWindowId: `@${swapped && change === 'reorder' ? 1 - windowIndex : windowIndex}`,
+                windowActive: windowIndex === (swapped && change === 'selection' ? 1 : 0),
+                paneId: `%${windowIndex}`,
+              }),
+            ),
+          },
+    )
+    const opts = createMockOptions({ api: api as ApiFunction })
+    const { wrapper } = createWrapper()
+    const { result } = renderHook(() => useInspector(opts), { wrapper })
+    await waitFor(() => expect(result.current.inputReady).toBe(true))
+    const previous = result.current.panes
+    api.mockClear()
+    swapped = true
+    await act(() => result.current.refreshInspector('dev'))
+    expect(api).toHaveBeenCalledTimes(4)
+    expect(result.current.panes).toBe(previous)
+    expect(result.current.inputReady).toBe(false)
+    expect(result.current.inspectorError).toContain('Refresh')
+  },
+)
+
+it('replaces a selection during confirmation without reopening input on a stale read', async () => {
+  const first = Promise.withResolvers<void>()
+  let active = 0
+  const selected: Array<string> = []
+  const api = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/select-window')) {
+      const id = JSON.parse(String(init?.body)).tmuxWindowId
+      selected.push(id)
+      active = Number(id.slice(1))
+      return
+    }
+    const atRead = active
+    if (url.endsWith('/windows')) {
+      if (atRead === 1) await first.promise
+      return { windows: [0, 1, 2].map((index) => makeWindow({ index, active: index === atRead })) }
+    }
+    return {
+      panes: [0, 1, 2].map((windowIndex) =>
+        makePane({ windowIndex, windowActive: windowIndex === atRead, paneId: `%${windowIndex}` }),
+      ),
+    }
+  })
+  const opts = createMockOptions({ api: api as ApiFunction })
+  const { wrapper } = createWrapper()
+  const { result } = renderHook(() => useInspector(opts), { wrapper })
+  await waitFor(() => expect(result.current.inputReady).toBe(true))
+  await act(async () => result.current.selectWindow(result.current.windows[1]))
+  expect(opts.inputSessionRef.current).toBe('')
+  await act(async () => result.current.selectWindow(result.current.windows[2]))
+  expect(selected).toEqual(['@1', '@2'])
+  await act(async () => first.resolve())
+  expect(result.current.windows.filter((w) => w.active).map((w) => w.tmuxWindowId)).toEqual(['@2'])
+  expect(result.current.panes.find((p) => p.windowActive)?.paneId).toBe('%2')
+  expect(opts.inputSessionRef.current).toBe('dev')
+})
+it('blocks input immediately on active target divergence but ignores a receipt', async () => {
+  const opts = createMockOptions()
+  const { wrapper } = createWrapper()
+  const { result } = renderHook(() => useInspector(opts), { wrapper })
+  await waitFor(() => expect(result.current.inputReady).toBe(true))
+  const patch = [
+    {
+      session: 'dev',
+      windows: [makeWindow({ active: false }), makeWindow({ index: 1, active: true })],
+    },
+  ]
+  act(() => {
+    result.current.applyInspectorProjectionPatches(patch)
+  })
+  expect(opts.inputSessionRef.current).toBe('dev')
+  act(() => {
+    result.current.applyInspectorProjectionPatches(patch, 'activity')
+  })
+  expect(opts.inputSessionRef.current).toBe('')
+  expect(result.current.windows[0].active).toBe(true)
+})
+it('removes the optimistic target after a rejected create even if the next read fails', async () => {
+  let offline = false
+  const api = vi.fn(async (url: string) => {
+    if (url.endsWith('new-window')) {
+      offline = true
+      throw Error('refused')
+    }
+    if (offline) throw new TypeError('Failed to fetch')
+    return url.endsWith('/windows') ? { windows: [makeWindow()] } : { panes: [makePane()] }
+  })
+  const opts = createMockOptions({ api: api as ApiFunction })
+  const { wrapper } = createWrapper()
+  const { result } = renderHook(() => useInspector(opts), { wrapper })
+  await waitFor(() => expect(result.current.inputReady).toBe(true))
+  await act(() => result.current.createWindow())
+  expect(result.current.windows.map((w) => w.tmuxWindowId)).toEqual(['@0'])
+  expect(result.current.panes.map((p) => p.paneId)).toEqual(['%1'])
+  expect(result.current.activePaneIDOverride).toBeNull()
+  expect(result.current.inspectorError).not.toBe('')
+})
+
+it('checks newer activity against the first in-flight pair before enabling input', async () => {
+  const first = Promise.withResolvers<void>()
+  let reads = 0
+  let active = 0
+  const api = vi.fn(async (url: string) => {
+    const chosen = active
+    if (url.endsWith('/windows')) {
+      if (++reads === 1) await first.promise
+      return {
+        readStartedUs: chosen ? 300 : 100,
+        windows: [0, 1].map((index) => makeWindow({ index, active: index === chosen })),
+      }
+    }
+    return {
+      readStartedUs: chosen ? 300 : 100,
+      panes: [0, 1].map((windowIndex) =>
+        makePane({ windowIndex, windowActive: windowIndex === chosen, paneId: `%${windowIndex}` }),
+      ),
+    }
+  })
+  const opts = createMockOptions({ api: api as ApiFunction })
+  const { wrapper } = createWrapper()
+  const ready: Array<number> = []
+  const { result } = renderHook(
+    () => {
+      const inspector = useInspector(opts)
+      if (inspector.inputReady) ready.push(inspector.windows.find((w) => w.active)!.index)
+      return inspector
+    },
+    { wrapper },
+  )
+  await waitFor(() => expect(reads).toBe(1))
+  active = 1
+  await act(async () => {
+    result.current.applyInspectorProjectionPatches(
+      [
+        {
+          session: 'dev',
+          capturedUs: 200,
+          windows: [makeWindow({ active: false }), makeWindow({ index: 1, active: true })],
+        },
+      ],
+      'activity',
+    )
+    first.resolve()
+  })
+  expect(reads).toBe(2)
+  expect(ready).toContain(1)
+  expect(ready).not.toContain(0)
 })

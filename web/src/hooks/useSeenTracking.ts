@@ -1,3 +1,4 @@
+import { isPendingSplitPaneID } from '@/lib/tmuxInspectorOptimistic'
 import { useCallback, useEffect, useRef } from 'react'
 import type { ApiFunction, InspectorSessionPatch, SeenCommandPayload } from './tmuxTypes'
 import type { SessionActivityPatch } from '@/lib/tmuxSessionEvents'
@@ -139,6 +140,7 @@ export function useSeenTracking(options: UseSeenTrackingOptions) {
       return
     }
 
+    if (isPendingSplitPaneID(activePaneID ?? '')) return
     if (activePaneID && activePaneID.trim() !== '') {
       const key = `${session}|pane|${activePaneID}`
       if (seenAckKeyRef.current !== key) {

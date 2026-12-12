@@ -1,7 +1,6 @@
 import type { PaneInfo, WindowInfo } from '@/types'
 
 export type PendingWindowIndexMap = Map<string, Set<number>>
-export type PendingPaneIDMap = Map<string, Set<string>>
 export type PendingWindowPaneFloorMap = Map<string, Map<number, number>>
 const pendingSplitPanePrefix = '__pending_split__'
 
@@ -90,72 +89,6 @@ export function clearPendingWindowCreatesForSession(
   pendingCreates.delete(name)
 }
 
-export function addPendingWindowClose(
-  pendingCloses: PendingWindowIndexMap,
-  session: string,
-  windowIndex: number,
-): void {
-  upsertWindowIndex(pendingCloses, session, windowIndex)
-}
-
-export function removePendingWindowClose(
-  pendingCloses: PendingWindowIndexMap,
-  session: string,
-  windowIndex: number,
-): void {
-  deleteWindowIndex(pendingCloses, session, windowIndex)
-}
-
-export function clearPendingWindowClosesForSession(
-  pendingCloses: PendingWindowIndexMap,
-  session: string,
-): void {
-  const name = normalizeSession(session)
-  if (name === '') return
-  pendingCloses.delete(name)
-}
-
-export function addPendingPaneClose(
-  pendingPaneCloses: PendingPaneIDMap,
-  session: string,
-  paneID: string,
-): void {
-  const name = normalizeSession(session)
-  const id = paneID.trim()
-  if (name === '' || id === '') return
-  const existing = pendingPaneCloses.get(name)
-  if (existing) {
-    existing.add(id)
-    return
-  }
-  pendingPaneCloses.set(name, new Set([id]))
-}
-
-export function removePendingPaneClose(
-  pendingPaneCloses: PendingPaneIDMap,
-  session: string,
-  paneID: string,
-): void {
-  const name = normalizeSession(session)
-  const id = paneID.trim()
-  if (name === '' || id === '') return
-  const existing = pendingPaneCloses.get(name)
-  if (!existing) return
-  existing.delete(id)
-  if (existing.size === 0) {
-    pendingPaneCloses.delete(name)
-  }
-}
-
-export function clearPendingPaneClosesForSession(
-  pendingPaneCloses: PendingPaneIDMap,
-  session: string,
-): void {
-  const name = normalizeSession(session)
-  if (name === '') return
-  pendingPaneCloses.delete(name)
-}
-
 export function setPendingWindowPaneFloor(
   pendingPaneFloors: PendingWindowPaneFloorMap,
   session: string,
@@ -203,18 +136,13 @@ export function clearPendingWindowPaneFloorsForSession(
 
 export type MergePendingInspectorOptions = {
   pendingWindowCreates: ReadonlyMap<string, ReadonlySet<number>>
-  pendingWindowCloses: ReadonlyMap<string, ReadonlySet<number>>
-  pendingPaneCloses: ReadonlyMap<string, ReadonlySet<string>>
   pendingWindowPaneFloors: ReadonlyMap<string, ReadonlyMap<number, number>>
-  optimisticVisibleWindowBaseline?: number
 }
 
 export type MergePendingInspectorResult = {
   windows: Array<WindowInfo>
   panes: Array<PaneInfo>
   confirmedWindowCreates: Array<number>
-  confirmedWindowCloses: Array<number>
-  confirmedPaneCloses: Array<string>
   confirmedWindowPaneFloors: Array<number>
 }
 
@@ -230,15 +158,11 @@ export function mergePendingInspectorSnapshot(
       windows,
       panes,
       confirmedWindowCreates: [],
-      confirmedWindowCloses: [],
-      confirmedPaneCloses: [],
       confirmedWindowPaneFloors: [],
     }
   }
 
   const pendingWindowCreateSet = options.pendingWindowCreates.get(name)
-  const pendingWindowCloseSet = options.pendingWindowCloses.get(name)
-  const pendingPaneCloseSet = options.pendingPaneCloses.get(name)
   const pendingWindowPaneFloorMap = options.pendingWindowPaneFloors.get(name)
 
   const backendWindowIndexes = new Set(
@@ -246,24 +170,9 @@ export function mergePendingInspectorSnapshot(
       .map((windowInfo) => normalizeWindowIndex(windowInfo.index))
       .filter((index): index is number => index !== null),
   )
-  const backendPaneIDs = new Set(
-    panes.map((paneInfo) => paneInfo.paneId.trim()).filter((paneID) => paneID !== ''),
-  )
-
-  const blockedWindowIndexes = new Set<number>()
-  const confirmedWindowCloses: Array<number> = []
-  for (const rawIndex of pendingWindowCloseSet ?? []) {
-    const index = normalizeWindowIndex(rawIndex)
-    if (index === null) continue
-    blockedWindowIndexes.add(index)
-    if (!backendWindowIndexes.has(index)) {
-      confirmedWindowCloses.push(index)
-    }
-  }
-
   const optimisticCreatedWindowIndexes = new Set<number>()
   const confirmedWindowCreates: Array<number> = []
-  const mergedWindows = windows.filter((windowInfo) => !blockedWindowIndexes.has(windowInfo.index))
+  const mergedWindows = [...windows]
   const seenWindowIndexes = new Set(
     mergedWindows.map((windowInfo) => normalizeWindowIndex(windowInfo.index)),
   )
@@ -274,7 +183,6 @@ export function mergePendingInspectorSnapshot(
     .sort((left, right) => left - right)
 
   for (const index of pendingCreateIndexes) {
-    if (blockedWindowIndexes.has(index)) continue
     if (backendWindowIndexes.has(index)) {
       confirmedWindowCreates.push(index)
       continue
@@ -282,24 +190,7 @@ export function mergePendingInspectorSnapshot(
     unmatchedPendingCreateIndexes.push(index)
   }
 
-  const optimisticVisibleWindowBaseline =
-    typeof options.optimisticVisibleWindowBaseline === 'number' &&
-    Number.isFinite(options.optimisticVisibleWindowBaseline) &&
-    options.optimisticVisibleWindowBaseline >= 0
-      ? Math.trunc(options.optimisticVisibleWindowBaseline)
-      : null
-  let fallbackConfirmedCreates = 0
-  if (optimisticVisibleWindowBaseline !== null) {
-    const realizedCreateCount = Math.max(0, mergedWindows.length - optimisticVisibleWindowBaseline)
-    fallbackConfirmedCreates = Math.max(0, realizedCreateCount - confirmedWindowCreates.length)
-  }
-
   for (const index of unmatchedPendingCreateIndexes) {
-    if (fallbackConfirmedCreates > 0) {
-      confirmedWindowCreates.push(index)
-      fallbackConfirmedCreates -= 1
-      continue
-    }
     if (seenWindowIndexes.has(index)) {
       continue
     }
@@ -317,19 +208,8 @@ export function mergePendingInspectorSnapshot(
       rev: 0,
     })
   }
-  if (blockedWindowIndexes.size > 0 || optimisticCreatedWindowIndexes.size > 0) {
+  if (optimisticCreatedWindowIndexes.size > 0) {
     mergedWindows.sort((left, right) => left.index - right.index)
-  }
-
-  const blockedPaneIDs = new Set<string>()
-  const confirmedPaneCloses: Array<string> = []
-  for (const rawPaneID of pendingPaneCloseSet ?? []) {
-    const paneID = rawPaneID.trim()
-    if (paneID === '') continue
-    blockedPaneIDs.add(paneID)
-    if (!backendPaneIDs.has(paneID)) {
-      confirmedPaneCloses.push(paneID)
-    }
   }
 
   const visibleWindowIndexes = new Set(
@@ -337,11 +217,11 @@ export function mergePendingInspectorSnapshot(
   )
   const mergedPanes = panes.filter((paneInfo) => {
     const paneID = paneInfo.paneId.trim()
-    if (paneID === '' || blockedPaneIDs.has(paneID)) {
+    if (paneID === '') {
       return false
     }
     const windowIndex = normalizeWindowIndex(paneInfo.windowIndex)
-    if (windowIndex === null || blockedWindowIndexes.has(windowIndex)) {
+    if (windowIndex === null) {
       return false
     }
     return visibleWindowIndexes.has(windowIndex)
@@ -433,16 +313,12 @@ export function mergePendingInspectorSnapshot(
   })
 
   confirmedWindowCreates.sort((left, right) => left - right)
-  confirmedWindowCloses.sort((left, right) => left - right)
-  confirmedPaneCloses.sort((left, right) => left.localeCompare(right))
   confirmedWindowPaneFloors.sort((left, right) => left - right)
 
   return {
     windows: nextWindows,
     panes: mergedPanes,
     confirmedWindowCreates,
-    confirmedWindowCloses,
-    confirmedPaneCloses,
     confirmedWindowPaneFloors,
   }
 }
