@@ -208,7 +208,7 @@ desktop view.
   persistence, and field ownership.
 - [HTTP API](/reference/http-api.md) defines the typed Settings transaction and
   ETag concurrency contract.
-- [Security Model](/guide/security.md) defines secret handling, remote exposure,
+- [Security Model](/architecture/security.md) defines secret handling, remote exposure,
   host accounts, and recovery boundaries.
 - [Service and Autoupdate](/operations/service-and-autoupdate.md) defines manual
   restart ownership for managed and standalone deployments.

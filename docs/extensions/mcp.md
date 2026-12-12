@@ -58,7 +58,7 @@ ownership boundary. Any trusted MCP client with the shared token and the exact
 lease confirmation can keep or close that resource.
 
 The optional `user` accepted by Tmux tools is an
-[OS account target](/features/os-account-targeting.md), not the identity of the
+[OS account target](/extensions/os-account-targeting.md), not the identity of the
 calling agent. Target validation still applies, but it does not create an
 attributable Sentinel principal.
 

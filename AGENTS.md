@@ -48,6 +48,8 @@
 - Add or update tests whenever behavior, API responses, or state transitions change.
 
 ## SDLC Workflow & Local Workspace (Faber Harness)
+
+For feature work, confirm scope before planning and design before implementation. When resuming, recover the approved scope, design, revision, evidence and next authorized action. Reuse decisions that still apply. Locate the ADR catalog through the `<!-- adr -->` marker in `docs/_sidebar.md`. Run review builds in isolation if they could change tracked files.
 - Sentinel uses the `faber` managed harness tracked in `.faber.json` (verify with `faber check .`, evolve managed skills/scripts with `faber update . --dry-run`).
 - **Canonical SDLC skills (`.agents/skills/sdlc-*`):** `sdlc-specify`, `sdlc-research`, `sdlc-plan`, `sdlc-implement`, `sdlc-review`, `sdlc-docs`, plus optional read-only `sdlc-preview` (disposable offline HTML previews in `.work/tmp/previews/` with mandatory Markdown Sync-Back) and `sdlc-challenge` (bounded adversarial consensus for pre-implementation One-Way Doors).
 - **Versioned history vs living truth:** point-in-time specs/plans/reviews live in `specs/{YYYY-MM}/{DD}-{slug}/` (text-only, no binary media or HTML previews); living documentation lives in `docs/`.

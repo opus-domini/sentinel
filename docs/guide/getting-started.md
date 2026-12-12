@@ -106,7 +106,7 @@ The owner guides describe those workflows:
 
 - [Services](/features/services.md)
 - [Runbooks](/features/runbooks.md)
-- [OS Account Targeting](/features/os-account-targeting.md)
+- [OS Account Targeting](/extensions/os-account-targeting.md)
 
 ## Configure Remote Access Deliberately
 
@@ -141,7 +141,7 @@ trusted_proxies = []
 ```
 
 Sentinel does not terminate TLS. Put HTTPS and any broader network access
-policy at the trusted edge. See [Security Model](/guide/security.md).
+policy at the trusted edge. See [Security Model](/architecture/security.md).
 
 ## Optional Daily Autoupdate
 

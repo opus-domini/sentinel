@@ -516,7 +516,7 @@ main.hidden {
   font-weight: 600;
 }
 
-.sidebar-nav a[href="#/adr/"] {
+.sidebar-nav a[data-adr-index] {
   position: relative;
   padding-right: 2.6rem;
 }
@@ -722,6 +722,16 @@ body.close .sidebar-toggle {
 .markdown-section a:hover {
   color: var(--accent-hover);
   text-decoration: underline;
+}
+
+.markdown-section :where(p, li, td) a:not(:where(.learning-paths a, .adr-catalog-table a)) {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+}
+
+.markdown-section a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
 }
 
 .markdown-section strong {
@@ -1040,6 +1050,44 @@ body.close .sidebar-toggle {
   color: #fb923c;
 }
 
+/* Task links are a plain list in a Markdown reader. */
+.markdown-section .learning-paths ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.markdown-section .learning-paths li {
+  margin: 0;
+}
+
+.markdown-section .learning-paths a {
+  display: block;
+  height: 100%;
+  padding: 1.1rem 1.25rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.96rem;
+  line-height: 1.65;
+}
+
+.markdown-section .learning-paths a:is(:hover, :focus-visible) {
+  background: var(--surface-hover);
+  border-color: var(--accent);
+  text-decoration: none;
+}
+
+.markdown-section .learning-paths strong {
+  display: block;
+  margin-bottom: 0.35rem;
+  font-size: 1.05rem;
+  color: var(--accent);
+}
+
 /* Tables */
 .markdown-section table {
   width: 100%;
@@ -1199,20 +1247,127 @@ body.close .sidebar-toggle {
   line-height: 1.45;
 }
 
+/* Read a worked example and its decision diagram together. */
+.guide-pair {
+  display: grid;
+  align-items: start;
+  gap: 1.5rem;
+  margin: 1.5rem 0;
+}
+
+@media (min-width: 1160px) {
+  .guide-pair {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    gap: 2rem;
+  }
+}
+
+.guide-pair > div {
+  min-width: 0;
+}
+
+.guide-pair > div > :first-child {
+  margin-top: 0;
+}
+
+.guide-pair > div > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown-section p.tip > strong:first-child {
+  color: #ffcc80;
+}
+
+/* Before, at and after an exact boundary. */
+.time-ruler {
+  margin: 1.5rem 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--code-bg);
+}
+
+.time-ruler figcaption,
+.time-ruler p {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+
+.time-ruler dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  text-align: center;
+  border-block: 1px solid var(--border-strong);
+}
+
+.time-ruler dl div {
+  padding: 0.8rem 0.25rem;
+}
+
+.time-ruler dl div:nth-child(2) {
+  background: var(--status-superseded-bg);
+  border-inline: 1px solid var(--status-superseded-border);
+  color: #ffcc80;
+}
+
+.time-ruler dt {
+  font: 500 0.95rem/1.4 var(--font-mono);
+}
+
+.time-ruler dd {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.time-ruler dd strong {
+  display: block;
+  margin: 0.4rem 0 0.1rem;
+  font-size: 1.2rem;
+  color: inherit;
+}
+
 /* Mermaid diagrams, inline zoom toolbar & fullscreen lightbox */
+.mermaid-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 1rem;
+  margin: 1.5rem 0;
+}
+
+.mermaid-pair .mermaid-frame,
+.guide-pair .mermaid-frame {
+  margin: 0;
+}
+
 .mermaid-frame {
-  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
   margin: 1.5rem 0;
   border-radius: var(--radius);
-  background: rgba(13, 20, 34, 0.82);
+  background: var(--code-bg);
   border: 1px solid var(--border);
 }
 
+.mermaid-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.625rem 0.5rem 1rem;
+  color: var(--text-strong);
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.35;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+
 .mermaid-toolbar {
-  position: absolute;
-  top: 0.55rem;
-  right: 0.55rem;
-  z-index: 2;
+  margin-left: auto;
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -1274,18 +1429,31 @@ body.close .sidebar-toggle {
 }
 
 .mermaid-frame .mermaid {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
   margin: 0;
   border: 0;
-  background: transparent;
-  padding: 2.6rem 1.25rem 1.35rem;
+  background: radial-gradient(circle, rgba(148, 163, 184, 0.12) 0.8px, transparent 1px) center / 18px 18px;
+  padding: 1rem 0.5rem;
+  overflow: clip;
+  cursor: grab;
+  user-select: none;
+}
+
+.mermaid-frame .mermaid.is-zoomed {
   overflow: auto;
-  cursor: zoom-in;
+}
+
+.mermaid-frame .mermaid.is-dragging {
+  cursor: grabbing;
 }
 
 .mermaid svg {
   display: block;
-  margin: 0 auto;
-  max-width: none;
+  flex: none;
+  margin: auto;
+  max-width: 100%;
   height: auto;
 }
 
@@ -2308,6 +2476,18 @@ body.close .sidebar-toggle {
 
   .mermaid-lightbox-bar {
     justify-content: flex-end;
+  }
+}
+
+/* Give diagrams a little of the article gutter on narrow phones. */
+@media (max-width: 379px) {
+  .mermaid-pair,
+  .mermaid-frame {
+    margin-inline: -0.75rem;
+  }
+
+  .mermaid-frame .mermaid {
+    padding-inline: 0.25rem;
   }
 }
 

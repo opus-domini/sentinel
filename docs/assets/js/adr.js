@@ -16,28 +16,7 @@
     '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
     '<path d="M3 6h5"/><path d="M3 12h9"/><path d="M3 18h13"/><path d="M18 18V6"/><path d="M15 9l3-3 3 3"/></svg>';
 
-  function ensureFetchText() {
-    if (typeof window.__faberFetchText === 'function') {
-      return window.__faberFetchText;
-    }
-    const cache = Object.create(null);
-    window.__faberFetchText = function (path) {
-      const key = String(path || '').replace(/^\/+/, '');
-      if (!key) return Promise.resolve('');
-      if (!cache[key]) {
-        cache[key] = fetch(key)
-          .then((res) => (res.ok ? res.text() : ''))
-          .catch(() => {
-            delete cache[key];
-            return '';
-          });
-      }
-      return cache[key];
-    };
-    return window.__faberFetchText;
-  }
-
-  const fetchText = ensureFetchText();
+  const { fetchText, resolveSubtreeMarkdownFile, normalizeRoutePath } = window.faberDocs;
 
   function buildI18n() {
     const custom = (window.$docsify && window.$docsify.adrI18n) || {};
@@ -148,42 +127,6 @@
     return pill;
   }
 
-  function resolveAdrHrefToRoute(rawHref) {
-    let href = String(rawHref || '').trim();
-    if (!href) return '';
-    if (href.startsWith('<') && href.endsWith('>')) {
-      href = href.slice(1, -1).trim();
-    } else {
-      const spaceIdx = href.search(/\s/);
-      if (spaceIdx > 0) href = href.slice(0, spaceIdx);
-    }
-    if (!href || href.startsWith('#') || href.includes('://') || /^(?:mailto|tel|javascript):/i.test(href)) {
-      return '';
-    }
-    href = href.split('#')[0].split('?')[0].trim();
-    if (!href) return '';
-
-    const combined = href.startsWith('/') ? href.replace(/^\/+/, '') : 'adr/' + href;
-    const parts = combined.split('/');
-    const stack = [];
-    for (let i = 0; i < parts.length; i++) {
-      const seg = parts[i];
-      if (!seg || seg === '.') continue;
-      if (seg === '..') {
-        if (!stack.length) return '';
-        stack.pop();
-      } else {
-        stack.push(seg);
-      }
-    }
-    if (stack.length < 2 || stack[0] !== 'adr') return '';
-
-    const last = stack[stack.length - 1].replace(/\.md$/i, '');
-    if (!last || /^README$/i.test(last)) return '';
-    stack[stack.length - 1] = last;
-    return '/' + stack.join('/');
-  }
-
   function splitTableRow(line) {
     let trimmed = line.trim();
     if (trimmed.startsWith('|')) trimmed = trimmed.slice(1);
@@ -225,14 +168,6 @@
     return null;
   }
 
-  function extractAdrId(text, route, fallbackOrder) {
-    const textMatch = String(text || '').match(/\b(\d{3,5})\b/);
-    if (textMatch) return textMatch[1];
-    const routeMatch = String(route || '').match(/\/adr\/(\d{2,5})-/);
-    if (routeMatch) return routeMatch[1];
-    return String(fallbackOrder + 1).padStart(4, '0');
-  }
-
   function stripCodeFences(markdown) {
     const lines = String(markdown || '').split('\n');
     const out = [];
@@ -256,12 +191,11 @@
     return out;
   }
 
-  function parseCatalogMarkdown(markdown) {
+  function parseCatalogMarkdown(markdown, baseDir) {
     const lines = stripCodeFences(markdown);
     const entries = [];
-    const seenRoutes = new Set();
+    const seenFiles = new Set();
 
-    // Strategy 1: Parse GFM tables (supports link in Column 2 OR Column 1).
     let inTable = false;
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i].trim();
@@ -275,106 +209,26 @@
         inTable = true;
         continue;
       }
-      if (!inTable) {
-        // Peek ahead: if the next line is a separator row, this is the table header.
-        const nextLine = (lines[i + 1] || '').trim();
-        if (nextLine.includes('|') && isSeparatorCells(splitTableRow(nextLine))) {
-          continue;
-        }
-      }
+      if (!inTable) continue;
 
-      const col1Link = extractFirstLink(cells[1]);
-      const col0Link = extractFirstLink(cells[0]);
-      const chosenLink =
-        (col1Link && resolveAdrHrefToRoute(col1Link.href) ? { link: col1Link, col: 1 } : null) ||
-        (col0Link && resolveAdrHrefToRoute(col0Link.href) ? { link: col0Link, col: 0 } : null);
-      if (!chosenLink) continue;
-
-      const route = resolveAdrHrefToRoute(chosenLink.link.href);
-      if (!route || seenRoutes.has(route)) continue;
-      seenRoutes.add(route);
-
-      const order = entries.length;
-      const id = extractAdrId(cleanInlineMarkdown(cells[0]), route, order);
-      const num = parseInt(id, 10);
-      let title =
-        chosenLink.col === 1
-          ? cleanInlineMarkdown(chosenLink.link.text)
-          : cleanInlineMarkdown(cells[1]) || cleanInlineMarkdown(chosenLink.link.text);
-      title = title.replace(/^ADR\s+\d+\s*[:\-]\s*/i, '').trim() || title;
-
+      const link = extractFirstLink(cells[1]);
+      if (!link) continue;
+      const file = resolveSubtreeMarkdownFile(link.href, baseDir);
+      if (!file || file.endsWith('/README.md') || seenFiles.has(file)) continue;
+      seenFiles.add(file);
+      const id = cleanInlineMarkdown(cells[0]);
       entries.push({
         id,
-        num: Number.isFinite(num) ? num : order + 1,
-        order,
-        route,
-        title,
-        status: cells[2] ? cleanInlineMarkdown(cells[2]) : '',
-        date: cells[3] ? cleanInlineMarkdown(cells[3]) : ''
+        num: parseInt(id, 10),
+        order: entries.length,
+        route: normalizeRoutePath(file),
+        title: cleanInlineMarkdown(link.text)
       });
-    }
-
-    // Strategy 2: Graceful fallback for legacy bullet-list ADR indexes.
-    if (!entries.length) {
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-        if (!/^\s*[-*]\s+/.test(line)) continue;
-        const link = extractFirstLink(line);
-        if (!link) continue;
-        const route = resolveAdrHrefToRoute(link.href);
-        if (!route || seenRoutes.has(route)) continue;
-        seenRoutes.add(route);
-
-        const order = entries.length;
-        const cleanText = cleanInlineMarkdown(link.text);
-        const id = extractAdrId(cleanText, route, order);
-        const num = parseInt(id, 10);
-        const title = cleanText.replace(/^ADR\s+\d+\s*[:\-]\s*/i, '').trim() || cleanText;
-
-        entries.push({
-          id,
-          num: Number.isFinite(num) ? num : order + 1,
-          order,
-          route,
-          title,
-          status: '',
-          date: ''
-        });
-      }
     }
 
     // Canonical ascending chronological order for prev/next navigation.
     entries.sort((a, b) => a.num - b.num || a.order - b.order);
     return entries;
-  }
-
-  function normalizeRoutePath(rawPath) {
-    let p = String(rawPath || '/').split('#')[0].split('?')[0].trim();
-    if (!p.startsWith('/')) p = '/' + p;
-    p = p.replace(/\.md$/i, '');
-    return p;
-  }
-
-  function getAdrRouteInfo(vm) {
-    const raw =
-      (vm && vm.route && vm.route.path) ||
-      (window.location.hash ? window.location.hash.slice(1) : '/');
-    const clean = normalizeRoutePath(raw);
-    if (clean === '/adr' || clean === '/adr/' || /^\/adr\/README$/i.test(clean)) {
-      return { kind: 'index', route: '/adr/' };
-    }
-    const detailMatch = clean.match(/^\/adr\/([^/]+)$/);
-    if (detailMatch) {
-      return { kind: 'detail', route: clean, slug: detailMatch[1] };
-    }
-    return { kind: 'other', route: clean };
-  }
-
-  function getSidebarAdrLink() {
-    return (
-      document.querySelector('.sidebar-nav a[href="#/adr/"]') ||
-      document.querySelector('.sidebar-nav a[href="#/adr"]')
-    );
   }
 
   function getNamespace() {
@@ -535,30 +389,9 @@
       const dateCell = cells[3] || null;
       const relCell = cells[4] || null;
 
-      // Support links in Column 2 (canonical) OR Column 1 (legacy tables).
-      const idLink = idCell.querySelector('a[href]');
-      let decisionLink = decisionCell.querySelector('a[href]');
-      let targetHref = (decisionLink && decisionLink.getAttribute('href')) || '';
-
-      if (!decisionLink && idLink) {
-        targetHref = idLink.getAttribute('href') || '';
-        const newLink = document.createElement('a');
-        newLink.setAttribute('href', targetHref);
-        newLink.className = 'adr-decision-link';
-        while (decisionCell.firstChild) {
-          newLink.appendChild(decisionCell.firstChild);
-        }
-        decisionCell.appendChild(newLink);
-        decisionLink = newLink;
-      } else if (decisionLink) {
-        decisionLink.classList.add('adr-decision-link');
-      }
-
-      const rawIdText = (idCell.textContent || '').trim();
-      const idNumMatch = rawIdText.match(/\b(\d{3,5})\b/) || targetHref.match(/\/adr\/(\d{2,5})-/);
-      const displayId = idNumMatch ? idNumMatch[1] : rawIdText;
-      const num = idNumMatch ? parseInt(idNumMatch[1], 10) : idx + 1;
-      idCell.textContent = displayId;
+      const decisionLink = decisionCell.querySelector('a[href]');
+      if (decisionLink) decisionLink.classList.add('adr-decision-link');
+      const num = parseInt(idCell.textContent, 10);
 
       let statusKey = 'other';
       let inactive = false;
@@ -887,208 +720,6 @@
     render();
   }
 
-  function enhanceLegacyCatalogList(section, ul, vm, i18n, storageKey) {
-    if (ul.dataset.adrEnhanced === '1') return;
-    const rawItems = Array.from(ul.children).filter(
-      (el) => el.tagName === 'LI' && el.querySelector('a[href*="/adr/"]')
-    );
-    if (!rawItems.length) return;
-    ul.dataset.adrEnhanced = '1';
-    ul.classList.add('adr-legacy-list');
-
-    const rows = rawItems.map((li, idx) => {
-      const link = li.querySelector('a[href]');
-      const href = (link && link.getAttribute('href')) || '';
-      const idMatch = (li.textContent || '').match(/\b(\d{3,5})\b/) || href.match(/\/adr\/(\d{2,5})-/);
-      const num = idMatch ? parseInt(idMatch[1], 10) : idx + 1;
-      return { li, num, order: idx, searchText: normalizeToken(li.textContent) };
-    });
-
-    const state = readSessionState(storageKey);
-    applyQueryOverrides(state, vm, i18n);
-    let visibleLimit = PAGE_SIZE;
-
-    const toolbar = document.createElement('div');
-    toolbar.className = 'adr-toolbar';
-    toolbar.setAttribute('role', 'region');
-    toolbar.setAttribute('aria-label', i18n.filterAriaLabel);
-    const topRow = document.createElement('div');
-    topRow.className = 'adr-toolbar-row adr-toolbar-top';
-
-    const filterWrap = document.createElement('div');
-    filterWrap.className = 'adr-filter-wrap';
-    const filterInput = document.createElement('input');
-    filterInput.type = 'search';
-    filterInput.className = 'adr-filter-input';
-    filterInput.autocomplete = 'off';
-    filterInput.spellcheck = false;
-    filterInput.placeholder = i18n.filterPlaceholder;
-    filterInput.setAttribute('aria-label', i18n.filterAriaLabel);
-    filterInput.value = state.q;
-
-    const countBadge = document.createElement('span');
-    countBadge.className = 'adr-filter-count';
-    countBadge.setAttribute('aria-live', 'polite');
-
-    const clearBtn = document.createElement('button');
-    clearBtn.type = 'button';
-    clearBtn.className = 'adr-filter-clear';
-    clearBtn.setAttribute('aria-label', i18n.clearFilter);
-    clearBtn.innerHTML = '&times;';
-
-    filterWrap.append(filterInput, countBadge, clearBtn);
-
-    const sortBtn = document.createElement('button');
-    sortBtn.type = 'button';
-    sortBtn.className = 'adr-sort-btn';
-    sortBtn.title = i18n.sortToggleAriaLabel;
-
-    topRow.append(filterWrap, sortBtn);
-    toolbar.appendChild(topRow);
-
-    // Empty state card.
-    const emptyState = document.createElement('div');
-    emptyState.className = 'adr-empty-state';
-    emptyState.hidden = true;
-
-    const emptyText = document.createElement('p');
-    emptyText.textContent = i18n.emptyFilter;
-
-    const resetBtn = document.createElement('button');
-    resetBtn.type = 'button';
-    resetBtn.className = 'adr-action-btn';
-    resetBtn.textContent = i18n.resetFilters;
-    resetBtn.addEventListener('click', () => {
-      state.q = '';
-      state.status = 'all';
-      filterInput.value = '';
-      visibleLimit = PAGE_SIZE;
-      writeSessionState(storageKey, state);
-      render();
-      filterInput.focus();
-    });
-
-    emptyState.append(emptyText, resetBtn);
-
-    // Progressive windowing bar (zero chrome for N <= 25).
-    const windowBar = document.createElement('div');
-    windowBar.className = 'adr-window-bar';
-    windowBar.hidden = true;
-
-    const windowInfo = document.createElement('span');
-    windowInfo.className = 'adr-window-info';
-
-    const windowActions = document.createElement('div');
-    windowActions.className = 'adr-window-actions';
-
-    const loadMoreBtn = document.createElement('button');
-    loadMoreBtn.type = 'button';
-    loadMoreBtn.className = 'adr-action-btn adr-action-btn--primary';
-    loadMoreBtn.addEventListener('click', () => {
-      visibleLimit += PAGE_SIZE;
-      render();
-    });
-
-    const showAllBtn = document.createElement('button');
-    showAllBtn.type = 'button';
-    showAllBtn.className = 'adr-action-btn';
-    showAllBtn.addEventListener('click', () => {
-      visibleLimit = Infinity;
-      render();
-    });
-
-    windowActions.append(loadMoreBtn, showAllBtn);
-    windowBar.append(windowInfo, windowActions);
-
-    ul.parentNode.insertBefore(toolbar, ul);
-    ul.parentNode.insertBefore(emptyState, ul.nextSibling);
-    ul.parentNode.insertBefore(windowBar, emptyState.nextSibling);
-
-    function render() {
-      const qNorm = normalizeToken(state.q);
-      const terms = qNorm ? qNorm.split(/\s+/).filter(Boolean) : [];
-      const hasQuery = state.q.trim().length > 0;
-      filterWrap.classList.toggle('has-value', hasQuery);
-      clearBtn.hidden = !hasQuery;
-
-      const matching = rows.filter((r) => terms.every((t) => r.searchText.includes(t)));
-      matching.sort((a, b) =>
-        state.sort === 'oldest'
-          ? a.num - b.num || a.order - b.order
-          : b.num - a.num || b.order - a.order
-      );
-      const visible = rows.length <= PAGE_SIZE ? matching : matching.slice(0, visibleLimit);
-      const frag = document.createDocumentFragment();
-      visible.forEach((r) => frag.appendChild(r.li));
-      ul.textContent = '';
-      ul.appendChild(frag);
-
-      countBadge.textContent = fmt(i18n.countOf, { shown: matching.length, total: rows.length });
-      const isNewest = state.sort === 'newest';
-      sortBtn.dataset.sort = state.sort;
-      sortBtn.innerHTML =
-        (isNewest ? SORT_DESC_SVG : SORT_ASC_SVG) +
-        '<span>' +
-        (isNewest ? i18n.sortNewest : i18n.sortOldest) +
-        '</span>';
-
-      const isEmpty = matching.length === 0;
-      ul.hidden = isEmpty;
-      emptyState.hidden = !isEmpty;
-
-      const showWindowBar = rows.length > PAGE_SIZE && matching.length > visible.length;
-      windowBar.hidden = !showWindowBar;
-      if (showWindowBar) {
-        const remaining = matching.length - visible.length;
-        const nextBatch = Math.min(PAGE_SIZE, remaining);
-        windowInfo.textContent = fmt(i18n.showingOf, {
-          shown: visible.length,
-          total: matching.length
-        });
-        loadMoreBtn.textContent = fmt(i18n.loadMore, { count: nextBatch });
-        showAllBtn.textContent = fmt(i18n.showAll, { total: matching.length });
-      }
-    }
-
-    filterInput.addEventListener('input', () => {
-      state.q = filterInput.value;
-      visibleLimit = PAGE_SIZE;
-      writeSessionState(storageKey, state);
-      render();
-    });
-    filterInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        if (filterInput.value) {
-          state.q = '';
-          filterInput.value = '';
-          visibleLimit = PAGE_SIZE;
-          writeSessionState(storageKey, state);
-          render();
-        } else {
-          filterInput.blur();
-        }
-      }
-    });
-    clearBtn.addEventListener('click', () => {
-      state.q = '';
-      filterInput.value = '';
-      visibleLimit = PAGE_SIZE;
-      writeSessionState(storageKey, state);
-      render();
-      filterInput.focus();
-    });
-    sortBtn.addEventListener('click', () => {
-      state.sort = state.sort === 'newest' ? 'oldest' : 'newest';
-      visibleLimit = PAGE_SIZE;
-      writeSessionState(storageKey, state);
-      render();
-    });
-
-    render();
-  }
-
   // Browsers may wrap an ISO date after a hyphen ('2026-12-' | '07'); wrap each date in the Status note in a
   // <time> element that theme.css keeps on one line.
   function keepIsoDatesWhole(root) {
@@ -1209,16 +840,8 @@
     next.parentNode.replaceChild(card, next);
   }
 
-  function isAdrIndexHref(rawHref) {
-    const clean = String(rawHref || '')
-      .replace(/^#/, '')
-      .split('?')[0]
-      .split('#')[0]
-      .trim();
-    return clean === '/adr' || clean === '/adr/' || /^\/adr\/README(?:\.md)?$/i.test(clean);
-  }
-
-  function absorbRawFooter(section) {
+  function absorbRawFooter(section, indexHash) {
+    const isIndex = (a) => a.getAttribute('href').split('?')[0] === indexHash;
     const relatedLinks = [];
     const paragraphs = Array.from(section.querySelectorAll('p'));
     if (!paragraphs.length) return relatedLinks;
@@ -1230,11 +853,11 @@
     }
 
     const anchors = Array.from(lastP.querySelectorAll('a[href]'));
-    const hasIndexLink = anchors.some((a) => isAdrIndexHref(a.getAttribute('href')));
+    const hasIndexLink = anchors.some(isIndex);
     if (!hasIndexLink) return relatedLinks;
 
     anchors.forEach((a) => {
-      if (isAdrIndexHref(a.getAttribute('href'))) return;
+      if (isIndex(a)) return;
       const clone = document.createElement('a');
       clone.className = 'adr-related-chip';
       clone.setAttribute('href', a.getAttribute('href'));
@@ -1250,34 +873,20 @@
     return relatedLinks;
   }
 
-  function enhanceArticlePage(section, routeInfo, loadCatalog, i18n) {
+  function enhanceArticlePage(section, sidebarLink, entries, idx, i18n) {
     if (section.querySelector('.adr-breadcrumb')) return;
     const h1 = section.querySelector('h1');
     if (!h1) return;
 
     // 1. Top breadcrumb strip.
-    const sidebarLink = getSidebarAdrLink();
-    const rootLabel =
-      (sidebarLink &&
-        (sidebarLink.dataset.fullTitle || sidebarLink.getAttribute('title') || sidebarLink.textContent || '').trim()) ||
-      i18n.breadcrumbRoot;
-
-    const h1Text = (h1.textContent || '').trim();
-    const adrCodeMatch = h1Text.match(/^(ADR\s+\d+)/i);
-    const slugNumMatch = routeInfo.slug.match(/^(\d{2,5})-/);
-    const currentCode = adrCodeMatch
-      ? adrCodeMatch[1].replace(/\s+/g, ' ').toUpperCase()
-      : slugNumMatch
-        ? 'ADR ' + slugNumMatch[1]
-        : routeInfo.slug;
-
+    const rootLabel = sidebarLink.getAttribute('title') || sidebarLink.textContent || i18n.breadcrumbRoot;
     const breadcrumb = document.createElement('nav');
     breadcrumb.className = 'adr-breadcrumb';
     breadcrumb.setAttribute('aria-label', 'Breadcrumb');
 
     const backLink = document.createElement('a');
     backLink.className = 'adr-breadcrumb-back';
-    backLink.setAttribute('href', '#/adr/');
+    backLink.setAttribute('href', sidebarLink.hash);
     backLink.innerHTML = ARROW_LEFT_SVG;
     const backSpan = document.createElement('span');
     backSpan.textContent = rootLabel;
@@ -1290,11 +899,11 @@
 
     const currentEl = document.createElement('span');
     currentEl.className = 'adr-breadcrumb-current';
-    currentEl.textContent = currentCode;
+    currentEl.textContent = 'ADR ' + entries[idx].id;
 
     const posEl = document.createElement('span');
     posEl.className = 'adr-breadcrumb-pos';
-    posEl.hidden = true;
+    posEl.textContent = fmt(i18n.positionOf, { index: idx + 1, total: entries.length });
 
     breadcrumb.append(backLink, sep, currentEl, posEl);
     h1.parentNode.insertBefore(breadcrumb, h1);
@@ -1303,7 +912,7 @@
     upgradeMetadataCard(h1, i18n);
 
     // 3. Bottom Prev/Next ADR Pager + Related Strip (absorbing duplicate plain footer).
-    const relatedLinks = absorbRawFooter(section);
+    const relatedLinks = absorbRawFooter(section, sidebarLink.hash);
     const footer = document.createElement('footer');
     footer.className = 'adr-footer';
 
@@ -1331,152 +940,111 @@
     const footerIndex = document.createElement('div');
     footerIndex.className = 'adr-footer-index';
     const allLink = document.createElement('a');
-    allLink.setAttribute('href', '#/adr/');
+    allLink.setAttribute('href', sidebarLink.hash);
     allLink.textContent = i18n.allDecisions;
     footerIndex.appendChild(allLink);
     footer.appendChild(footerIndex);
 
     section.appendChild(footer);
 
-    loadCatalog().then((entries) => {
-      if (!breadcrumb.isConnected || !footer.isConnected || !entries.length) return;
+    const prev = idx > 0 ? entries[idx - 1] : null;
+    const next = idx < entries.length - 1 ? entries[idx + 1] : null;
 
-      let idx = entries.findIndex((e) => e.route === routeInfo.route);
-      if (idx === -1 && slugNumMatch) {
-        const wantNum = parseInt(slugNumMatch[1], 10);
-        idx = entries.findIndex((e) => e.num === wantNum);
-      }
-      if (idx === -1) return;
+    if (!prev && !next) {
+      pager.hidden = true;
+      return;
+    }
 
-      const currentEntry = entries[idx];
-      if (currentEntry && currentEntry.id) {
-        currentEl.textContent = 'ADR ' + currentEntry.id;
-      }
-      posEl.textContent = fmt(i18n.positionOf, { index: idx + 1, total: entries.length });
-      posEl.hidden = false;
+    if (prev) {
+      const prevCard = document.createElement('a');
+      prevCard.className = 'adr-pager-card adr-pager-prev';
+      prevCard.setAttribute('href', '#' + prev.route);
+      prevCard.setAttribute('aria-label', i18n.previousAdr + ': ADR ' + prev.id + ' ' + prev.title);
 
-      const prev = idx > 0 ? entries[idx - 1] : null;
-      const next = idx < entries.length - 1 ? entries[idx + 1] : null;
+      const eyebrow = document.createElement('span');
+      eyebrow.className = 'adr-pager-eyebrow';
+      eyebrow.innerHTML = ARROW_LEFT_SVG;
+      const idSpan = document.createElement('span');
+      idSpan.textContent = 'ADR ' + prev.id;
+      eyebrow.appendChild(idSpan);
 
-      pager.textContent = '';
-      if (!prev && !next) {
-        pager.hidden = true;
-        return;
-      }
+      const titleSpan = document.createElement('span');
+      titleSpan.className = 'adr-pager-title';
+      titleSpan.textContent = prev.title;
 
-      if (prev) {
-        const prevCard = document.createElement('a');
-        prevCard.className = 'adr-pager-card adr-pager-prev';
-        prevCard.setAttribute('href', '#' + prev.route);
-        prevCard.setAttribute('aria-label', i18n.previousAdr + ': ADR ' + prev.id + ' ' + prev.title);
+      prevCard.append(eyebrow, titleSpan);
+      pager.appendChild(prevCard);
+    } else {
+      const spacer = document.createElement('div');
+      spacer.className = 'adr-pager-spacer';
+      spacer.setAttribute('aria-hidden', 'true');
+      pager.appendChild(spacer);
+    }
 
-        const eyebrow = document.createElement('span');
-        eyebrow.className = 'adr-pager-eyebrow';
-        eyebrow.innerHTML = ARROW_LEFT_SVG;
-        const idSpan = document.createElement('span');
-        idSpan.textContent = 'ADR ' + prev.id;
-        eyebrow.appendChild(idSpan);
+    if (next) {
+      const nextCard = document.createElement('a');
+      nextCard.className = 'adr-pager-card adr-pager-next';
+      nextCard.setAttribute('href', '#' + next.route);
+      nextCard.setAttribute('aria-label', i18n.nextAdr + ': ADR ' + next.id + ' ' + next.title);
 
-        const titleSpan = document.createElement('span');
-        titleSpan.className = 'adr-pager-title';
-        titleSpan.textContent = prev.title;
+      const eyebrow = document.createElement('span');
+      eyebrow.className = 'adr-pager-eyebrow';
+      const idSpan = document.createElement('span');
+      idSpan.textContent = 'ADR ' + next.id;
+      eyebrow.appendChild(idSpan);
+      eyebrow.insertAdjacentHTML('beforeend', ARROW_RIGHT_SVG);
 
-        prevCard.append(eyebrow, titleSpan);
-        pager.appendChild(prevCard);
-      } else {
-        const spacer = document.createElement('div');
-        spacer.className = 'adr-pager-spacer';
-        spacer.setAttribute('aria-hidden', 'true');
-        pager.appendChild(spacer);
-      }
+      const titleSpan = document.createElement('span');
+      titleSpan.className = 'adr-pager-title';
+      titleSpan.textContent = next.title;
 
-      if (next) {
-        const nextCard = document.createElement('a');
-        nextCard.className = 'adr-pager-card adr-pager-next';
-        nextCard.setAttribute('href', '#' + next.route);
-        nextCard.setAttribute('aria-label', i18n.nextAdr + ': ADR ' + next.id + ' ' + next.title);
-
-        const eyebrow = document.createElement('span');
-        eyebrow.className = 'adr-pager-eyebrow';
-        const idSpan = document.createElement('span');
-        idSpan.textContent = 'ADR ' + next.id;
-        eyebrow.appendChild(idSpan);
-        eyebrow.insertAdjacentHTML('beforeend', ARROW_RIGHT_SVG);
-
-        const titleSpan = document.createElement('span');
-        titleSpan.className = 'adr-pager-title';
-        titleSpan.textContent = next.title;
-
-        nextCard.append(eyebrow, titleSpan);
-        pager.appendChild(nextCard);
-      } else {
-        const spacer = document.createElement('div');
-        spacer.className = 'adr-pager-spacer';
-        spacer.setAttribute('aria-hidden', 'true');
-        pager.appendChild(spacer);
-      }
-    });
+      nextCard.append(eyebrow, titleSpan);
+      pager.appendChild(nextCard);
+    } else {
+      const spacer = document.createElement('div');
+      spacer.className = 'adr-pager-spacer';
+      spacer.setAttribute('aria-hidden', 'true');
+      pager.appendChild(spacer);
+    }
   }
 
   function adrPlugin(hook, vm) {
     const i18n = buildI18n();
-    const storageKey = 'faber.adr.state:' + getNamespace();
-    let catalogPromise = null;
+    let catalogPath = '';
+    let catalog;
 
-    function loadCatalog() {
-      if (!catalogPromise) {
-        catalogPromise = fetchText('adr/README.md')
-          .then((md) => (md ? parseCatalogMarkdown(md) : []))
-          .catch(() => []);
+    function enhanceCurrentView() {
+      const link = document.querySelector('.sidebar-nav a[data-adr-index]');
+      const section = document.querySelector('.markdown-section');
+      if (!link || !section) return;
+
+      const index = link.hash.slice(1);
+      const route = normalizeRoutePath(vm.route.path);
+      const baseDir = index.slice(1, -1);
+      if (catalogPath !== index) {
+        catalogPath = index;
+        catalog = fetchText(baseDir + '/README.md').then((md) => parseCatalogMarkdown(md, baseDir));
       }
-      return catalogPromise;
-    }
 
-    function syncSidebarCount() {
-      const link = getSidebarAdrLink();
-      if (!link) return;
-      loadCatalog().then((entries) => {
-        if (!entries.length || !link.isConnected) return;
-        const baseLabel = (
-          link.dataset.fullTitle ||
-          link.getAttribute('title') ||
-          link.textContent ||
-          ''
-        ).trim();
+      if (route === index) {
+        const table = section.querySelector('table');
+        const storageKey = 'faber.adr.state:' + getNamespace() + index;
+        if (table) enhanceCatalogTable(section, table, vm, i18n, storageKey);
+      }
+
+      catalog.then((entries) => {
+        if (!link.isConnected || !entries.length) return;
+        const label = link.getAttribute('title') || link.textContent;
         link.dataset.adrCount = String(entries.length);
-        if (baseLabel) {
-          link.setAttribute(
-            'aria-label',
-            fmt(i18n.sidebarCountAria, { label: baseLabel, count: entries.length })
-          );
-        }
+        link.setAttribute('aria-label', fmt(i18n.sidebarCountAria, { label, count: entries.length }));
+
+        if (!route.startsWith(index) || normalizeRoutePath(vm.route.path) !== route) return;
+        const idx = entries.findIndex((entry) => entry.route === route);
+        if (idx >= 0) enhanceArticlePage(section, link, entries, idx, i18n);
       });
     }
 
-    function enhanceCurrentView() {
-      syncSidebarCount();
-      const section = document.querySelector('.markdown-section');
-      if (!section) return;
-
-      const routeInfo = getAdrRouteInfo(vm);
-      if (routeInfo.kind === 'index') {
-        const table = section.querySelector('table');
-        if (table) {
-          enhanceCatalogTable(section, table, vm, i18n, storageKey);
-        } else {
-          const list = section.querySelector('ul');
-          if (list) enhanceLegacyCatalogList(section, list, vm, i18n, storageKey);
-        }
-      } else if (routeInfo.kind === 'detail') {
-        enhanceArticlePage(section, routeInfo, loadCatalog, i18n);
-      }
-    }
-
     hook.doneEach(enhanceCurrentView);
-    hook.ready(function () {
-      syncSidebarCount();
-      enhanceCurrentView();
-    });
   }
 
   window.$docsify = window.$docsify || {};

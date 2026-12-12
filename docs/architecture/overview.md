@@ -167,4 +167,4 @@ Live tmux listings own membership and selection. The API combines them with
 matched Watchtower activity and managed presentation. The browser keeps
 confirmed inspector data separate from pending changes. Activity acknowledgements
 cannot retire sessions or replace a window list. The account and runtime
-precondition is described in [ADR 0001](/adr/0001-tmux-window-identity.md).
+precondition is described in [ADR 0001](/architecture/adr/0001-tmux-window-identity.md).

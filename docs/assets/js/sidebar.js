@@ -1,26 +1,77 @@
-/* Faber Docsify sidebar overflow popover tooltip, bare /adr canonicalization, route title sync, active-entry fixes & section scroll-spy */
+/* Faber Docsify sidebar overflow popover tooltip, directory indexes, route title sync, active-entry fixes & section scroll-spy */
 (function () {
   let tooltip = null;
   let activeLink = null;
 
-  function canonicalizeBareAdrHash() {
-    const hash = window.location.hash || '';
-    const match = hash.match(/^#\/adr(\?.*)?$/);
-    if (!match) return false;
+  const NON_MD_ASSET_RE = /\.(?:png|jpe?g|gif|svg|webp|ico|pdf|css|js|mjs|json|html?|xml|zip|tar|gz|mp4|webm|woff2?|ttf)$/i;
 
-    const nextHash = '#/adr/' + (match[1] || '');
-    if (window.history && typeof window.history.replaceState === 'function') {
-      const nextUrl = window.location.pathname + window.location.search + nextHash;
-      window.history.replaceState(null, '', nextUrl);
-    } else {
-      window.location.hash = nextHash;
+  // Search and ADR navigation share one request per Markdown file.
+  const requests = new Map();
+  function fetchText(path) {
+    if (!requests.has(path)) {
+      requests.set(path, fetch(path, { cache: 'no-cache' })
+        .then((res) => (res.ok ? res.text() : ''))
+        .catch(() => {
+          requests.delete(path);
+          return '';
+        }));
     }
-    return true;
+    return requests.get(path);
   }
 
-  // Canonicalize before Docsify initializes and before Docsify's hashchange handler runs.
-  canonicalizeBareAdrHash();
-  window.addEventListener('hashchange', canonicalizeBareAdrHash);
+  function resolveSubtreeMarkdownFile(rawHref, baseDir) {
+    let href = String(rawHref || '').trim();
+    if (!href) return '';
+    if (href.startsWith('<') && href.endsWith('>')) {
+      href = href.slice(1, -1).trim();
+    } else {
+      const spaceIdx = href.search(/\s/);
+      if (spaceIdx > 0) href = href.slice(0, spaceIdx);
+    }
+    if (!href || href.startsWith('#') || /^(?:[a-z][\w+.-]*:|\/\/)/i.test(href) || href.includes('\\')) {
+      return '';
+    }
+    href = href.split('#')[0].split('?')[0].trim();
+    if (!href) return '';
+
+    const combined = href.startsWith('/') ? href.replace(/^\/+/, '') : baseDir + '/' + href;
+    const rawWithIndex = combined.endsWith('/') ? combined + 'README.md' : combined;
+    const parts = rawWithIndex.split('/');
+    const stack = [];
+    for (let i = 0; i < parts.length; i++) {
+      const seg = parts[i];
+      if (!seg || seg === '.') continue;
+      if (seg === '..') {
+        if (!stack.length) return '';
+        stack.pop();
+      } else {
+        stack.push(seg);
+      }
+    }
+    if (!stack.length) return '';
+
+    let resolved = stack.join('/');
+    if (NON_MD_ASSET_RE.test(resolved)) return '';
+    if (!resolved.endsWith('.md')) resolved += '.md';
+    if (!resolved.startsWith(baseDir + '/')) return '';
+    return resolved;
+  }
+
+  window.faberDocs = { fetchText, resolveSubtreeMarkdownFile, normalizeRoutePath };
+
+  // A trailing <!-- adr --> marks a directory independently of its name and locale.
+  function markAdrIndex() {
+    for (const link of document.querySelectorAll('.sidebar-nav a[href^="#/"][href$="/"]')) {
+      if (link.hash === '#/' || link.closest('.app-sub-sidebar')) continue;
+      const marked = Array.from(link.parentNode.childNodes).some(
+        (node) => node.nodeType === Node.COMMENT_NODE && node.data.trim() === 'adr'
+      );
+      if (marked) {
+        link.dataset.adrIndex = '';
+        return;
+      }
+    }
+  }
 
   function ensureTooltip() {
     if (tooltip) return tooltip;
@@ -231,21 +282,8 @@
   });
 
   function sidebarRoutePlugin(hook, vm) {
-    hook.init(function () {
-      canonicalizeBareAdrHash();
-    });
-
     hook.doneEach(function () {
-      if (vm && vm.route && vm.route.path === '/adr') {
-        const hash = window.location.hash || '';
-        const match = hash.match(/^#\/adr(\?.*)?$/);
-        if (match) {
-          window.location.replace(
-            window.location.pathname + window.location.search + '#/adr/' + (match[1] || '')
-          );
-          return;
-        }
-      }
+      markAdrIndex();
       syncDocumentTitle(vm);
       window.requestAnimationFrame(() => {
         syncDocumentTitle(vm);

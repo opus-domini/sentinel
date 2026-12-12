@@ -1,4 +1,4 @@
-/* Faber Docsify Mermaid v11 renderer, inline zoom, fullscreen lightbox & anchor re-scroll */
+/* Faber Docsify Mermaid v11 renderer, inline pan and zoom, fullscreen lightbox & anchor re-scroll */
 (function () {
   // Anchor jumps land $docsify.topMargin px below the viewport top; share that offset with
   // the CSS scroll-margin and the post-render re-scroll so all three agree.
@@ -33,9 +33,18 @@
         wrappingWidth: 320,
         htmlLabels: true,
         curve: 'basis',
-        padding: 14,
-        nodeSpacing: 42,
-        rankSpacing: 52
+        padding: 10,
+        nodeSpacing: 24,
+        rankSpacing: 36
+      },
+      sequence: {
+        useMaxWidth: false,
+        mirrorActors: false,
+        actorMargin: 24,
+        width: 76,
+        height: 42,
+        actorFontSize: 14,
+        messageFontSize: 14
       },
       themeVariables: {
         darkMode: true,
@@ -58,7 +67,13 @@
         clusterBkg: '#0f172a',
         clusterBorder: '#334155',
         titleColor: '#f8fafc',
-        edgeLabelBackground: '#0f172a'
+        edgeLabelBackground: '#0d1422',
+        actorBkg: '#123650',
+        actorBorder: '#51bded',
+        actorTextColor: '#f8fafc',
+        actorLineColor: '#64748b',
+        signalColor: '#94a3b8',
+        signalTextColor: '#f8fafc'
       }
     });
     return mermaid;
@@ -402,9 +417,22 @@
 
       const base = getSvgBaseSize(svg);
       let scale = 1;
+      let panX = 0;
+      let panY = 0;
+      let drag = null;
 
       const frame = document.createElement('div');
       frame.className = 'mermaid-frame';
+
+      const header = document.createElement('div');
+      header.className = 'mermaid-header';
+      const title = svg.querySelector(':scope > title');
+      if (title) {
+        const heading = document.createElement('span');
+        heading.textContent = title.textContent;
+        heading.setAttribute('aria-hidden', 'true');
+        header.appendChild(heading);
+      }
 
       const toolbar = document.createElement('div');
       toolbar.className = 'mermaid-toolbar';
@@ -438,14 +466,25 @@
       btnExpand.setAttribute('aria-label', I18N.expand);
 
       function setInlineScale(next) {
+        // Keep the same point under the center when moving from a fitted drawing to zoom.
+        const centerX = scale > 1
+          ? (diagram.scrollLeft + diagram.clientWidth / 2) / diagram.scrollWidth
+          : 0.5 - panX;
+        const centerY = scale > 1
+          ? (diagram.scrollTop + diagram.clientHeight / 2) / diagram.scrollHeight
+          : 0.5 - panY;
+        // Zoom inside the fitted frame without stretching the article or its paired diagram.
+        if (scale <= 1 && next > 1) diagram.style.maxHeight = diagram.clientHeight + 'px';
         scale = Math.min(4, Math.max(0.5, Math.round(next * 100) / 100));
-        if (scale === 1) {
-          svg.style.width = '';
-          svg.style.height = '';
-        } else {
-          svg.style.width = Math.round(base.width * scale) + 'px';
-          svg.style.height = Math.round(base.height * scale) + 'px';
-        }
+        panX = panY = 0;
+        svg.style.translate = '';
+        if (scale <= 1) diagram.style.maxHeight = '';
+        diagram.classList.toggle('is-zoomed', scale > 1);
+        svg.style.maxWidth = 'none';
+        svg.style.width = 'min(' + scale * 100 + '%, ' + Math.ceil(base.width * scale) + 'px)';
+        svg.style.height = 'auto';
+        diagram.scrollLeft = centerX * diagram.scrollWidth - diagram.clientWidth / 2;
+        diagram.scrollTop = centerY * diagram.scrollHeight - diagram.clientHeight / 2;
         btnReset.textContent = Math.round(scale * 100) + '%';
       }
 
@@ -476,24 +515,45 @@
         { passive: false }
       );
 
-      diagram.addEventListener('click', () => {
-        const sel = window.getSelection && window.getSelection();
-        if (sel && String(sel).trim().length > 0) return;
-        ensureLightbox().open(svg);
+      diagram.addEventListener('pointerdown', (e) => {
+        if (e.pointerType !== 'mouse' || e.button !== 0) return;
+        e.preventDefault();
+        diagram.setPointerCapture(e.pointerId);
+        diagram.classList.add('is-dragging');
+        const { width, height } = svg.getBoundingClientRect();
+        drag = {
+          id: e.pointerId,
+          x: e.clientX - panX * width + diagram.scrollLeft,
+          y: e.clientY - panY * height + diagram.scrollTop,
+          width,
+          height
+        };
+      });
+
+      diagram.addEventListener('pointermove', (e) => {
+        if (!drag || drag.id !== e.pointerId) return;
+        if (scale > 1) {
+          diagram.scrollLeft = drag.x - e.clientX;
+          diagram.scrollTop = drag.y - e.clientY;
+          return;
+        }
+        // A fitted drawing has no scroll range. Relative offsets survive a sidebar resize.
+        panX = Math.max(-0.5, Math.min(0.5, (e.clientX - drag.x) / drag.width));
+        panY = Math.max(-0.5, Math.min(0.5, (e.clientY - drag.y) / drag.height));
+        svg.style.translate = panX * 100 + '% ' + panY * 100 + '%';
+      });
+
+      diagram.addEventListener('lostpointercapture', (e) => {
+        if (!drag || drag.id !== e.pointerId) return;
+        drag = null;
+        diagram.classList.remove('is-dragging');
       });
 
       toolbar.append(btnOut, btnReset, btnIn, btnExpand);
+      header.appendChild(toolbar);
       diagram.parentNode.insertBefore(frame, diagram);
-      frame.append(toolbar, diagram);
-
-      // A diagram wider than its frame (phones) would open on its left edge; start the view
-      // centered on the first node of the palette's `entry` class, where the flow starts.
-      const entry = svg.querySelector('g.node.entry');
-      if (entry && diagram.scrollWidth > diagram.clientWidth) {
-        const d = diagram.getBoundingClientRect();
-        const n = entry.getBoundingClientRect();
-        diagram.scrollLeft = Math.max(0, n.left + n.width / 2 - d.left - diagram.clientWidth / 2);
-      }
+      frame.append(header, diagram);
+      setInlineScale(1);
     }
 
     function clearAnchorTimer() {

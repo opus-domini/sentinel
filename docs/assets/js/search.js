@@ -1,33 +1,10 @@
 /* Faber Docsify native search plugin v2 (two-level index discovery, bounded concurrency, quota-safe cache & ADR ranking) */
 (function () {
-  const INDEX_VERSION = 3;
+  const INDEX_VERSION = 5;
   const MAX_RESULTS = 12;
   const CONCURRENCY = 6;
   const LAZY_CHILD_THRESHOLD = 30;
-  const NON_MD_ASSET_RE = /\.(?:png|jpe?g|gif|svg|webp|ico|pdf|css|js|mjs|json|html?|xml|zip|tar|gz|mp4|webm|woff2?|ttf)$/i;
-
-  function ensureFetchText() {
-    if (typeof window.__faberFetchText === 'function') {
-      return window.__faberFetchText;
-    }
-    const cache = Object.create(null);
-    window.__faberFetchText = function (path) {
-      const key = String(path || '').replace(/^\/+/, '');
-      if (!key) return Promise.resolve('');
-      if (!cache[key]) {
-        cache[key] = fetch(key)
-          .then((res) => (res.ok ? res.text() : ''))
-          .catch(() => {
-            delete cache[key];
-            return '';
-          });
-      }
-      return cache[key];
-    };
-    return window.__faberFetchText;
-  }
-
-  const fetchText = ensureFetchText();
+  const { fetchText, resolveSubtreeMarkdownFile, normalizeRoutePath } = window.faberDocs;
 
   function escapeHTML(str) {
     return String(str)
@@ -141,50 +118,6 @@
     return clean;
   }
 
-  function fileToRoute(file) {
-    if (file === 'README.md') return '/';
-    if (file.endsWith('/README.md')) return '/' + file.slice(0, -'README.md'.length);
-    return '/' + file.replace(/\.md$/, '');
-  }
-
-  function resolveSubtreeMarkdownFile(rawHref, baseDir) {
-    let href = String(rawHref || '').trim();
-    if (!href) return '';
-    if (href.startsWith('<') && href.endsWith('>')) {
-      href = href.slice(1, -1).trim();
-    } else {
-      const spaceIdx = href.search(/\s/);
-      if (spaceIdx > 0) href = href.slice(0, spaceIdx);
-    }
-    if (!href || href.startsWith('#') || href.includes('://') || /^(?:mailto|tel|javascript):/i.test(href)) {
-      return '';
-    }
-    href = href.split('#')[0].split('?')[0].trim();
-    if (!href) return '';
-
-    const combined = href.startsWith('/') ? href.replace(/^\/+/, '') : baseDir + '/' + href;
-    const rawWithIndex = combined.endsWith('/') ? combined + 'README.md' : combined;
-    const parts = rawWithIndex.split('/');
-    const stack = [];
-    for (let i = 0; i < parts.length; i++) {
-      const seg = parts[i];
-      if (!seg || seg === '.') continue;
-      if (seg === '..') {
-        if (!stack.length) return '';
-        stack.pop();
-      } else {
-        stack.push(seg);
-      }
-    }
-    if (!stack.length) return '';
-
-    let resolved = stack.join('/');
-    if (NON_MD_ASSET_RE.test(resolved)) return '';
-    if (!resolved.endsWith('.md')) resolved += '.md';
-    if (!resolved.startsWith(baseDir + '/')) return '';
-    return resolved;
-  }
-
   function extractDirectoryChildPages(indexPage, markdown, seen) {
     if (!indexPage || !indexPage.file || !indexPage.file.endsWith('/README.md')) {
       return [];
@@ -204,40 +137,30 @@
       seen.add(resolved);
       children.push({
         file: resolved,
-        route: fileToRoute(resolved),
+        route: normalizeRoutePath(resolved),
         label: '',
+        isAdr: indexPage.isAdr,
         preferHeading: true
       });
     }
     return children;
   }
 
-  function parseSidebarPages(markdown) {
+  function sidebarPages() {
     const pages = [];
     const seen = new Set();
-    const add = (route, label) => {
-      const file = routeToFile(route);
-      if (seen.has(file)) return;
+    for (const link of document.querySelectorAll('.sidebar-nav a[href^="#/"]')) {
+      if (link.closest('.app-sub-sidebar')) continue;
+      const file = routeToFile(link.hash.slice(1));
+      if (seen.has(file)) continue;
       seen.add(file);
       pages.push({
         file,
-        route: fileToRoute(file),
-        label: cleanInlineMarkdown(label),
+        route: normalizeRoutePath(file),
+        label: (link.getAttribute('title') || link.textContent).trim(),
+        isAdr: link.hasAttribute('data-adr-index'),
         preferHeading: false
       });
-    };
-
-    const stripped = stripCodeForLinkScan(markdown);
-    const re = /\[([^\]]+)\]\(([^)]+)\)/g;
-    let m;
-    while ((m = re.exec(stripped)) !== null) {
-      if (m.index > 0 && stripped[m.index - 1] === '!') continue;
-      const label = m[1];
-      const href = m[2].trim();
-      if (!href || href.startsWith('#') || href.includes('://') || href.startsWith('mailto:')) {
-        continue;
-      }
-      add(href, label);
     }
     if (!seen.has('README.md')) {
       seen.add('README.md');
@@ -246,8 +169,7 @@
     return { pages, seen };
   }
 
-  function detectInactiveAdrStatus(route, markdown) {
-    if (!/^\/adr\/.+/.test(route || '')) return '';
+  function detectInactiveAdrStatus(markdown) {
     const lines = String(markdown || '').split('\n');
     const limit = Math.min(lines.length, 30);
     let inFence = false;
@@ -274,7 +196,7 @@
     const lines = String(markdown || '').split('\n');
     const slugify = makeSlugger();
     const entries = [];
-    const inactiveAdrStatus = detectInactiveAdrStatus(page.route, markdown);
+    const inactiveAdrStatus = page.isAdr ? detectInactiveAdrStatus(markdown) : '';
 
     let pageTitle = !page.preferHeading && page.label ? page.label : '';
     let currentTitle = pageTitle || 'Overview';
@@ -292,6 +214,7 @@
           slug: currentSlug,
           body
         };
+        if (page.isAdr) entry.isAdr = true;
         if (inactiveAdrStatus) {
           entry.adrStatus = inactiveAdrStatus;
         }
@@ -444,7 +367,7 @@
       if (!isAdrQuery) {
         if (item.adrStatus) {
           score *= 0.75;
-        } else if (!String(item.route || '').startsWith('/adr/')) {
+        } else if (!item.isAdr) {
           score += 2;
         }
       }
@@ -477,7 +400,7 @@
     let pendingChildren = [];
     let isFullIndex = false;
     let wantFullIndex = false;
-    let mounted = false;
+    let navigation = '';
     let selectedIdx = -1;
     let currentLinks = [];
     let inputEl = null;
@@ -492,7 +415,7 @@
         const raw = window.localStorage.getItem(indexKey);
         if (!raw) return null;
         const parsed = JSON.parse(raw);
-        if (!parsed || parsed.v !== INDEX_VERSION || !Array.isArray(parsed.entries)) return null;
+        if (!parsed || parsed.v !== INDEX_VERSION || parsed.navigation !== navigation || !Array.isArray(parsed.entries)) return null;
         return parsed.entries;
       } catch (_) {
         return null;
@@ -501,7 +424,7 @@
 
     function writeCache(entries) {
       try {
-        const payload = JSON.stringify({ v: INDEX_VERSION, entries });
+        const payload = JSON.stringify({ v: INDEX_VERSION, navigation, entries });
         window.localStorage.setItem(indexKey, payload);
         window.localStorage.setItem(expiresKey, String(Date.now() + maxAge));
       } catch (_) {
@@ -549,6 +472,9 @@
       if (isFullIndex && indexEntries) return Promise.resolve(indexEntries);
       if (basePromise) return basePromise;
 
+      const { pages, seen } = sidebarPages();
+      // A moved catalog must invalidate yesterday's results even within maxAge.
+      navigation = JSON.stringify(pages.map((page) => [page.route, page.label, page.isAdr]));
       const cached = readCache();
       if (cached) {
         indexEntries = cached;
@@ -556,47 +482,42 @@
         return Promise.resolve(indexEntries);
       }
 
-      basePromise = fetchText('_sidebar.md')
-        .then((sidebarMd) => {
-          const { pages, seen } = parseSidebarPages(sidebarMd);
-          return mapWithConcurrency(pages, CONCURRENCY, (page) =>
-            fetchText(page.file)
-              .then((md) => ({ page, md }))
-              .catch(() => ({ page, md: '' }))
-          ).then((fetched) => {
-            const baseEntries = [];
-            const discoveredChildren = [];
+      basePromise = mapWithConcurrency(pages, CONCURRENCY, (page) =>
+        fetchText(page.file)
+          .then((md) => ({ page, md }))
+          .catch(() => ({ page, md: '' }))
+      ).then((fetched) => {
+        const baseEntries = [];
+        const discoveredChildren = [];
 
-            for (let i = 0; i < fetched.length; i++) {
-              const { page, md } = fetched[i];
-              baseEntries.push(...indexMarkdownPage(page, md, maxDepth));
-              if (page.file.endsWith('/README.md') && md) {
-                discoveredChildren.push(...extractDirectoryChildPages(page, md, seen));
-              }
-            }
+        for (let i = 0; i < fetched.length; i++) {
+          const { page, md } = fetched[i];
+          baseEntries.push(...indexMarkdownPage(page, md, maxDepth));
+          if (page.file.endsWith('/README.md') && md) {
+            discoveredChildren.push(...extractDirectoryChildPages(page, md, seen));
+          }
+        }
 
-            indexEntries = baseEntries;
-            const totalDiscovered = pages.length + discoveredChildren.length;
+        indexEntries = baseEntries;
+        const totalDiscovered = pages.length + discoveredChildren.length;
 
-            if (!discoveredChildren.length) {
-              isFullIndex = true;
-              writeCache(indexEntries);
-              return indexEntries;
-            }
-
-            pendingChildren = discoveredChildren;
-            if (totalDiscovered <= LAZY_CHILD_THRESHOLD || wantFullIndex) {
-              return loadChildIndex();
-            }
-
-            return indexEntries;
-          });
-        })
-        .catch(() => {
-          indexEntries = indexEntries || [];
+        if (!discoveredChildren.length) {
           isFullIndex = true;
+          writeCache(indexEntries);
           return indexEntries;
-        });
+        }
+
+        pendingChildren = discoveredChildren;
+        if (totalDiscovered <= LAZY_CHILD_THRESHOLD || wantFullIndex) {
+          return loadChildIndex();
+        }
+
+        return indexEntries;
+      }).catch(() => {
+        indexEntries = indexEntries || [];
+        isFullIndex = true;
+        return indexEntries;
+      });
 
       return basePromise;
     }
@@ -734,10 +655,8 @@
     }
 
     function mountSearch() {
-      if (mounted) return;
       const sidebar = document.querySelector('.sidebar');
       if (!sidebar) return;
-      mounted = true;
 
       const wrap = document.createElement('div');
       wrap.className = 'search';
@@ -854,7 +773,7 @@
       }
     }
 
-    hook.mounted(mountSearch);
+    // The rendered sidebar and its catalog marker are available after doneEach.
     hook.ready(mountSearch);
   }
 

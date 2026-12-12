@@ -1,10 +1,11 @@
-- Start
+- Guide
   - [Home](/)
   - [Getting Started](/guide/getting-started.md)
-  - [Architecture](/guide/architecture.md)
-  - [Decisions (ADRs)](/adr/)
-  - [Security Model](/guide/security.md)
-- Daily Workflow
+- Architecture
+  - [Overview](/architecture/overview.md)
+  - [Decisions (ADRs)](/architecture/adr/) <!-- adr -->
+  - [Security Model](/architecture/security.md)
+- Features
   - [Now](/features/now.md)
   - [Operational Loop](/features/operational-loop.md)
   - [Tmux Workspace](/features/tmux-workspace.md)
@@ -13,9 +14,9 @@
   - [Runbooks](/features/runbooks.md)
   - [Settings](/features/settings.md)
 - Extensions
-  - [OS Account Targeting](/features/os-account-targeting.md)
-  - [MCP Control](/features/mcp.md)
-  - [Mobile and PWA](/features/mobile-pwa.md)
+  - [OS Account Targeting](/extensions/os-account-targeting.md)
+  - [MCP Control](/extensions/mcp.md)
+  - [Mobile and PWA](/extensions/mobile-pwa.md)
 - Reference
   - [CLI Reference](/reference/cli.md)
   - [Configuration](/reference/configuration.md)

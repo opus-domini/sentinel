@@ -130,7 +130,7 @@ create a Sentinel user, login, role, or tenant.
 - The `[multi_user]` configuration key has no enable flag. Its allowlist, root
   gate, known OS accounts, and switch method determine which targets are valid.
 
-See [OS Account Targeting](/features/os-account-targeting.md) for the complete
+See [OS Account Targeting](/extensions/os-account-targeting.md) for the complete
 host-execution and sudo/systemd requirements.
 
 ## Unread and Activity Semantics

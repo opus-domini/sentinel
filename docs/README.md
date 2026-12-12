@@ -22,9 +22,9 @@ satellite-specific capabilities.
 
 - [Getting Started](/guide/getting-started.md) — install, validate the service,
   pass the auth gate when configured, and reach first value in Now.
-- [Architecture](/guide/architecture.md) — understand the local process,
+- [Architecture](/architecture/overview.md) — understand the local process,
   composition boundary, owner modules, persistence, and event flow.
-- [Security Model](/guide/security.md) — understand the shared secret, origin
+- [Security Model](/architecture/security.md) — understand the shared secret, origin
   policy, host account boundary, and remote-access requirements.
 
 ## Work the Daily Loop
@@ -59,11 +59,11 @@ sixth owner module.
 
 ## Extend the Workspace
 
-- [OS Account Targeting](/features/os-account-targeting.md) — run Tmux work
+- [OS Account Targeting](/extensions/os-account-targeting.md) — run Tmux work
   under allowed host accounts without creating Sentinel users.
-- [MCP Control](/features/mcp.md) — expose bounded tools inside the same trusted
+- [MCP Control](/extensions/mcp.md) — expose bounded tools inside the same trusted
   operator boundary.
-- [Mobile and PWA](/features/mobile-pwa.md) — use the five primary destinations
+- [Mobile and PWA](/extensions/mobile-pwa.md) — use the five primary destinations
   from the mobile shell.
 
 ## Look Up a Contract

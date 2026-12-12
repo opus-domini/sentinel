@@ -10,7 +10,7 @@ transport, and network exposure are configured together.
   does not identify an individual.
 - Sentinel has no application users, per-user sessions, roles, RBAC, tenants,
   resource scopes, or attributable approval principals.
-- [OS Account Targeting](/features/os-account-targeting.md) chooses the host
+- [OS Account Targeting](/extensions/os-account-targeting.md) chooses the host
   account used by a Tmux process. An OS account is not a Sentinel identity.
 - MCP uses the same shared secret and trust boundary. It does not create an
   agent identity or grant per-agent scopes.
@@ -53,6 +53,7 @@ When `server.token` is configured, the request boundaries are:
 | Surface | Origin policy | Credential |
 | --- | --- | --- |
 | SPA shell and `/manifest.webmanifest` | Required | None; these remain loadable so the browser can present the auth gate |
+| `GET /livez` and `GET /readyz` | Required | None. [Probes](/reference/http-api.md#http-probes) return only an HTTP status. |
 | `PUT`/`DELETE /api/auth/token` | Required | Submitted token for login; no existing cookie required |
 | Other `/api/*` routes | Required | `sentinel_auth` cookie |
 | `/ws/tmux`, `/ws/events`, `/ws/logs` | Required | `sentinel_auth` cookie |
@@ -96,7 +97,7 @@ when `server.token` is empty.
 
 There is no separate MCP token, agent principal, role, or scope. MCP also has no
 tool for approving or rejecting a Runbook approval step; that decision remains
-in the authenticated Sentinel UI. See [MCP Control](/features/mcp.md).
+in the authenticated Sentinel UI. See [MCP Control](/extensions/mcp.md).
 
 The opaque lease returned for an ephemeral MCP-created Tmux session is a
 resource-lifecycle handle, not an authentication secret or agent ownership

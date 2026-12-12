@@ -181,8 +181,8 @@ Sentinel is designed for a trusted operator boundary around one host.
 
 - [Getting Started](https://opus-domini.github.io/sentinel/#/guide/getting-started)
 - [Operational Loop](https://opus-domini.github.io/sentinel/#/features/operational-loop)
-- [Architecture](https://opus-domini.github.io/sentinel/#/guide/architecture)
-- [Security](https://opus-domini.github.io/sentinel/#/guide/security)
+- [Architecture](https://opus-domini.github.io/sentinel/#/architecture/overview)
+- [Security](https://opus-domini.github.io/sentinel/#/architecture/security)
 - [CLI Reference](https://opus-domini.github.io/sentinel/#/reference/cli)
 - [HTTP API](https://opus-domini.github.io/sentinel/#/reference/http-api)
 - [WebSocket and Events](https://opus-domini.github.io/sentinel/#/reference/websockets-events)
