@@ -118,11 +118,13 @@ func (h *Hub) Publish(event Event) {
 	// channel can never be closed mid-send and the non-blocking send below
 	// cannot panic with "send on closed channel". Sends stay non-blocking via
 	// the default case, so holding the lock here is bounded.
-	for _, sub := range h.subscribers {
+	for id, sub := range h.subscribers {
 		select {
 		case sub <- event:
 		default:
-			// Skip when client is slow; next state event will arrive.
+			// There may be no next event. Let the client reconnect and reconcile.
+			delete(h.subscribers, id)
+			close(sub)
 		}
 	}
 }
