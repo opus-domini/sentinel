@@ -8,6 +8,8 @@ import (
 	"time"
 )
 
+const wtKeyUser = "user"
+
 // BuildWatchtowerSessionActivityPatch returns the compact projection pushed to
 // clients for session-list reconciliation without requiring full list reloads.
 func BuildWatchtowerSessionActivityPatch(row WatchtowerSession) map[string]any {
@@ -17,6 +19,7 @@ func BuildWatchtowerSessionActivityPatch(row WatchtowerSession) map[string]any {
 	}
 	return map[string]any{
 		wtColName:       row.SessionName,
+		wtKeyUser:       row.User,
 		"attached":      row.Attached,
 		"windows":       row.Windows,
 		wtKeyPanes:      row.Panes,
@@ -43,10 +46,31 @@ func BuildWatchtowerInspectorPatchWithManaged(
 			sessionName = strings.TrimSpace(panes[0].SessionName)
 		}
 	}
+	user := ""
+	if len(windows) > 0 {
+		user = windows[0].User
+	}
+	for _, window := range windows {
+		if window.User != user {
+			return map[string]any{wtKeySession: sessionName}
+		}
+	}
+	scopedPanes := make([]WatchtowerPane, 0, len(panes))
+	for _, pane := range panes {
+		owner, id, qualified := strings.Cut(pane.PaneID, ":")
+		if !qualified {
+			owner, id = "", pane.PaneID
+		}
+		if owner == user {
+			pane.PaneID = id
+			scopedPanes = append(scopedPanes, pane)
+		}
+	}
 	return map[string]any{
+		wtKeyUser:    user,
 		wtKeySession: sessionName,
-		"windows":    BuildWatchtowerWindowPatchesWithManaged(windows, panes, managedByRuntime),
-		wtKeyPanes:   BuildWatchtowerPanePatches(panes),
+		"windows":    BuildWatchtowerWindowPatchesWithManaged(windows, scopedPanes, managedByRuntime),
+		wtKeyPanes:   BuildWatchtowerPanePatches(scopedPanes),
 	}
 }
 
@@ -167,8 +191,8 @@ func (s *Store) scanWatchtowerSessionRow(scanner rowScanner) (WatchtowerSession,
 }
 
 // GetWatchtowerSessionActivityPatch returns watchtower session activity patch.
-func (s *Store) GetWatchtowerSessionActivityPatch(ctx context.Context, sessionName string) (map[string]any, error) {
-	row, err := s.GetWatchtowerSession(ctx, sessionName)
+func (s *Store) GetWatchtowerSessionActivityPatch(ctx context.Context, user, sessionName string) (map[string]any, error) {
+	row, err := s.GetWatchtowerSessionForUser(ctx, user, sessionName)
 	if err != nil {
 		return nil, err
 	}
@@ -176,20 +200,20 @@ func (s *Store) GetWatchtowerSessionActivityPatch(ctx context.Context, sessionNa
 }
 
 // GetWatchtowerInspectorPatch returns watchtower inspector patch.
-func (s *Store) GetWatchtowerInspectorPatch(ctx context.Context, sessionName string) (map[string]any, error) {
+func (s *Store) GetWatchtowerInspectorPatch(ctx context.Context, user, sessionName string) (map[string]any, error) {
 	sessionName = strings.TrimSpace(sessionName)
 	if sessionName == "" {
 		return nil, errors.New("session name is required")
 	}
-	windows, err := s.ListWatchtowerWindows(ctx, sessionName)
+	windows, err := s.ListWatchtowerWindowsForUser(ctx, user, sessionName)
 	if err != nil {
 		return nil, err
 	}
-	panes, err := s.ListWatchtowerPanes(ctx, sessionName)
+	panes, err := s.ListWatchtowerPanesForUser(ctx, user, sessionName)
 	if err != nil {
 		return nil, err
 	}
-	managed, err := s.ListManagedTmuxWindowsBySession(ctx, sessionName)
+	managed, err := s.ListManagedTmuxWindowsBySessionForUser(ctx, user, sessionName)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
@@ -236,48 +260,31 @@ func deleteAllWatchtowerProjectionTx(ctx context.Context, tx *sql.Tx) error {
 
 // PurgeWatchtowerSessionsByScope purges watchtower session, window, and pane
 // projections that are not present in active (user, session_name) scopes.
-func (s *Store) PurgeWatchtowerSessionsByScope(ctx context.Context, active []WatchtowerSessionScope) error {
+func (s *Store) PurgeWatchtowerSessionsByScope(ctx context.Context, active []WatchtowerSessionScope, unavailable map[string]bool) ([]WatchtowerSessionScope, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-
-	if len(active) == 0 {
-		if err := deleteAllWatchtowerProjectionTx(ctx, tx); err != nil {
-			return err
-		}
-		return tx.Commit()
-	}
-
 	activeSet := make(map[WatchtowerSessionScope]struct{}, len(active))
 	for _, scope := range active {
-		name := strings.TrimSpace(scope.SessionName)
-		if name == "" {
-			continue
-		}
-		activeSet[WatchtowerSessionScope{
-			User:        strings.TrimSpace(scope.User),
-			SessionName: name,
-		}] = struct{}{}
+		activeSet[WatchtowerSessionScope{User: strings.TrimSpace(scope.User), SessionName: strings.TrimSpace(scope.SessionName)}] = struct{}{}
 	}
-	if len(activeSet) == 0 {
-		if err := deleteAllWatchtowerProjectionTx(ctx, tx); err != nil {
-			return err
-		}
-		return tx.Commit()
-	}
-
 	stale, err := collectStaleWatchtowerScopes(ctx, tx, activeSet)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	removed := stale[:0]
 	for _, scope := range stale {
-		if err := deleteWatchtowerScopeTx(ctx, tx, scope); err != nil {
-			return err
+		if unavailable[scope.User] {
+			continue
 		}
+		if err := deleteWatchtowerScopeTx(ctx, tx, scope); err != nil {
+			return nil, err
+		}
+		removed = append(removed, scope)
 	}
-	return tx.Commit()
+	return removed, tx.Commit()
 }
 
 func collectStaleWatchtowerScopes(

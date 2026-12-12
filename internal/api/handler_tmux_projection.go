@@ -2,9 +2,9 @@ package api
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -21,12 +21,12 @@ func sameProjectedWindowSet(live []tmux.Window, projected []store.WatchtowerWind
 	if len(live) == 0 {
 		return false
 	}
-	projectedByIndex := make(map[int]struct{}, len(projected))
+	projectedByIndex := make(map[int]string, len(projected))
 	for _, row := range projected {
-		projectedByIndex[row.WindowIndex] = struct{}{}
+		projectedByIndex[row.WindowIndex] = row.TmuxWindowID
 	}
 	for _, row := range live {
-		if _, ok := projectedByIndex[row.Index]; !ok {
+		if id, ok := projectedByIndex[row.Index]; !ok || id != row.ID {
 			return false
 		}
 	}
@@ -57,7 +57,7 @@ func setOperationID(payload map[string]any, operationID string) {
 	if trimmed == "" {
 		return
 	}
-	payload["operationId"] = trimmed
+	payload[keyOperationID] = trimmed
 }
 
 func projectedWindowsToEnriched(
@@ -124,12 +124,12 @@ func (h *Handler) listProjectedWindows(ctx context.Context, session string) ([]s
 		return nil, nil, false
 	}
 
-	windows, err := h.repo.ListWatchtowerWindows(ctx, session)
+	windows, err := h.repo.ListWatchtowerWindowsForUser(ctx, h.sessions.User(session), session)
 	if err != nil {
 		slog.Warn("store.ListWatchtowerWindows failed", keySession, session, "err", err)
 		return nil, nil, false
 	}
-	panes, err := h.repo.ListWatchtowerPanes(ctx, session)
+	panes, err := h.repo.ListWatchtowerPanesForUser(ctx, h.sessions.User(session), session)
 	if err != nil {
 		slog.Warn("store.ListWatchtowerPanes failed", keySession, session, "err", err)
 		return nil, nil, false
@@ -145,7 +145,7 @@ func (h *Handler) listProjectedPanes(ctx context.Context, session string) ([]sto
 		return nil, false
 	}
 
-	panes, err := h.repo.ListWatchtowerPanes(ctx, session)
+	panes, err := h.repo.ListWatchtowerPanesForUser(ctx, h.sessions.User(session), session)
 	if err != nil {
 		slog.Warn("store.ListWatchtowerPanes failed", keySession, session, "err", err)
 		return nil, false
@@ -153,40 +153,20 @@ func (h *Handler) listProjectedPanes(ctx context.Context, session string) ([]sto
 	if len(panes) == 0 {
 		return nil, false
 	}
+	for i := range panes {
+		panes[i].PaneID = strings.TrimPrefix(panes[i].PaneID, h.sessions.User(session)+":")
+	}
 	return panes, true
-}
-
-func paneBelongsToSession(panes []tmux.Pane, paneID string) bool {
-	id := strings.TrimSpace(paneID)
-	if id == "" {
-		return false
-	}
-	for _, pane := range panes {
-		if strings.TrimSpace(pane.PaneID) == id {
-			return true
-		}
-	}
-	return false
-}
-
-func (h *Handler) ensureSessionPane(ctx context.Context, session, paneID string) error {
-	panes, err := h.tmuxForSession(ctx, session).ListPanes(ctx, session)
-	if err != nil {
-		return err
-	}
-	if !paneBelongsToSession(panes, paneID) {
-		return errors.New("pane does not belong to session")
-	}
-	return nil
 }
 
 func (h *Handler) listSessions(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 
+	readStartedUs := time.Now().UnixMicro()
 	snapshot := h.loadEnrichedSessions(ctx)
 	if len(snapshot.Sessions) > 0 || snapshot.Status == nowSourceCurrent || snapshot.Status == nowSourceStale {
-		writeData(w, http.StatusOK, map[string]any{"sessions": snapshot.Sessions})
+		writeData(w, http.StatusOK, map[string]any{"sessions": snapshot.Sessions, "unavailableUsers": snapshot.UnavailableUsers, keyReadStarted: readStartedUs})
 		return
 	}
 	if snapshot.Err != nil {
@@ -196,24 +176,43 @@ func (h *Handler) listSessions(w http.ResponseWriter, r *http.Request) {
 	writeError(w, http.StatusInternalServerError, string(tmux.ErrKindCommandFailed), "tmux command failed", nil)
 }
 
-func (h *Handler) loadSessionMetaMap(ctx context.Context) map[string]store.SessionMeta {
+func (h *Handler) loadSessionMetaMap(ctx context.Context, user string) map[string]store.SessionMeta {
 	if h.repo == nil {
 		return map[string]store.SessionMeta{}
 	}
-	meta, err := h.repo.GetAll(ctx)
+	meta, err := h.repo.GetSessionsByUser(ctx, user)
 	if err != nil {
-		slog.Warn("store.GetAll failed", "err", err)
+		slog.Warn("store.GetSessionsByUser failed", "err", err)
 		return map[string]store.SessionMeta{}
 	}
 	return meta
 }
 
 type enrichedSessionsSnapshot struct {
-	Sessions   []enrichedSession
-	Status     string
-	Message    string
-	ObservedAt time.Time
-	Err        error
+	UnavailableUsers []string
+	Sessions         []enrichedSession
+	Status           string
+	Message          string
+	ObservedAt       time.Time
+	Err              error
+}
+
+// Preserve the last owner until there is a complete observation of both accounts.
+func (h *Handler) reconcileSessionOwners(ctx context.Context, result []enrichedSession, runtimeAvailable map[string]bool) {
+	for i, item := range result {
+		registered := h.sessions.User(item.Name)
+		switch {
+		case item.Degraded || registered == item.User:
+			continue
+		case !runtimeAvailable[registered]:
+			result[i].Degraded = true
+			result[i].SessionIdentity = ""
+		case item.User == "":
+			h.sessions.Unregister(ctx, item.Name)
+		default:
+			h.sessions.Register(ctx, item.Name, item.User)
+		}
+	}
 }
 
 // loadEnrichedSessions is the single session projection used by both the Tmux
@@ -221,7 +220,7 @@ type enrichedSessionsSnapshot struct {
 // runtime sessions, and reports whether the result is fresh or only a usable
 // persisted projection.
 func (h *Handler) loadEnrichedSessions(ctx context.Context) enrichedSessionsSnapshot {
-	stored := h.loadSessionMetaMap(ctx)
+	stored := make(map[string]map[string]store.SessionMeta)
 	projected := []store.WatchtowerSession{}
 	if h.repo != nil {
 		rows, err := h.repo.ListWatchtowerSessions(ctx)
@@ -232,56 +231,98 @@ func (h *Handler) loadEnrichedSessions(ctx context.Context) enrichedSessionsSnap
 		}
 	}
 
-	seen := make(map[string]struct{}, len(projected))
-	activeNames := make([]string, 0, len(projected))
-	result := make([]enrichedSession, 0, len(projected))
+	byScope := make(map[string]store.WatchtowerSession, len(projected))
 	for _, row := range projected {
-		seen[row.SessionName] = struct{}{}
-		activeNames = append(activeNames, row.SessionName)
-		result = append(result, h.projectedSessionToEnriched(ctx, row, stored[row.SessionName]))
+		byScope[lifecycleSessionKey(row.User, row.SessionName)] = row
 	}
-
 	liveSessionIDs := make(map[string]string)
 	runtimeAvailable := make(map[string]bool)
-	liveSessions, runtimeErr := h.tmux.ListSessions(ctx)
-	if runtimeErr == nil {
-		runtimeAvailable[""] = true
-		snapshots := h.loadActivePaneSnapshots(ctx)
-		for _, sess := range liveSessions {
-			liveSessionIDs[lifecycleSessionKey("", sess.Name)] = sess.ID
-			if _, exists := seen[sess.Name]; exists {
+	unavailable := []string{}
+	result := make([]enrichedSession, 0, len(projected))
+	activeNames := make([]string, 0, len(projected))
+	seen := make(map[string]int)
+	var runtimeErr error
+	for _, user := range append([]string{""}, h.sessions.KnownUsers()...) {
+		stored[user] = h.loadSessionMetaMap(ctx, user)
+		svc := h.tmuxForUser(user)
+		live, err := svc.ListSessions(ctx)
+		if tmux.IsKind(err, tmux.ErrKindServerNotRunning) {
+			err = nil
+		}
+		if user == "" {
+			runtimeErr = err
+		}
+		if err != nil {
+			unavailable = append(unavailable, user)
+			continue
+		}
+		runtimeAvailable[user] = true
+		if len(live) == 0 {
+			continue
+		}
+		snapshots, _ := svc.ListActivePaneCommands(ctx)
+		for _, sess := range live {
+			key := lifecycleSessionKey(user, sess.Name)
+			liveSessionIDs[key] = sess.ID
+			if i, ok := seen[sess.Name]; ok {
+				// Session paths are keyed by name. Do not advertise an ambiguous target.
+				result[i].Degraded = true
+				result[i].SessionIdentity = ""
 				continue
 			}
-			seen[sess.Name] = struct{}{}
+			seen[sess.Name] = len(result)
+
 			activeNames = append(activeNames, sess.Name)
-			result = append(result, h.tmuxSessionToEnriched(ctx, sess, snapshots[sess.Name], stored[sess.Name]))
+			snap := snapshots[sess.Name]
+			var item enrichedSession
+			if row, ok := byScope[key]; ok {
+				item = h.projectedSessionToEnriched(ctx, row, stored[user][sess.Name])
+				item.Windows = sess.Windows
+				item.Attached = sess.Attached
+				item.CreatedAt = sess.CreatedAt.Format(time.RFC3339)
+				item.Panes = resolveSessionPaneCount(ctx, svc, sess.Name, snap.Panes, sess.Windows)
+				item.Command = snap.Command
+			} else {
+				item = h.tmuxSessionToEnriched(ctx, svc, user, sess, snap, stored[user][sess.Name])
+			}
+			item.User = user
+			item.SessionIdentity = tmux.SessionIdentity(user, sess.Runtime)
+			result = append(result, item)
 		}
 	}
-
-	result, activeNames = h.appendKnownUserSessions(
-		ctx,
-		result,
-		activeNames,
-		seen,
-		stored,
-		liveSessionIDs,
-		runtimeAvailable,
-	)
+	h.reconcileSessionOwners(ctx, result, runtimeAvailable)
+	for _, row := range projected {
+		if !slices.Contains(unavailable, row.User) {
+			continue
+		}
+		if _, exists := seen[row.SessionName]; exists {
+			continue
+		}
+		item := h.projectedSessionToEnriched(ctx, row, stored[row.User][row.SessionName])
+		item.Degraded = true
+		seen[row.SessionName] = len(result)
+		item.User = row.User
+		result = append(result, item)
+		activeNames = append(activeNames, row.SessionName)
+	}
 	h.overlaySessionLifecycles(result, liveSessionIDs, runtimeAvailable)
 
-	if runtimeErr == nil || len(projected) > 0 {
+	if len(unavailable) == 0 {
 		h.purgeStoredSessionsBestEffort(ctx, activeNames)
 	}
 	sortSessionsByStoredOrder(result)
 
-	snapshot := enrichedSessionsSnapshot{
+	snapshot := enrichedSessionsSnapshot{UnavailableUsers: unavailable,
 		Sessions:   result,
 		Status:     nowSourceCurrent,
 		ObservedAt: time.Now().UTC(),
 	}
 	switch {
-	case runtimeErr == nil:
+	case runtimeErr == nil && len(unavailable) == 0:
 		return snapshot
+	case runtimeErr == nil:
+		snapshot.Status = nowSourceStale
+		snapshot.Message = "tmux_accounts_unavailable"
 	case tmux.IsKind(runtimeErr, tmux.ErrKindNotFound):
 		snapshot.Status = nowSourceNotConfigured
 		snapshot.Message = "tmux_not_installed"
@@ -306,40 +347,6 @@ func (h *Handler) loadEnrichedSessions(ctx context.Context) enrichedSessionsSnap
 	}
 	snapshot.Err = runtimeErr
 	return snapshot
-}
-
-func (h *Handler) appendKnownUserSessions(
-	ctx context.Context,
-	result []enrichedSession,
-	activeNames []string,
-	seen map[string]struct{},
-	stored map[string]store.SessionMeta,
-	liveSessionIDs map[string]string,
-	runtimeAvailable map[string]bool,
-) ([]enrichedSession, []string) {
-	for _, user := range h.sessions.KnownUsers() {
-		svc := tmux.Service{User: user}
-		userSessions, listErr := svc.ListSessions(ctx)
-		if listErr != nil {
-			slog.Warn("multi-user session list failed", "user", user, "err", listErr)
-			continue
-		}
-		runtimeAvailable[user] = true
-		userSnapshots, _ := svc.ListActivePaneCommands(ctx)
-		for _, sess := range userSessions {
-			liveSessionIDs[lifecycleSessionKey(user, sess.Name)] = sess.ID
-			if _, exists := seen[sess.Name]; exists {
-				continue
-			}
-			seen[sess.Name] = struct{}{}
-			activeNames = append(activeNames, sess.Name)
-			h.sessions.Register(ctx, sess.Name, user)
-			enriched := h.tmuxSessionToEnriched(ctx, sess, userSnapshots[sess.Name], stored[sess.Name])
-			enriched.User = user
-			result = append(result, enriched)
-		}
-	}
-	return result, activeNames
 }
 
 func (h *Handler) overlaySessionLifecycles(
@@ -408,7 +415,7 @@ func (h *Handler) projectedSessionToEnriched(ctx context.Context, row store.Watc
 	}
 	if hash == "" {
 		hash = tmux.SessionHash(row.SessionName, row.ActivityAt.Unix())
-		h.initSessionMetaBestEffort(ctx, row.SessionName, hash, lastContent)
+		h.initSessionMetaBestEffort(ctx, row.User, row.SessionName, hash, lastContent)
 	}
 	return enrichedSession{
 		Name:          row.SessionName,
@@ -421,7 +428,7 @@ func (h *Handler) projectedSessionToEnriched(ctx context.Context, row store.Watc
 		Hash:          hash,
 		LastContent:   lastContent,
 		Icon:          meta.Icon,
-		User:          h.sessions.User(row.SessionName),
+		User:          row.User,
 		SortOrder:     meta.SortOrder,
 		UnreadWindows: row.UnreadWindows,
 		UnreadPanes:   row.UnreadPanes,
@@ -437,27 +444,18 @@ func projectedCreatedAt(row store.WatchtowerSession) time.Time {
 	return createdAt
 }
 
-func (h *Handler) loadActivePaneSnapshots(ctx context.Context) map[string]tmux.PaneSnapshot {
-	snapshots, err := h.tmux.ListActivePaneCommands(ctx)
-	if err != nil {
-		slog.Warn("list-pane-commands failed", "err", err)
-		return map[string]tmux.PaneSnapshot{}
-	}
-	return snapshots
-}
-
-func (h *Handler) tmuxSessionToEnriched(ctx context.Context, sess tmux.Session, snap tmux.PaneSnapshot, meta store.SessionMeta) enrichedSession {
+func (h *Handler) tmuxSessionToEnriched(ctx context.Context, svc tmuxService, user string, sess tmux.Session, snap tmux.PaneSnapshot, meta store.SessionMeta) enrichedSession {
 	hash := strings.TrimSpace(meta.Hash)
-	lastContent := h.resolveSessionLastContent(ctx, sess.Name, meta.LastContent)
+	lastContent := resolveSessionLastContent(ctx, svc, sess.Name, meta.LastContent)
 	if hash == "" {
 		hash = tmux.SessionHash(sess.Name, sess.CreatedAt.Unix())
-		h.initSessionMetaBestEffort(ctx, sess.Name, hash, lastContent)
+		h.initSessionMetaBestEffort(ctx, user, sess.Name, hash, lastContent)
 	}
 
 	return enrichedSession{
 		Name:          sess.Name,
 		Windows:       sess.Windows,
-		Panes:         h.resolveSessionPaneCount(ctx, sess.Name, snap.Panes, sess.Windows),
+		Panes:         resolveSessionPaneCount(ctx, svc, sess.Name, snap.Panes, sess.Windows),
 		Attached:      sess.Attached,
 		CreatedAt:     sess.CreatedAt.Format(time.RFC3339),
 		ActivityAt:    sess.ActivityAt.Format(time.RFC3339),
@@ -465,7 +463,7 @@ func (h *Handler) tmuxSessionToEnriched(ctx context.Context, sess tmux.Session, 
 		Hash:          hash,
 		LastContent:   lastContent,
 		Icon:          meta.Icon,
-		User:          h.sessions.User(sess.Name),
+		User:          user,
 		SortOrder:     meta.SortOrder,
 		UnreadWindows: 0,
 		UnreadPanes:   0,
@@ -490,9 +488,9 @@ func sortSessionsByStoredOrder(sessions []enrichedSession) {
 	})
 }
 
-func (h *Handler) resolveSessionLastContent(ctx context.Context, sessionName, fallback string) string {
+func resolveSessionLastContent(ctx context.Context, svc tmuxService, sessionName, fallback string) string {
 	lastContent := strings.TrimSpace(fallback)
-	captured, err := h.tmuxForSession(ctx, sessionName).CapturePane(ctx, sessionName)
+	captured, err := svc.CapturePane(ctx, sessionName)
 	if err != nil {
 		return lastContent
 	}
@@ -503,11 +501,11 @@ func (h *Handler) resolveSessionLastContent(ctx context.Context, sessionName, fa
 	return trimmed
 }
 
-func (h *Handler) resolveSessionPaneCount(ctx context.Context, sessionName string, projectedPanes, windowFallback int) int {
+func resolveSessionPaneCount(ctx context.Context, svc tmuxService, sessionName string, projectedPanes, windowFallback int) int {
 	if projectedPanes > 0 {
 		return projectedPanes
 	}
-	paneList, err := h.tmuxForSession(ctx, sessionName).ListPanes(ctx, sessionName)
+	paneList, err := svc.ListPanes(ctx, sessionName)
 	if err != nil {
 		return windowFallback
 	}
@@ -519,11 +517,11 @@ func (h *Handler) resolveSessionPaneCount(ctx context.Context, sessionName strin
 // GET /api/tmux/sessions and /api/now cost one write transaction per session per
 // request on the single SQLite connection, and rewrote values that were already
 // identical. last_preview belongs to the watchtower, so it is only seeded here.
-func (h *Handler) initSessionMetaBestEffort(ctx context.Context, sessionName, hash, lastContent string) {
+func (h *Handler) initSessionMetaBestEffort(ctx context.Context, user, sessionName, hash, lastContent string) {
 	if h.repo == nil {
 		return
 	}
-	if err := h.repo.UpsertSession(ctx, sessionName, hash, lastContent); err != nil {
+	if err := h.repo.UpsertSessionForUser(ctx, user, sessionName, hash, lastContent); err != nil {
 		slog.Warn("store.UpsertSession failed", keySession, sessionName, "err", err)
 	}
 }

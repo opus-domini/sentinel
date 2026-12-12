@@ -209,7 +209,7 @@ func TestCreateSessionWithID(t *testing.T) {
 			if !slices.Equal(args, want) {
 				t.Fatalf("args = %#v, want %#v", args, want)
 			}
-			return "$17\x1fagent\n", nil
+			return "$17\x1fagent\x1f1/1/$17\n", nil
 		})
 		session, err := local.CreateSessionWithID(ctx, "agent", "/srv/app")
 		if err != nil {
@@ -488,8 +488,8 @@ func TestReorderWindows(t *testing.T) {
 			commands = append(commands, append([]string{}, args...))
 			switch args[0] {
 			case cmdListWindows:
-				return "dev\x1f@1\x1f0\x1fclaude\x1f1\x1f1\x1flayout-a\ndev\x1f@2\x1f1\x1fshell\x1f0\x1f1\x1flayout-b\ndev\x1f@3\x1f2\x1frunner\x1f0\x1f1\x1flayout-c\n", nil
-			case "swap-window":
+				return "dev\x1f@1\x1f0\x1fclaude\x1f1\x1f1\x1flayout-a\x1f1/1/$1\ndev\x1f@2\x1f1\x1fshell\x1f0\x1f1\x1flayout-b\x1f1/1/$1\ndev\x1f@3\x1f2\x1frunner\x1f0\x1f1\x1flayout-c\x1f1/1/$1\n", nil
+			case "if-shell":
 				return "", nil
 			default:
 				t.Fatalf("unexpected tmux command: %v", args)
@@ -497,7 +497,7 @@ func TestReorderWindows(t *testing.T) {
 			}
 		})
 
-		err := local.ReorderWindows(ctx, "dev", []string{"@2", "@3", "@1"})
+		err := local.ReorderWindows(ctx, Session{Name: "dev", ID: "$1", Runtime: "1/1/$1"}, []string{"@2", "@3", "@1"})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -510,8 +510,8 @@ func TestReorderWindows(t *testing.T) {
 				"-F",
 				listWindowsFormat,
 			},
-			{"swap-window", "-d", "-s", "@1", "-t", "@2"},
-			{"swap-window", "-d", "-s", "@1", "-t", "@3"},
+			{"if-shell", "-F", "-t", "$1", "#{==:#{pid}/#{start_time}/#{session_id},1/1/$1}", "swap-window -d -s '$1:@1' -t '$1:@2'", "display-message -p stale"},
+			{"if-shell", "-F", "-t", "$1", "#{==:#{pid}/#{start_time}/#{session_id},1/1/$1}", "swap-window -d -s '$1:@1' -t '$1:@3'", "display-message -p stale"},
 		}
 		if len(commands) != len(want) {
 			t.Fatalf("commands = %#v, want %#v", commands, want)
@@ -528,10 +528,10 @@ func TestReorderWindows(t *testing.T) {
 			if args[0] != cmdListWindows {
 				t.Fatalf("unexpected tmux command: %v", args)
 			}
-			return "dev\x1f@1\x1f0\x1fclaude\x1f1\x1f1\x1flayout-a\ndev\x1f@2\x1f1\x1fshell\x1f0\x1f1\x1flayout-b\n", nil
+			return "dev\x1f@1\x1f0\x1fclaude\x1f1\x1f1\x1flayout-a\x1f1/1/$1\ndev\x1f@2\x1f1\x1fshell\x1f0\x1f1\x1flayout-b\x1f1/1/$1\n", nil
 		})
 
-		err := local.ReorderWindows(ctx, "dev", []string{"@1", "@3"})
+		err := local.ReorderWindows(ctx, Session{Name: "dev", ID: "$1", Runtime: "1/1/$1"}, []string{"@1", "@3"})
 		if err == nil {
 			t.Fatal("expected error")
 		}
@@ -783,7 +783,7 @@ func TestSplitPane(t *testing.T) {
 			return "%42\n", nil
 		})
 
-		got, err := local.SplitPane(ctx, "%0", "vertical")
+		got, err := local.SplitPane(ctx, Pane{WindowID: "@1", Runtime: "1/1/$1", PaneID: "%0"}, "vertical")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -801,7 +801,7 @@ func TestSplitPane(t *testing.T) {
 			return "%43\n", nil
 		})
 
-		got, err := local.SplitPane(ctx, "%0", "horizontal")
+		got, err := local.SplitPane(ctx, Pane{WindowID: "@1", Runtime: "1/1/$1", PaneID: "%0"}, "horizontal")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -816,7 +816,7 @@ func TestSplitPane(t *testing.T) {
 			return "", nil
 		})
 
-		_, err := local.SplitPane(ctx, "%0", "diagonal")
+		_, err := local.SplitPane(ctx, Pane{WindowID: "@1", Runtime: "1/1/$1", PaneID: "%0"}, "diagonal")
 		if err == nil {
 			t.Fatal("expected error")
 		}
@@ -830,7 +830,7 @@ func TestSplitPane(t *testing.T) {
 			return "", errCommandFailed("no space")
 		})
 
-		_, err := local.SplitPane(ctx, "%0", "vertical")
+		_, err := local.SplitPane(ctx, Pane{WindowID: "@1", Runtime: "1/1/$1", PaneID: "%0"}, "vertical")
 		if err == nil {
 			t.Fatal("expected error")
 		}
@@ -841,7 +841,7 @@ func TestSplitPane(t *testing.T) {
 			return "bad-output", nil // not starting with %
 		})
 
-		_, err := local.SplitPane(ctx, "%0", "vertical")
+		_, err := local.SplitPane(ctx, Pane{WindowID: "@1", Runtime: "1/1/$1", PaneID: "%0"}, "vertical")
 		if err == nil {
 			t.Fatal("expected error")
 		}
@@ -863,7 +863,7 @@ func TestSendKeys(t *testing.T) {
 			switch calls {
 			case 1:
 				// First call sends keys with -l
-				if args[0] != "send-keys" {
+				if args[0] != "if-shell" || !strings.HasPrefix(args[5], "send-keys ") {
 					t.Errorf("call 1: expected send-keys, got %s", args[0])
 				}
 				joined := strings.Join(args, " ")
@@ -872,15 +872,15 @@ func TestSendKeys(t *testing.T) {
 				}
 			case 2:
 				// Second call sends C-m for enter
-				last := args[len(args)-1]
-				if last != "C-m" {
+				last := args[5]
+				if !strings.HasSuffix(last, " C-m") {
 					t.Errorf("call 2: expected C-m, got %s", last)
 				}
 			}
 			return "", nil
 		})
 
-		err := local.SendKeys(ctx, "%0", "ls", true)
+		err := local.SendKeys(ctx, Pane{PaneID: "%0", Runtime: "1/1/$1", WindowID: "@1"}, "ls", true)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -893,14 +893,14 @@ func TestSendKeys(t *testing.T) {
 		calls := 0
 		setRun(t, func(_ context.Context, args ...string) (string, error) {
 			calls++
-			last := args[len(args)-1]
-			if last != "C-m" {
+			last := args[5]
+			if !strings.HasSuffix(last, " C-m") {
 				t.Errorf("expected C-m, got %s", last)
 			}
 			return "", nil
 		})
 
-		err := local.SendKeys(ctx, "%0", "", true)
+		err := local.SendKeys(ctx, Pane{PaneID: "%0", Runtime: "1/1/$1", WindowID: "@1"}, "", true)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -920,7 +920,7 @@ func TestSendKeys(t *testing.T) {
 			return "", nil
 		})
 
-		err := local.SendKeys(ctx, "%0", "text", false)
+		err := local.SendKeys(ctx, Pane{PaneID: "%0", Runtime: "1/1/$1", WindowID: "@1"}, "text", false)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -934,7 +934,7 @@ func TestSendKeys(t *testing.T) {
 			return "", errCommandFailed("pane gone")
 		})
 
-		err := local.SendKeys(ctx, "%0", "text", true)
+		err := local.SendKeys(ctx, Pane{PaneID: "%0", Runtime: "1/1/$1", WindowID: "@1"}, "text", true)
 		if err == nil {
 			t.Fatal("expected error")
 		}
@@ -950,7 +950,7 @@ func TestSendKeys(t *testing.T) {
 			return "", errCommandFailed("pane gone")
 		})
 
-		err := local.SendKeys(ctx, "%0", "text", true)
+		err := local.SendKeys(ctx, Pane{PaneID: "%0", Runtime: "1/1/$1", WindowID: "@1"}, "text", true)
 		if err == nil {
 			t.Fatal("expected error")
 		}
@@ -1165,16 +1165,16 @@ func testNewWindowHappyPathWithNextIndex(ctx context.Context, t *testing.T) {
 			return "0\n1\n2\n", nil
 		case cmdDisplayMessage:
 			return "/home/dev/project\n", nil
-		case cmdNewWindow:
-			assertNewWindowArg(t, args, "-t", "dev:3")
+		case "if-shell":
+			assertNewWindowArg(t, args, "-t", "$1:3")
 			assertNewWindowArg(t, args, "-c", "/home/dev/project")
-			return "@3\x1f3\x1f%15\n", nil
+			return "@3\x1f3\x1f%15\x1f1/1/$1\n", nil
 		default:
 			return "", fmt.Errorf("unexpected command: %s", args[0])
 		}
 	})
 
-	result, err := local.NewWindow(ctx, "dev")
+	result, err := local.NewWindowWithOptions(ctx, Session{Name: "dev", ID: "$1", Runtime: "1/1/$1"}, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1192,15 +1192,15 @@ func testNewWindowListWindowsFailsFallsBack(ctx context.Context, t *testing.T) {
 			return "", errCommandFailed("session gone")
 		case cmdDisplayMessage:
 			return "/home/dev/project\n", nil
-		case cmdNewWindow:
-			assertNewWindowArg(t, args, "-t", "dev:")
-			return "@20\x1f0\x1f%20\n", nil
+		case "if-shell":
+			assertNewWindowArg(t, args, "-t", "$1:")
+			return "@20\x1f0\x1f%20\x1f1/1/$1\n", nil
 		default:
 			return "", fmt.Errorf("unexpected command: %s", args[0])
 		}
 	})
 
-	result, err := local.NewWindow(ctx, "dev")
+	result, err := local.NewWindowWithOptions(ctx, Session{Name: "dev", ID: "$1", Runtime: "1/1/$1"}, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1218,14 +1218,14 @@ func testNewWindowError(ctx context.Context, t *testing.T) {
 			return "0\n", nil
 		case cmdDisplayMessage:
 			return "/tmp\n", nil
-		case cmdNewWindow:
+		case "if-shell":
 			return "", errCommandFailed("server dead")
 		default:
 			return "", nil
 		}
 	})
 
-	_, err := local.NewWindow(ctx, "dev")
+	_, err := local.NewWindowWithOptions(ctx, Session{Name: "dev", ID: "$1", Runtime: "1/1/$1"}, "", "")
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -1240,14 +1240,14 @@ func testNewWindowParseError(ctx context.Context, t *testing.T) {
 			return "0\n", nil
 		case cmdDisplayMessage:
 			return "/tmp\n", nil
-		case cmdNewWindow:
+		case "if-shell":
 			return "garbage", nil
 		default:
 			return "", nil
 		}
 	})
 
-	_, err := local.NewWindow(ctx, "dev")
+	_, err := local.NewWindowWithOptions(ctx, Session{Name: "dev", ID: "$1", Runtime: "1/1/$1"}, "", "")
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -1262,15 +1262,15 @@ func testNewWindowDisplayMessageFailsOmitsCWD(ctx context.Context, t *testing.T)
 			return "0\n", nil
 		case cmdDisplayMessage:
 			return "", errCommandFailed("no session")
-		case cmdNewWindow:
+		case "if-shell":
 			assertNewWindowArgMissing(t, args, "-c")
-			return "@10\x1f1\x1f%10\n", nil
+			return "@10\x1f1\x1f%10\x1f1/1/$1\n", nil
 		default:
 			return "", fmt.Errorf("unexpected command: %s", args[0])
 		}
 	})
 
-	result, err := local.NewWindow(ctx, "dev")
+	result, err := local.NewWindowWithOptions(ctx, Session{Name: "dev", ID: "$1", Runtime: "1/1/$1"}, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1286,21 +1286,21 @@ func testNewWindowWithNameAndExplicitCWD(ctx context.Context, t *testing.T) {
 		switch args[0] {
 		case cmdListWindows:
 			return "0\n1\n", nil
-		case cmdNewWindow:
+		case "if-shell":
 			joined := strings.Join(args, " ")
-			if !strings.Contains(joined, "-n codex") {
+			if !strings.Contains(joined, "-n 'codex'") {
 				t.Errorf("expected -n codex, got: %v", args)
 			}
-			if !strings.Contains(joined, "-c /srv/api") {
+			if !strings.Contains(joined, "-c '/srv/api'") {
 				t.Errorf("expected -c /srv/api, got: %v", args)
 			}
-			return "@22\x1f2\x1f%22\n", nil
+			return "@22\x1f2\x1f%22\x1f1/1/$1\n", nil
 		default:
 			return "", fmt.Errorf("unexpected command: %s", args[0])
 		}
 	})
 
-	result, err := local.NewWindowWithOptions(ctx, "dev", "codex", "/srv/api")
+	result, err := local.NewWindowWithOptions(ctx, Session{Name: "dev", ID: "$1", Runtime: "1/1/$1"}, "codex", "/srv/api")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1309,81 +1309,77 @@ func testNewWindowWithNameAndExplicitCWD(ctx context.Context, t *testing.T) {
 	}
 }
 
-func assertNewWindowArg(t *testing.T, args []string, flag string, want string) {
+func assertNewWindowArg(t *testing.T, args []string, flag, want string) {
 	t.Helper()
-
-	for i, arg := range args {
-		if arg == flag && i+1 < len(args) && args[i+1] != want {
-			t.Errorf("expected %s %s, got %s", flag, want, args[i+1])
-		}
+	if !strings.Contains(args[5], flag+" "+quoteTargetArgument(want)) {
+		t.Fatalf("missing %s %s in %q", flag, want, args[5])
 	}
 }
-
 func assertNewWindowArgMissing(t *testing.T, args []string, flag string) {
 	t.Helper()
-
-	for _, arg := range args {
-		if arg == flag {
-			t.Errorf("should not pass %s", flag)
-		}
+	if strings.Contains(args[5], " "+flag+" ") {
+		t.Fatalf("unexpected %s in %q", flag, args[5])
 	}
 }
 
 // --- Simple wrappers (RenameSession, KillSession, SelectWindow, etc.) ---
 
-func TestSimpleWrappers(t *testing.T) {
+func TestGuardedSessionRename(t *testing.T) {
 	ctx := context.Background()
-
 	t.Run("RenameSession", func(t *testing.T) {
 		setRun(t, func(_ context.Context, args ...string) (string, error) {
-			if args[0] != "rename-session" {
+			if args[0] != "if-shell" || !strings.HasPrefix(args[5], "rename-session ") {
 				t.Errorf("expected rename-session, got %s", args[0])
 			}
 			return "", nil
 		})
-		if err := local.RenameSession(ctx, "old", "new"); err != nil {
+		if err := local.RenameSession(ctx, Session{Name: "old", ID: "$1", Runtime: "1/1/$1"}, "new"); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 	})
+}
+
+func TestSimpleWrappers(t *testing.T) {
+	ctx := context.Background()
 
 	t.Run("RenameWindow", func(t *testing.T) {
 		setRun(t, func(_ context.Context, args ...string) (string, error) {
-			if args[0] != "rename-window" {
+			if args[0] != "if-shell" || !strings.HasPrefix(args[5], "rename-window ") {
 				t.Errorf("expected rename-window, got %s", args[0])
 			}
-			// target should be "dev:1"
+			// target should be "$1:@1"
 			for i, a := range args {
-				if a == "-t" && args[i+1] != "dev:1" {
-					t.Errorf("expected target dev:1, got %s", args[i+1])
+				if a == "-t" && args[i+1] != "$1:@1" {
+					t.Errorf("expected target $1:@1, got %s", args[i+1])
 				}
 			}
 			return "", nil
 		})
-		if err := local.RenameWindow(ctx, "dev", 1, "newname"); err != nil {
+		if err := local.RenameWindow(ctx, Window{ID: "@1", Runtime: "1/1/$1"}, "newname"); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 	})
 
 	t.Run("RenamePane", func(t *testing.T) {
 		setRun(t, func(_ context.Context, args ...string) (string, error) {
-			if args[0] != "select-pane" {
+			if args[0] != "if-shell" || !strings.Contains(strings.Join(args, " "), "select-pane") {
 				t.Errorf("expected select-pane, got %s", args[0])
 			}
 			return "", nil
 		})
-		if err := local.RenamePane(ctx, "%5", "mytitle"); err != nil {
+		if err := local.RenamePane(ctx, Pane{WindowID: "@1", Runtime: "1/1/$1", PaneID: "%5"}, "mytitle"); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 	})
 
 	t.Run("KillSession", func(t *testing.T) {
 		setRun(t, func(_ context.Context, args ...string) (string, error) {
-			if args[0] != "kill-session" {
+			if args[0] != "if-shell" || !strings.HasPrefix(args[5], "kill-session ") {
 				t.Errorf("expected kill-session, got %s", args[0])
 			}
 			return "", nil
 		})
-		if err := local.KillSession(ctx, "dev"); err != nil {
+		if err := local.KillSession(ctx, Session{Name: "dev", ID: "$1", Runtime: "1/1/$1"}); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 	})
@@ -1408,48 +1404,48 @@ func TestSimpleWrappers(t *testing.T) {
 
 	t.Run("KillWindow", func(t *testing.T) {
 		setRun(t, func(_ context.Context, args ...string) (string, error) {
-			if args[0] != "kill-window" {
+			if args[0] != "if-shell" || !strings.HasPrefix(args[5], "kill-window ") {
 				t.Errorf("expected kill-window, got %s", args[0])
 			}
 			return "", nil
 		})
-		if err := local.KillWindow(ctx, "dev", 2); err != nil {
+		if err := local.KillWindow(ctx, Window{ID: "@2", Runtime: "1/1/$1"}); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 	})
 
 	t.Run("KillPane", func(t *testing.T) {
 		setRun(t, func(_ context.Context, args ...string) (string, error) {
-			if args[0] != "kill-pane" {
+			if args[0] != "if-shell" || !strings.Contains(strings.Join(args, " "), "kill-pane") {
 				t.Errorf("expected kill-pane, got %s", args[0])
 			}
 			return "", nil
 		})
-		if err := local.KillPane(ctx, "%3"); err != nil {
+		if err := local.KillPane(ctx, Pane{WindowID: "@1", Runtime: "1/1/$1", PaneID: "%3"}); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 	})
 
 	t.Run("SelectWindow", func(t *testing.T) {
 		setRun(t, func(_ context.Context, args ...string) (string, error) {
-			if args[0] != "select-window" {
+			if args[0] != "if-shell" || !strings.HasPrefix(args[5], "select-window ") {
 				t.Errorf("expected select-window, got %s", args[0])
 			}
 			return "", nil
 		})
-		if err := local.SelectWindow(ctx, "dev", 1); err != nil {
+		if err := local.SelectWindow(ctx, Window{ID: "@1", Runtime: "1/1/$1"}); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 	})
 
 	t.Run("SelectPane", func(t *testing.T) {
 		setRun(t, func(_ context.Context, args ...string) (string, error) {
-			if args[0] != "select-pane" {
+			if args[0] != "if-shell" || !strings.Contains(strings.Join(args, " "), "select-pane") {
 				t.Errorf("expected select-pane, got %s", args[0])
 			}
 			return "", nil
 		})
-		if err := local.SelectPane(ctx, "%7"); err != nil {
+		if err := local.SelectPane(ctx, Pane{WindowID: "@1", Runtime: "1/1/$1", PaneID: "%7"}); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 	})

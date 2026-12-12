@@ -104,7 +104,7 @@ func TestUserSessionCreationWrapsInSystemdRun(t *testing.T) {
 		argv = append([]string{name}, args...)
 		// Echo a create-session identity so CreateSessionWithID still parses.
 		cmd := exec.CommandContext(ctx, os.Args[0],
-			"-test.run=TestExecCommandRecorder", "--", "$17"+fieldSep+"agent")
+			"-test.run=TestExecCommandRecorder", "--", "$17"+fieldSep+"agent"+fieldSep+"1/1/$17")
 		cmd.Env = append(os.Environ(), "SENTINEL_EXEC_COMMAND_RECORDER=1")
 		return cmd
 	}

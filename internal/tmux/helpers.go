@@ -94,12 +94,6 @@ func capturePane(ctx context.Context, runFn runnerFunc, session string) (string,
 	return "", nil
 }
 
-func renameWindowVia(ctx context.Context, runFn runnerFunc, session string, index int, name string) error {
-	target := fmt.Sprintf("%s:%d", session, index)
-	_, err := runFn(ctx, "rename-window", "-t", target, name)
-	return err
-}
-
 func listWindowsVia(ctx context.Context, runFn runnerFunc, session string) ([]Window, error) {
 	out, err := runFn(ctx, "list-windows", "-t", session, "-F", listWindowsFormat)
 	if err != nil {
@@ -119,47 +113,35 @@ func listPanesVia(ctx context.Context, runFn runnerFunc, session string) ([]Pane
 	return parsePaneListOutput(out, session), nil
 }
 
-func selectWindowVia(ctx context.Context, runFn runnerFunc, session string, index int) error {
-	target := fmt.Sprintf("%s:%d", session, index)
-	_, err := runFn(ctx, "select-window", "-t", target)
-	return err
-}
-
-func newWindowWithOptionsVia(ctx context.Context, runFn runnerFunc, session, name, cwd string) (NewWindowResult, error) {
-	target := fmt.Sprintf("%s:", session)
-	if indexesOut, listErr := runFn(ctx, "list-windows", "-t", session, "-F", "#{window_index}"); listErr == nil {
+func newWindowWithOptionsVia(ctx context.Context, runFn runnerFunc, session Session, name, cwd string) (NewWindowResult, error) {
+	target := fmt.Sprintf("%s:", session.ID)
+	if indexesOut, listErr := runFn(ctx, "list-windows", "-t", session.ID, "-F", "#{window_index}"); listErr == nil {
 		if nextIndex, ok := nextWindowIndexFromListOutput(indexesOut); ok {
-			target = fmt.Sprintf("%s:%d", session, nextIndex)
+			target = fmt.Sprintf("%s:%d", session.ID, nextIndex)
 		}
 	}
-	args := []string{cmdNewWindow, "-P", "-F", newWindowFormat, "-t", target}
+	command := cmdNewWindow + " -P -F " + quoteTargetArgument(newWindowFormat) + " -t " + quoteTargetArgument(target)
 	if strings.TrimSpace(name) != "" {
-		args = append(args, "-n", strings.TrimSpace(name))
+		command += " -n " + quoteTargetArgument(strings.TrimSpace(name))
 	}
 	resolvedCWD := strings.TrimSpace(cwd)
 	if resolvedCWD == "" {
-		if pathOut, pathErr := runFn(ctx, "display-message", "-t", session, "-p", "#{session_path}"); pathErr == nil {
+		if pathOut, pathErr := runFn(ctx, "display-message", "-t", session.ID, "-p", "#{session_path}"); pathErr == nil {
 			resolvedCWD = strings.TrimSpace(pathOut)
 		}
 	}
 	if resolvedCWD != "" {
-		args = append(args, "-c", resolvedCWD)
+		command += " -c " + quoteTargetArgument(resolvedCWD)
 	}
-	out, err := runFn(ctx, args...)
+	out, err := sessionCommandVia(ctx, runFn, session, command)
 	if err != nil {
 		return NewWindowResult{}, err
 	}
 	return parseNewWindowOutput(out)
 }
 
-func killWindowVia(ctx context.Context, runFn runnerFunc, session string, index int) error {
-	target := fmt.Sprintf("%s:%d", session, index)
-	_, err := runFn(ctx, "kill-window", "-t", target)
-	return err
-}
-
-func reorderWindowsVia(ctx context.Context, runFn runnerFunc, session string, orderedWindowIDs []string) error {
-	session = strings.TrimSpace(session)
+func reorderWindowsVia(ctx context.Context, runFn runnerFunc, target Session, orderedWindowIDs []string) error {
+	session := strings.TrimSpace(target.Name)
 	if session == "" {
 		return &Error{Kind: ErrKindInvalidIdentifier, Msg: errSessionRequired}
 	}
@@ -211,7 +193,11 @@ func reorderWindowsVia(ctx context.Context, runFn runnerFunc, session string, or
 			continue
 		}
 		swapIndex := positions[wantID]
-		if _, err := runFn(ctx, "swap-window", "-d", "-s", currentID, "-t", wantID); err != nil {
+		if !ValidWindowID(currentID) || !ValidWindowID(wantID) || liveWindows[index].Runtime != target.Runtime || liveWindows[swapIndex].Runtime != target.Runtime {
+			return ErrWindowOrderStale
+		}
+		command := "swap-window -d -s " + quoteTargetArgument(target.ID+":"+currentID) + " -t " + quoteTargetArgument(target.ID+":"+wantID)
+		if _, err := sessionCommandVia(ctx, runFn, target, command); err != nil {
 			return err
 		}
 		current[index], current[swapIndex] = current[swapIndex], current[index]
@@ -221,33 +207,32 @@ func reorderWindowsVia(ctx context.Context, runFn runnerFunc, session string, or
 	return nil
 }
 
-func splitPaneVia(ctx context.Context, runFn runnerFunc, paneID, direction string) (string, error) {
-	args := []string{cmdSplitWindow, "-t", paneID}
+func splitPaneVia(ctx context.Context, runFn runnerFunc, pane Pane, direction string) (string, error) {
+	var flag string
 	switch direction {
 	case dirVertical:
-		args = append(args, "-h")
+		flag = "-h"
 	case dirHorizontal:
-		args = append(args, "-v")
+		flag = "-v"
 	default:
 		return "", &Error{Kind: ErrKindInvalidIdentifier, Msg: errInvalidSplitDir}
 	}
-	args = append(args, "-P", "-F", "#{pane_id}")
-	out, err := runFn(ctx, args...)
+	out, err := paneCommandVia(ctx, runFn, pane, cmdSplitWindow, " "+flag+" -P -F '#{pane_id}'")
 	if err != nil {
 		return "", err
 	}
 	return parseSplitPaneOutput(out)
 }
 
-func sendKeysVia(ctx context.Context, runFn runnerFunc, paneID, keys string, enter bool) error {
+func sendKeysVia(ctx context.Context, runFn runnerFunc, pane Pane, keys string, enter bool) error {
 	keys = strings.TrimSpace(keys)
 	if keys != "" {
-		if _, err := runFn(ctx, "send-keys", "-t", paneID, "-l", keys); err != nil {
+		if _, err := paneCommandVia(ctx, runFn, pane, "send-keys", " -l -- "+quoteTargetArgument(keys)); err != nil {
 			return err
 		}
 	}
 	if enter {
-		if _, err := runFn(ctx, "send-keys", "-t", paneID, "C-m"); err != nil {
+		if _, err := paneCommandVia(ctx, runFn, pane, "send-keys", " C-m"); err != nil {
 			return err
 		}
 	}
@@ -331,13 +316,13 @@ func parseWindowListOutput(out string) []Window {
 			layout = parts[6]
 		}
 		windows = append(windows, Window{
-			Session: parts[0],
-			ID:      windowID,
-			Index:   idx,
-			Name:    parts[3],
-			Active:  parts[4] == "1",
-			Panes:   panes,
-			Layout:  layout,
+			Session: parts[0], Runtime: valueAt(parts, 7),
+			ID:     windowID,
+			Index:  idx,
+			Name:   parts[3],
+			Active: parts[4] == "1",
+			Panes:  panes,
+			Layout: layout,
 		})
 	}
 	return windows
@@ -365,7 +350,7 @@ func parsePaneListOutput(out string, session string) []Pane {
 		width, _ := strconv.Atoi(valueAt(parts, 12))
 		height, _ := strconv.Atoi(valueAt(parts, 13))
 		panes = append(panes, Pane{
-			Session:        parts[0],
+			Session: parts[0], WindowID: valueAt(parts, 14), Runtime: valueAt(parts, 15), WindowActive: valueAt(parts, 16) == "1",
 			WindowIndex:    windowIndex,
 			PaneIndex:      paneIndex,
 			PaneID:         parts[3],

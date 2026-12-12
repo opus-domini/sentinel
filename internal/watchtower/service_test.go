@@ -293,6 +293,9 @@ func (a *journalPublishAsserter) assertSessionAndInspectorPatches(payload map[st
 		a.t.Fatalf("unexpected session patch payload: %+v", patch)
 	}
 	inspector := mustInspectorPatch(a.t, payload, a.sessionName)
+	if us, ok := patch["capturedUs"].(int64); !ok || us <= 0 || inspector["capturedUs"] != us {
+		a.t.Fatal("expected a shared capture time for the session and inspector")
+	}
 	rawPanes, ok := inspector["panes"].([]map[string]any)
 	if !ok || len(rawPanes) != 1 || rawPanes[0]["paneId"] != "%1" {
 		a.t.Fatalf("unexpected inspector panes payload: %T(%v)", inspector["panes"], inspector["panes"])
@@ -612,7 +615,7 @@ func TestPersistActivityJournalAdvancesGlobalRevision(t *testing.T) {
 	ctx := context.Background()
 	svc := New(st, fakeTmux{}, Options{})
 
-	rev, err := svc.persistActivityJournal(ctx, nil)
+	rev, err := svc.persistActivityJournal(ctx, collectSummary{})
 	if err != nil {
 		t.Fatalf("persistActivityJournal(empty): %v", err)
 	}
@@ -623,7 +626,7 @@ func TestPersistActivityJournalAdvancesGlobalRevision(t *testing.T) {
 	if err := st.SetWatchtowerRuntimeValue(ctx, runtimeGlobalRevKey, "4"); err != nil {
 		t.Fatalf("SetWatchtowerRuntimeValue: %v", err)
 	}
-	rev, err = svc.persistActivityJournal(ctx, []string{"dev", "prod"})
+	rev, err = svc.persistActivityJournal(ctx, collectSummary{changedSessions: []string{"dev", "prod"}, captured: map[store.WatchtowerSessionScope]int64{{SessionName: "dev"}: 1, {SessionName: "prod"}: 1}})
 	if err != nil {
 		t.Fatalf("persistActivityJournal: %v", err)
 	}
@@ -973,5 +976,64 @@ func TestCollectGroupsSessionWritesIntoOneTransaction(t *testing.T) {
 		if _, err := st.GetWatchtowerSession(context.Background(), session); err != nil {
 			t.Fatalf("GetWatchtowerSession(%s): %v", session, err)
 		}
+	}
+}
+
+func TestCollectInvalidatesRemovedSessions(t *testing.T) {
+	t.Parallel()
+	st := newWatchtowerTestStore(t)
+	defer func() { _ = st.Close() }()
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	live := []tmux.Session{{Name: "alpha", Windows: 1, ActivityAt: now}, {Name: "beta", Windows: 1, ActivityAt: now}}
+	var switched bool
+	id := "@1"
+	client := fakeTmux{
+		listSessionsFn: func(context.Context) ([]tmux.Session, error) { return live, nil },
+		listWindowsFn: func(_ context.Context, name string) ([]tmux.Window, error) {
+			return []tmux.Window{{Session: name, Name: "main", ID: id, Active: true, Panes: 2}}, nil
+		},
+		listPanesFn: func(_ context.Context, name string) ([]tmux.Pane, error) {
+			a, b := "%1", "%2"
+			if name == "beta" {
+				a, b = "%3", "%4"
+			}
+			return []tmux.Pane{{Session: name, PaneID: a, Active: !switched}, {Session: name, PaneID: b, PaneIndex: 1, Active: switched}}, nil
+		},
+	}
+	removed, activity := 0, 0
+	svc := New(st, client, Options{Publish: func(kind string, payload map[string]any) {
+		if kind == "tmux.sessions.updated" && payload["action"] == "removed" {
+			removed++
+		}
+		if kind == "tmux.activity.updated" {
+			activity++
+		}
+	}})
+	collect := func() {
+		t.Helper()
+		if err := svc.collect(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	collect()
+	live = live[:1]
+	collect()
+	if removed != 1 {
+		t.Fatal("missing 2 to 1 invalidation")
+	}
+	activity = 0
+	switched = true
+	collect()
+	id = "@2"
+	collect()
+	if activity != 2 {
+		t.Fatalf("selection and ID change produced %d updates", activity)
+	}
+	live = nil
+	collect()
+	collect()
+	if removed != 2 {
+		t.Fatalf("expected a single final invalidation, got %d total", removed)
 	}
 }

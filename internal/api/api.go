@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -41,21 +42,21 @@ type tmuxService interface {
 	ListActivePaneCommands(ctx context.Context) (map[string]tmux.PaneSnapshot, error)
 	CapturePane(ctx context.Context, session string) (string, error)
 	CreateSession(ctx context.Context, name, cwd string) error
-	RenameSession(ctx context.Context, session, newName string) error
-	RenameWindow(ctx context.Context, session string, index int, name string) error
-	RenamePane(ctx context.Context, paneID, title string) error
-	KillSession(ctx context.Context, session string) error
+	RenameSession(ctx context.Context, session tmux.Session, newName string) error
+	RenameWindow(ctx context.Context, window tmux.Window, name string) error
+	RenamePane(ctx context.Context, pane tmux.Pane, title string) error
+	KillSession(ctx context.Context, session tmux.Session) error
 	ListWindows(ctx context.Context, session string) ([]tmux.Window, error)
 	ListPanes(ctx context.Context, session string) ([]tmux.Pane, error)
-	ReorderWindows(ctx context.Context, session string, orderedWindowIDs []string) error
-	SelectWindow(ctx context.Context, session string, index int) error
-	SelectPane(ctx context.Context, paneID string) error
-	NewWindow(ctx context.Context, session string) (tmux.NewWindowResult, error)
-	NewWindowWithOptions(ctx context.Context, session, name, cwd string) (tmux.NewWindowResult, error)
-	KillWindow(ctx context.Context, session string, index int) error
-	KillPane(ctx context.Context, paneID string) error
-	SplitPane(ctx context.Context, paneID, direction string) (string, error)
-	SendKeys(ctx context.Context, paneID, keys string, enter bool) error
+	ReorderWindows(ctx context.Context, session tmux.Session, orderedWindowIDs []string) error
+	SelectWindow(ctx context.Context, window tmux.Window) error
+	SelectPane(ctx context.Context, pane tmux.Pane) error
+	NewWindow(ctx context.Context, session tmux.Session) (tmux.NewWindowResult, error)
+	NewWindowWithOptions(ctx context.Context, session tmux.Session, name, cwd string) (tmux.NewWindowResult, error)
+	KillWindow(ctx context.Context, window tmux.Window) error
+	KillPane(ctx context.Context, pane tmux.Pane) error
+	SplitPane(ctx context.Context, pane tmux.Pane, direction string) (string, error)
+	SendKeys(ctx context.Context, pane tmux.Pane, keys string, enter bool) error
 }
 
 type opsControlPlane interface {
@@ -84,10 +85,10 @@ type settingsRuntime interface {
 // ---------------------------------------------------------------------------
 
 type sessionMetaRepo interface {
-	GetAll(ctx context.Context) (map[string]store.SessionMeta, error)
-	UpsertSession(ctx context.Context, name, hash, content string) error
+	GetSessionsByUser(ctx context.Context, user string) (map[string]store.SessionMeta, error)
+	UpsertSessionForUser(ctx context.Context, user, name, hash, content string) error
 	Purge(ctx context.Context, activeNames []string) error
-	Rename(ctx context.Context, oldName, newName string) error
+	Rename(ctx context.Context, user, oldName, newName string) error
 	SetIcon(ctx context.Context, name, icon string) error
 }
 
@@ -98,18 +99,20 @@ type sessionOrderRepo interface {
 }
 
 type watchtowerReadRepo interface {
+	ListWatchtowerWindowsForUser(ctx context.Context, user, session string) ([]store.WatchtowerWindow, error)
+	ListWatchtowerPanesForUser(ctx context.Context, user, session string) ([]store.WatchtowerPane, error)
 	ListWatchtowerSessions(ctx context.Context) ([]store.WatchtowerSession, error)
 	GetWatchtowerSession(ctx context.Context, sessionName string) (store.WatchtowerSession, error)
 	ListWatchtowerWindows(ctx context.Context, sessionName string) ([]store.WatchtowerWindow, error)
 	ListWatchtowerPanes(ctx context.Context, sessionName string) ([]store.WatchtowerPane, error)
-	GetWatchtowerSessionActivityPatch(ctx context.Context, sessionName string) (map[string]any, error)
+	GetWatchtowerSessionActivityPatch(ctx context.Context, user, sessionName string) (map[string]any, error)
 }
 
 type watchtowerMarkRepo interface {
-	MarkWatchtowerPaneSeen(ctx context.Context, sessionName, paneID string) (bool, error)
-	MarkWatchtowerWindowSeen(ctx context.Context, sessionName string, windowIndex int) (bool, error)
-	MarkWatchtowerSessionSeen(ctx context.Context, sessionName string) (bool, error)
-	GetWatchtowerInspectorPatch(ctx context.Context, sessionName string) (map[string]any, error)
+	MarkWatchtowerPaneSeen(ctx context.Context, user, sessionName, paneID string) (bool, error)
+	MarkWatchtowerWindowSeen(ctx context.Context, user, sessionName string, windowIndex int) (bool, error)
+	MarkWatchtowerSessionSeen(ctx context.Context, user, sessionName string) (bool, error)
+	GetWatchtowerInspectorPatch(ctx context.Context, user, sessionName string) (map[string]any, error)
 	AllocateNextWindowSequence(ctx context.Context, name string, minimum int) (int, error)
 }
 
@@ -165,6 +168,7 @@ type sessionPresetRepo interface {
 	CreateSessionPreset(ctx context.Context, row store.SessionPresetWrite) (store.SessionPreset, error)
 	UpdateSessionPreset(ctx context.Context, oldName string, row store.SessionPresetWrite) (store.SessionPreset, error)
 	DeleteSessionPreset(ctx context.Context, name string) error
+	DeleteSessionPresetForUser(ctx context.Context, user, name string) error
 	MarkSessionPresetLaunched(ctx context.Context, name string) error
 }
 
@@ -192,6 +196,8 @@ type tmuxLauncherWriteRepo interface {
 }
 
 type managedTmuxWindowRepo interface {
+	ListManagedTmuxWindowsBySessionForUser(ctx context.Context, user, session string) ([]store.ManagedTmuxWindow, error)
+	DeleteManagedTmuxWindowsMissingRuntimeForUser(ctx context.Context, user, session string, ids []string) error
 	ListManagedTmuxWindowsBySession(ctx context.Context, sessionName string) ([]store.ManagedTmuxWindow, error)
 	CreateManagedTmuxWindow(ctx context.Context, row store.ManagedTmuxWindowWrite) (store.ManagedTmuxWindow, error)
 	UpdateManagedTmuxWindowRuntime(ctx context.Context, id, tmuxWindowID string, lastWindowIndex int) error
@@ -222,7 +228,7 @@ type handlerRepo interface {
 	tmuxLauncherReadRepo
 	tmuxLauncherWriteRepo
 	managedTmuxWindowRepo
-	DeleteTmuxSessionRuntimeState(ctx context.Context, sessionName string) error
+	DeleteTmuxSessionRuntimeState(ctx context.Context, user, sessionName string) error
 }
 
 // Compile-time check: *store.Store satisfies handlerRepo.
@@ -232,6 +238,8 @@ var _ handlerRepo = (*store.Store)(nil)
 type Handler struct {
 	guard              *security.Guard
 	tmux               tmuxService
+	tmuxAsUser         func(string) tmuxService
+	sessionNames       sync.Mutex // Serialize session name changes across account-specific tmux servers.
 	ops                opsControlPlane
 	events             *events.Hub
 	repo               handlerRepo
@@ -288,6 +296,7 @@ func Register(mux *http.ServeMux, opts Options) *Handler {
 	h := &Handler{
 		guard:              opts.Guard,
 		tmux:               tmux.Service{},
+		tmuxAsUser:         tmuxServiceAsUser,
 		ops:                opts.Ops,
 		events:             opts.Events,
 		repo:               opts.Store,
@@ -561,22 +570,24 @@ func (h *Handler) wrap(next http.HandlerFunc) http.HandlerFunc {
 }
 
 type enrichedSession struct {
-	Name          string                    `json:"name"`
-	Windows       int                       `json:"windows"`
-	Panes         int                       `json:"panes"`
-	Attached      int                       `json:"attached"`
-	CreatedAt     string                    `json:"createdAt"`
-	ActivityAt    string                    `json:"activityAt"`
-	Command       string                    `json:"command"`
-	Hash          string                    `json:"hash"`
-	LastContent   string                    `json:"lastContent"`
-	Icon          string                    `json:"icon"`
-	User          string                    `json:"user,omitempty"`
-	SortOrder     int                       `json:"sortOrder"`
-	UnreadWindows int                       `json:"unreadWindows"`
-	UnreadPanes   int                       `json:"unreadPanes"`
-	Rev           int64                     `json:"rev"`
-	Lifecycle     *enrichedSessionLifecycle `json:"lifecycle,omitempty"`
+	SessionIdentity string                    `json:"sessionIdentity,omitempty"`
+	Degraded        bool                      `json:"degraded,omitempty"`
+	Name            string                    `json:"name"`
+	Windows         int                       `json:"windows"`
+	Panes           int                       `json:"panes"`
+	Attached        int                       `json:"attached"`
+	CreatedAt       string                    `json:"createdAt"`
+	ActivityAt      string                    `json:"activityAt"`
+	Command         string                    `json:"command"`
+	Hash            string                    `json:"hash"`
+	LastContent     string                    `json:"lastContent"`
+	Icon            string                    `json:"icon"`
+	User            string                    `json:"user,omitempty"`
+	SortOrder       int                       `json:"sortOrder"`
+	UnreadWindows   int                       `json:"unreadWindows"`
+	UnreadPanes     int                       `json:"unreadPanes"`
+	Rev             int64                     `json:"rev"`
+	Lifecycle       *enrichedSessionLifecycle `json:"lifecycle,omitempty"`
 }
 
 type enrichedSessionLifecycle struct {
@@ -607,6 +618,8 @@ type enrichedWindow struct {
 }
 
 type enrichedPane struct {
+	WindowActive   bool   `json:"windowActive"`
+	WindowID       string `json:"tmuxWindowId,omitempty"`
 	Session        string `json:"session"`
 	WindowIndex    int    `json:"windowIndex"`
 	PaneIndex      int    `json:"paneIndex"`

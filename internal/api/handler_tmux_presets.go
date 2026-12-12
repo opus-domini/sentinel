@@ -138,6 +138,13 @@ func (h *Handler) launchSessionPreset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.sessionNames.Lock()
+	defer h.sessionNames.Unlock()
+
+	if err := h.checkSessionDestination(ctx, preset.User, preset.Name); err != nil {
+		writeTmuxError(w, err)
+		return
+	}
 	tmuxSvc := h.tmuxForUser(preset.User)
 	created := true
 	if err := tmuxSvc.CreateSession(ctx, preset.Name, preset.Cwd); err != nil {
@@ -175,29 +182,6 @@ func (h *Handler) launchSessionPreset(w http.ResponseWriter, r *http.Request) {
 		keyName:    preset.Name,
 		keyCreated: created,
 	})
-}
-
-func (h *Handler) renameSessionPresetBestEffort(ctx context.Context, oldName, newName string) {
-	if h.repo == nil || strings.TrimSpace(oldName) == strings.TrimSpace(newName) {
-		return
-	}
-
-	preset, err := h.repo.GetSessionPreset(ctx, oldName)
-	if err != nil {
-		if !errors.Is(err, sql.ErrNoRows) {
-			slog.Warn("failed to load session preset during rename", "preset", oldName, "err", err)
-		}
-		return
-	}
-
-	if _, err := h.repo.UpdateSessionPreset(ctx, oldName, store.SessionPresetWrite{
-		Name: newName,
-		Cwd:  preset.Cwd,
-		Icon: preset.Icon,
-		User: preset.User,
-	}); err != nil {
-		slog.Warn("failed to rename session preset", "from", oldName, "to", newName, "err", err)
-	}
 }
 
 func (h *Handler) persistSessionLaunchMetadataBestEffort(ctx context.Context, sessionName, cwd, icon string) {

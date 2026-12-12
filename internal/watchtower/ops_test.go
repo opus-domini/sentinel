@@ -211,7 +211,7 @@ func TestCollectActivityPatchesMissingSession(t *testing.T) {
 	ctx := context.Background()
 	st := newOpsTestStore(t)
 
-	sessionPatches, inspectorPatches := CollectActivityPatches(ctx, st, []string{"nonexistent"})
+	sessionPatches, inspectorPatches := CollectActivityPatches(ctx, st, []store.WatchtowerSessionScope{{SessionName: "nonexistent"}})
 	if len(sessionPatches) != 0 {
 		t.Fatalf("sessionPatches = %d, want 0", len(sessionPatches))
 	}
@@ -253,7 +253,7 @@ func TestReconcileManagedWindowsUpdatesIndexAndPrunesMissing(t *testing.T) {
 		t.Fatalf("CreateManagedTmuxWindow stale: %v", err)
 	}
 
-	reconciled, err := ReconcileManagedWindows(ctx, st, "dev", []tmux.Window{
+	reconciled, err := ReconcileManagedWindows(ctx, st, "", "dev", []tmux.Window{
 		{ID: "@1", Index: 3, Name: "Shell"},
 	})
 	if err != nil {
@@ -269,5 +269,45 @@ func TestReconcileManagedWindowsUpdatesIndexAndPrunesMissing(t *testing.T) {
 	}
 	if len(persisted) != 1 || persisted[0].ID != kept.ID || persisted[0].LastWindowIndex != 3 {
 		t.Fatalf("persisted = %#v", persisted)
+	}
+}
+
+func TestSeenAndPresenceRespectSessionOwner(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st := newOpsTestStore(t)
+	for _, user := range []string{"", "alice", "bob"} {
+		if err := st.UpsertWatchtowerSession(ctx, store.WatchtowerSessionWrite{SessionName: "dev", User: user, Windows: 1, Panes: 1, UnreadPanes: 1, UnreadWindows: 1}); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.UpsertWatchtowerWindow(ctx, store.WatchtowerWindowWrite{SessionName: "dev", User: user, WindowIndex: 0, UnreadPanes: 1, HasUnread: true}); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.UpsertWatchtowerPane(ctx, store.WatchtowerPaneWrite{SessionName: "dev", PaneID: qualifyPaneID(user, "%0"), Revision: 2}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := RecordPresence(ctx, st, PresenceInput{TerminalID: "alice-term", User: "alice", SessionName: "dev", PaneID: "%0", Visible: true, Focused: true}); err != nil {
+		t.Fatal(err)
+	}
+	presence, err := st.ListWatchtowerPresenceBySession(ctx, "dev")
+	if err != nil || len(presence) != 1 || presence[0].PaneID != "alice:%0" {
+		t.Fatalf("presence=%+v err=%v", presence, err)
+	}
+	for _, tc := range []struct{ user, scope string }{{"alice", "pane"}, {"bob", "window"}, {"", "session"}} {
+		result, err := MarkSeen(ctx, st, nil, MarkSeenInput{User: tc.user, Session: "dev", Scope: tc.scope, PaneID: "%0"})
+		if err != nil || !result.Acked || len(result.InspectorPatches) != 1 || result.InspectorPatches[0]["user"] != tc.user {
+			t.Fatalf("ack=%+v err=%v", result, err)
+		}
+		live, err := st.GetWatchtowerSessionForUser(ctx, tc.user, "dev")
+		if err != nil || live.UnreadPanes != 0 {
+			t.Fatalf("owner=%q unread=%d err=%v", tc.user, live.UnreadPanes, err)
+		}
+		if tc.user != "" {
+			untouched, err := st.GetWatchtowerSessionForUser(ctx, "", "dev")
+			if err != nil || untouched.UnreadPanes != 1 {
+				t.Fatalf("foreign ack reached default user %+v, %v", untouched, err)
+			}
+		}
 	}
 }

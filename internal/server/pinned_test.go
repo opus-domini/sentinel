@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/opus-domini/sentinel/internal/store"
@@ -57,7 +58,7 @@ func (f *fakePinnedStore) MarkSessionPresetLaunched(_ context.Context, name stri
 	return nil
 }
 
-func (f *fakePinnedStore) ListManagedTmuxWindowsBySession(_ context.Context, sessionName string) ([]store.ManagedTmuxWindow, error) {
+func (f *fakePinnedStore) ListManagedTmuxWindowsBySessionForUser(_ context.Context, _ string, sessionName string) ([]store.ManagedTmuxWindow, error) {
 	return append([]store.ManagedTmuxWindow(nil), f.managed[sessionName]...), nil
 }
 
@@ -71,6 +72,7 @@ func (f *fakePinnedStore) UpdateManagedTmuxWindowRuntime(_ context.Context, id, 
 }
 
 type fakePinnedTmux struct {
+	sessions  []tmux.Session
 	user      string
 	errByName map[string]error
 	calls     []struct {
@@ -108,12 +110,16 @@ func (f *fakePinnedTmuxFactory) starter(user string) pinnedSessionStarter {
 	return tm
 }
 
-func (f *fakePinnedTmux) CreateSession(_ context.Context, name, cwd string) error {
+func (f *fakePinnedTmux) ListSessions(context.Context) ([]tmux.Session, error) {
+	return f.sessions, nil
+}
+
+func (f *fakePinnedTmux) CreateSessionWithID(_ context.Context, name, cwd string) (tmux.Session, error) {
 	f.calls = append(f.calls, struct {
 		name string
 		cwd  string
 	}{name: name, cwd: cwd})
-	return f.errByName[name]
+	return tmux.Session{ID: "$1", Name: name, Runtime: "1/1/$1"}, f.errByName[name]
 }
 
 func (f *fakePinnedTmux) ListWindows(_ context.Context, session string) ([]tmux.Window, error) {
@@ -124,26 +130,26 @@ func (f *fakePinnedTmux) ListPanes(_ context.Context, session string) ([]tmux.Pa
 	return append([]tmux.Pane(nil), f.panesBySession[session]...), nil
 }
 
-func (f *fakePinnedTmux) RenameWindow(_ context.Context, _ string, _ int, name string) error {
+func (f *fakePinnedTmux) RenameWindow(_ context.Context, _ tmux.Window, name string) error {
 	f.renamedWindows = append(f.renamedWindows, name)
 	return nil
 }
 
-func (f *fakePinnedTmux) NewWindowWithOptions(_ context.Context, session, name, cwd string) (tmux.NewWindowResult, error) {
+func (f *fakePinnedTmux) NewWindowWithOptions(_ context.Context, session tmux.Session, name, cwd string) (tmux.NewWindowResult, error) {
 	f.newWindows = append(f.newWindows, struct {
 		session string
 		name    string
 		cwd     string
-	}{session: session, name: name, cwd: cwd})
+	}{session: session.Name, name: name, cwd: cwd})
 	return tmux.NewWindowResult{ID: "@restored", Index: 1, PaneID: "%restored"}, nil
 }
 
-func (f *fakePinnedTmux) SendKeys(_ context.Context, paneID, keys string, enter bool) error {
+func (f *fakePinnedTmux) SendKeys(_ context.Context, pane tmux.Pane, keys string, enter bool) error {
 	f.sentKeys = append(f.sentKeys, struct {
 		paneID string
 		keys   string
 		enter  bool
-	}{paneID: paneID, keys: keys, enter: enter})
+	}{paneID: pane.PaneID, keys: keys, enter: enter})
 	return nil
 }
 
@@ -161,7 +167,7 @@ func TestRestorePinnedSessions(t *testing.T) {
 			},
 		}
 
-		restored, err := restorePinnedSessions(context.Background(), repo, func(string) pinnedSessionStarter { return tm }, nil)
+		restored, err := restorePinnedSessions(context.Background(), repo, tmux.NewSessionRegistry(nil, nil), func(string) pinnedSessionStarter { return tm }, nil)
 		if err != nil {
 			t.Fatalf("restorePinnedSessions() error = %v", err)
 		}
@@ -198,7 +204,7 @@ func TestRestorePinnedSessions(t *testing.T) {
 			},
 		}
 
-		restored, err := restorePinnedSessions(context.Background(), repo, func(string) pinnedSessionStarter { return tm }, nil)
+		restored, err := restorePinnedSessions(context.Background(), repo, tmux.NewSessionRegistry(nil, nil), func(string) pinnedSessionStarter { return tm }, nil)
 		if err != nil {
 			t.Fatalf("restorePinnedSessions() error = %v", err)
 		}
@@ -238,14 +244,14 @@ func TestRestorePinnedSessions(t *testing.T) {
 		}
 		tm := &fakePinnedTmux{
 			windowsBySession: map[string][]tmux.Window{
-				"api": {{Session: "api", ID: "@0", Index: 0, Name: "0", Active: true, Panes: 1}},
+				"api": {{Session: "api", ID: "@0", Runtime: "1/1/$1", Index: 0, Name: "0", Active: true, Panes: 1}},
 			},
 			panesBySession: map[string][]tmux.Pane{
-				"api": {{Session: "api", WindowIndex: 0, PaneIndex: 0, PaneID: "%0", Active: true}},
+				"api": {{Session: "api", WindowID: "@0", Runtime: "1/1/$1", WindowIndex: 0, PaneIndex: 0, PaneID: "%0", Active: true}},
 			},
 		}
 
-		restored, err := restorePinnedSessions(context.Background(), repo, func(string) pinnedSessionStarter { return tm }, nil)
+		restored, err := restorePinnedSessions(context.Background(), repo, tmux.NewSessionRegistry(nil, nil), func(string) pinnedSessionStarter { return tm }, nil)
 		if err != nil {
 			t.Fatalf("restorePinnedSessions() error = %v", err)
 		}
@@ -275,7 +281,7 @@ func TestRestorePinnedSessions(t *testing.T) {
 		}
 		factory := &fakePinnedTmuxFactory{}
 
-		restored, err := restorePinnedSessions(context.Background(), repo, factory.starter, nil)
+		restored, err := restorePinnedSessions(context.Background(), repo, tmux.NewSessionRegistry(nil, nil), factory.starter, nil)
 		if err != nil {
 			t.Fatalf("restorePinnedSessions() error = %v", err)
 		}
@@ -298,7 +304,7 @@ func TestRestorePinnedSessions(t *testing.T) {
 		wantErr := errors.New("list failed")
 		repo := &fakePinnedStore{listErr: wantErr}
 
-		_, err := restorePinnedSessions(context.Background(), repo, func(string) pinnedSessionStarter { return &fakePinnedTmux{} }, nil)
+		_, err := restorePinnedSessions(context.Background(), repo, tmux.NewSessionRegistry(nil, nil), func(string) pinnedSessionStarter { return &fakePinnedTmux{} }, nil)
 		if !errors.Is(err, wantErr) {
 			t.Fatalf("error = %v, want %v", err, wantErr)
 		}
@@ -324,7 +330,7 @@ func TestRestorePinnedSessionsSkipsUnauthorizedUser(t *testing.T) {
 		return nil
 	}
 
-	restored, err := restorePinnedSessions(context.Background(), repo, factory.starter, denyRoot)
+	restored, err := restorePinnedSessions(context.Background(), repo, tmux.NewSessionRegistry(nil, nil), factory.starter, denyRoot)
 	if err != nil {
 		t.Fatalf("restorePinnedSessions() error = %v", err)
 	}
@@ -353,7 +359,7 @@ func TestRestorePinnedSessionsPersistsSessionUser(t *testing.T) {
 	}
 	factory := &fakePinnedTmuxFactory{}
 
-	restored, err := restorePinnedSessions(context.Background(), repo, factory.starter, nil)
+	restored, err := restorePinnedSessions(context.Background(), repo, tmux.NewSessionRegistry(nil, nil), factory.starter, nil)
 	if err != nil {
 		t.Fatalf("restorePinnedSessions() error = %v", err)
 	}
@@ -365,5 +371,73 @@ func TestRestorePinnedSessionsPersistsSessionUser(t *testing.T) {
 	}
 	if _, ok := repo.sessionUsers["web"]; ok {
 		t.Fatalf("default-user preset must not write a session_users row, got %q", repo.sessionUsers["web"])
+	}
+}
+
+func TestPinnedRestoreRejectsReusedIndex(t *testing.T) {
+	t.Parallel()
+	window := tmux.Window{ID: "@1", Runtime: "1/1/$1"}
+	for _, pane := range []tmux.Pane{{WindowID: "@2", Runtime: window.Runtime, Active: true}, {WindowID: "@1", Runtime: "1/1/$2", Active: true}} {
+		if _, ok := firstPaneForWindow([]tmux.Pane{pane}, window); ok {
+			t.Fatal("matched a different window")
+		}
+	}
+}
+
+func TestRestorePinsToCreatedRuntimeAndAuthorizedLauncherUser(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, runtime string
+		denied        bool
+		expected      int
+	}{
+		{"replacement", "2/2/$1", false, 0}, {"revoked", "1/1/$1", true, 0}, {"permitted", "1/1/$1", false, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			repo := &fakePinnedStore{presets: []store.SessionPreset{{Name: "api", User: "alice"}}, managed: map[string][]store.ManagedTmuxWindow{"api": {{ID: "managed", WindowName: "editor", Command: "echo run", UserMode: store.TmuxLauncherUserModeFixed, UserValue: "bob"}}}}
+			starter := &fakePinnedTmux{
+				windowsBySession: map[string][]tmux.Window{"api": {{ID: "@0", Session: "api", Runtime: tc.runtime}}},
+				panesBySession:   map[string][]tmux.Pane{"api": {{PaneID: "%0", Session: "api", WindowID: "@0", Runtime: tc.runtime, Active: true}}},
+			}
+			verified := false
+			_, err := restorePinnedSessions(context.Background(), repo, tmux.NewSessionRegistry(nil, nil), func(string) pinnedSessionStarter { return starter }, func(user string) error {
+				if user == "bob" {
+					verified = true
+					if tc.denied {
+						return errors.New("unauthorized")
+					}
+				}
+				return nil
+			})
+			if err != nil || len(starter.sentKeys) != tc.expected {
+				t.Fatalf("sent=%v err=%v", starter.sentKeys, err)
+			}
+			if tc.runtime == "1/1/$1" && !verified {
+				t.Fatal("fixed target was not checked")
+			}
+			if tc.expected > 0 && (!strings.Contains(starter.sentKeys[0].keys, "bob") || !strings.Contains(starter.sentKeys[0].keys, "echo run")) {
+				t.Fatalf("launcher ran unscoped: %+v", starter.sentKeys)
+			}
+			if tc.runtime != "1/1/$1" && len(starter.renamedWindows) != 0 {
+				t.Fatal("renamed replacement window")
+			}
+		})
+	}
+}
+
+func TestRestoreHonorsOtherSessionOwners(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	reg := tmux.NewSessionRegistry(nil, nil)
+	reg.Register(ctx, "dev", "alice")
+	reg.Load(ctx, map[string]string{"dev": "bob", "external": "bob"})
+	factory := &fakePinnedTmuxFactory{byUser: map[string]*fakePinnedTmux{
+		"": {sessions: []tmux.Session{{Name: "external"}}},
+	}}
+	repo := &fakePinnedStore{presets: []store.SessionPreset{{Name: "dev", User: "bob"}, {Name: "external", User: "bob"}}}
+	n, err := restorePinnedSessions(ctx, repo, reg, factory.starter, nil)
+	if err != nil || n != 0 || factory.byUser["bob"] != nil || len(repo.sessionUsers) != 0 || reg.User("dev") != "alice" {
+		t.Fatalf("overwrote an existing owner: restored=%d err=%v saved=%v", n, err, repo.sessionUsers)
 	}
 }

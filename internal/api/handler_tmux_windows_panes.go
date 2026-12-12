@@ -17,6 +17,12 @@ import (
 	"github.com/opus-domini/sentinel/internal/watchtower"
 )
 
+const (
+	keyReadStarted  = "readStartedUs"
+	keyDegraded     = "degraded"
+	keyTmuxWindowID = "tmuxWindowId"
+)
+
 func (h *Handler) listWindows(w http.ResponseWriter, r *http.Request) {
 	session, ok := sessionParam(w, r)
 	if !ok {
@@ -25,7 +31,11 @@ func (h *Handler) listWindows(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 
-	svc := h.tmuxForSession(ctx, session)
+	svc := h.tmuxForUser(h.sessions.User(session))
+	if !h.uniqueSessionOwner(ctx, w, session, h.sessions.User(session)) {
+		return
+	}
+	readStartedUs := time.Now().UnixMicro()
 	windows, err := svc.ListWindows(ctx, session)
 	if err != nil {
 		projectedWindows, projectedPanes, ok := h.listProjectedWindows(ctx, session)
@@ -35,7 +45,7 @@ func (h *Handler) listWindows(w http.ResponseWriter, r *http.Request) {
 				slog.Warn("store.ListManagedTmuxWindowsBySession failed", keySession, session, "err", managedErr)
 			}
 			writeData(w, http.StatusOK, map[string]any{
-				"windows": projectedWindowsToEnriched(projectedWindows, projectedPanes, store.ManagedWindowsByRuntime(managedRows)),
+				keyDegraded: true, "windows": projectedWindowsToEnriched(projectedWindows, projectedPanes, store.ManagedWindowsByRuntime(managedRows)),
 			})
 			return
 		}
@@ -92,7 +102,11 @@ func (h *Handler) listWindows(w http.ResponseWriter, r *http.Request) {
 			ActivityAt:      activityAt,
 		})
 	}
-	writeData(w, http.StatusOK, map[string]any{"windows": resp})
+	identity := ""
+	if len(windows) > 0 {
+		identity = tmux.SessionIdentity(h.sessions.User(session), windows[0].Runtime)
+	}
+	writeData(w, http.StatusOK, map[string]any{"sessionIdentity": identity, keyReadStarted: readStartedUs, keyDegraded: false, "windows": resp})
 }
 
 func (h *Handler) listPanes(w http.ResponseWriter, r *http.Request) {
@@ -103,12 +117,16 @@ func (h *Handler) listPanes(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 
-	panes, err := h.tmuxForSession(ctx, session).ListPanes(ctx, session)
+	readStartedUs := time.Now().UnixMicro()
+	if !h.uniqueSessionOwner(ctx, w, session, h.sessions.User(session)) {
+		return
+	}
+	panes, err := h.tmuxForUser(h.sessions.User(session)).ListPanes(ctx, session)
 	if err != nil {
 		projectedPanes, ok := h.listProjectedPanes(ctx, session)
 		if ok {
 			writeData(w, http.StatusOK, map[string]any{
-				"panes": projectedPanesToEnriched(projectedPanes),
+				keyDegraded: true, "panes": projectedPanesToEnriched(projectedPanes),
 			})
 			return
 		}
@@ -141,8 +159,8 @@ func (h *Handler) listPanes(w http.ResponseWriter, r *http.Request) {
 			changedAt = projected.ChangedAt.Format(time.RFC3339)
 		}
 		resp = append(resp, enrichedPane{
-			Session:        row.Session,
-			WindowIndex:    row.WindowIndex,
+			Session:     row.Session,
+			WindowIndex: row.WindowIndex, WindowID: row.WindowID, WindowActive: row.WindowActive,
 			PaneIndex:      row.PaneIndex,
 			PaneID:         row.PaneID,
 			Title:          row.Title,
@@ -158,7 +176,11 @@ func (h *Handler) listPanes(w http.ResponseWriter, r *http.Request) {
 			ChangedAt:      changedAt,
 		})
 	}
-	writeData(w, http.StatusOK, map[string]any{"panes": resp})
+	identity := ""
+	if len(panes) > 0 {
+		identity = tmux.SessionIdentity(h.sessions.User(session), panes[0].Runtime)
+	}
+	writeData(w, http.StatusOK, map[string]any{"sessionIdentity": identity, keyReadStarted: readStartedUs, keyDegraded: false, "panes": resp})
 }
 
 func (h *Handler) markSessionSeen(w http.ResponseWriter, r *http.Request) {
@@ -185,6 +207,7 @@ func (h *Handler) markSessionSeen(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	result, err := watchtower.MarkSeen(ctx, h.repo, h.emit, watchtower.MarkSeenInput{
+		User:        h.sessions.User(session),
 		Session:     session,
 		Scope:       req.Scope,
 		WindowIndex: req.WindowIndex,
@@ -225,29 +248,32 @@ func (h *Handler) selectWindow(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		Index int `json:"index"`
+		windowTargetRequest
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)
 		return
 	}
-	if req.Index < 0 {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "index must be >= 0", nil)
-		return
-	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
-
-	if err := h.tmuxForSession(ctx, session).SelectWindow(ctx, session, req.Index); err != nil {
-		writeTmuxError(w, err)
+	svc, target, ok := h.resolveWindowTarget(ctx, w, session, req.windowTargetRequest)
+	if !ok {
 		return
 	}
-	h.emit(events.TypeTmuxInspector, map[string]any{
-		keySession: session,
-		keyAction:  "select-window",
-		keyIndex:   req.Index,
-	})
+
+	if err := svc.SelectWindow(ctx, target); err != nil {
+		writeWindowTargetError(w, err)
+		return
+	}
+	payloadInspector := map[string]any{
+		keySession:      session,
+		keyAction:       "select-window",
+		keyIndex:        target.Index,
+		keyTmuxWindowID: target.ID,
+	}
+	setOperationID(payloadInspector, req.OperationID)
+	h.emit(events.TypeTmuxInspector, payloadInspector)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -257,34 +283,31 @@ func (h *Handler) selectPane(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req struct {
-		PaneID string `json:"paneId"`
-	}
+	var req paneTargetRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)
 		return
 	}
 	req.PaneID = strings.TrimSpace(req.PaneID)
-	if !strings.HasPrefix(req.PaneID, "%") {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "paneId must start with %", nil)
-		return
-	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 
-	if !h.requirePaneInSession(ctx, w, session, req.PaneID) {
+	svc, pane, ok := h.resolvePaneTarget(ctx, w, session, req)
+	if !ok {
 		return
 	}
-	if err := h.tmuxForSession(ctx, session).SelectPane(ctx, req.PaneID); err != nil {
-		writeTmuxError(w, err)
+	if err := svc.SelectPane(ctx, pane); err != nil {
+		writeWindowTargetError(w, err)
 		return
 	}
-	h.emit(events.TypeTmuxInspector, map[string]any{
+	payloadInspector := map[string]any{
 		keySession: session,
 		keyAction:  "select-pane",
 		keyPaneID:  req.PaneID,
-	})
+	}
+	setOperationID(payloadInspector, req.OperationID)
+	h.emit(events.TypeTmuxInspector, payloadInspector)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -295,18 +318,14 @@ func (h *Handler) renameWindow(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		Index int    `json:"index"`
-		Name  string `json:"name"`
+		windowTargetRequest
+		Name string `json:"name"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)
 		return
 	}
 	req.Name = strings.TrimSpace(req.Name)
-	if req.Index < 0 {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "index must be >= 0", nil)
-		return
-	}
 	if !validate.WindowName(req.Name) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "window name must be 1-64 characters (letters, digits, dots, hyphens, underscores, spaces)", nil)
 		return
@@ -314,24 +333,33 @@ func (h *Handler) renameWindow(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
-
-	if err := h.tmuxForSession(ctx, session).RenameWindow(ctx, session, req.Index, req.Name); err != nil {
-		writeTmuxError(w, err)
+	svc, target, ok := h.resolveWindowTarget(ctx, w, session, req.windowTargetRequest)
+	if !ok {
 		return
 	}
-	if managedWindow, ok, err := h.managedTmuxWindowForIndex(ctx, session, req.Index); err != nil {
-		slog.Warn("failed to load managed tmux window after rename", keySession, session, keyIndex, req.Index, "err", err)
+
+	if err := svc.RenameWindow(ctx, target, req.Name); err != nil {
+		writeWindowTargetError(w, err)
+		return
+	}
+	if managedWindow, ok, err := h.managedTmuxWindowForID(ctx, session, target.ID); err != nil {
+		slog.Warn("failed to load managed tmux window after rename", keySession, session, keyIndex, target.Index, "err", err)
 	} else if ok {
 		if err := h.repo.UpdateManagedTmuxWindowName(ctx, managedWindow.ID, req.Name); err != nil {
-			slog.Warn("failed to persist managed tmux window name", keySession, session, keyIndex, req.Index, "managedWindowId", managedWindow.ID, "err", err)
+			slog.Warn("failed to persist managed tmux window name", keySession, session, keyIndex, target.Index, "managedWindowId", managedWindow.ID, "err", err)
 		}
 	}
-	h.emit(events.TypeTmuxInspector, map[string]any{
-		keySession: session,
-		keyAction:  "rename-window",
-		keyIndex:   req.Index,
-	})
-	h.emit(events.TypeTmuxSessions, map[string]any{keySession: session, keyAction: "window-meta"})
+	payloadInspector := map[string]any{
+		keySession:      session,
+		keyAction:       "rename-window",
+		keyIndex:        target.Index,
+		keyTmuxWindowID: target.ID,
+	}
+	setOperationID(payloadInspector, req.OperationID)
+	h.emit(events.TypeTmuxInspector, payloadInspector)
+	payloadSessions := map[string]any{keySession: session, keyAction: "window-meta"}
+	setOperationID(payloadSessions, req.OperationID)
+	h.emit(events.TypeTmuxSessions, payloadSessions)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -342,8 +370,8 @@ func (h *Handler) renamePane(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		PaneID string `json:"paneId"`
-		Title  string `json:"title"`
+		paneTargetRequest
+		Title string `json:"title"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)
@@ -351,10 +379,6 @@ func (h *Handler) renamePane(w http.ResponseWriter, r *http.Request) {
 	}
 	req.PaneID = strings.TrimSpace(req.PaneID)
 	req.Title = strings.TrimSpace(req.Title)
-	if !strings.HasPrefix(req.PaneID, "%") {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "paneId must start with %", nil)
-		return
-	}
 	if !validate.PaneTitle(req.Title) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "pane title must be 1-128 characters", nil)
 		return
@@ -363,18 +387,21 @@ func (h *Handler) renamePane(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 
-	if !h.requirePaneInSession(ctx, w, session, req.PaneID) {
+	svc, pane, ok := h.resolvePaneTarget(ctx, w, session, req.paneTargetRequest)
+	if !ok {
 		return
 	}
-	if err := h.tmuxForSession(ctx, session).RenamePane(ctx, req.PaneID, req.Title); err != nil {
-		writeTmuxError(w, err)
+	if err := svc.RenamePane(ctx, pane, req.Title); err != nil {
+		writeWindowTargetError(w, err)
 		return
 	}
-	h.emit(events.TypeTmuxInspector, map[string]any{
+	payloadInspector := map[string]any{
 		keySession: session,
 		keyAction:  "rename-pane",
 		keyPaneID:  req.PaneID,
-	})
+	}
+	setOperationID(payloadInspector, req.OperationID)
+	h.emit(events.TypeTmuxInspector, payloadInspector)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -429,22 +456,20 @@ func (h *Handler) newWindow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req struct {
-		OperationID string `json:"operationId"`
-	}
-	if err := decodeOptionalJSON(r, &req); err != nil {
+	var req sessionTargetRequest
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)
 		return
 	}
-	req.OperationID = strings.TrimSpace(req.OperationID)
-
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
-
-	svc := h.tmuxForSession(ctx, session)
-	createdWindow, err := svc.NewWindow(ctx, session)
+	svc, target, ok := h.resolveSessionTarget(ctx, w, session, req.SessionIdentity)
+	if !ok {
+		return
+	}
+	createdWindow, err := svc.NewWindow(ctx, target)
 	if err != nil {
-		writeTmuxError(w, err)
+		writeWindowTargetError(w, err)
 		return
 	}
 
@@ -466,12 +491,12 @@ func (h *Handler) newWindow(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	windowName := defaultWindowName(windowNameSequence)
-	if err := svc.RenameWindow(ctx, session, createdWindow.Index, windowName); err != nil {
+	if err := svc.RenameWindow(ctx, tmux.Window{ID: createdWindow.ID, Runtime: createdWindow.Runtime, Session: session}, windowName); err != nil {
 		slog.Warn("failed to apply default window name", keySession, session, keyIndex, createdWindow.Index, keyName, windowName, "err", err)
 	}
 	if createdWindow.PaneID != "" {
 		paneTitle := defaultPaneTitle(createdWindow.PaneID)
-		if err := svc.RenamePane(ctx, createdWindow.PaneID, paneTitle); err != nil {
+		if err := svc.RenamePane(ctx, tmux.Pane{Runtime: createdWindow.Runtime, WindowID: createdWindow.ID, PaneID: createdWindow.PaneID}, paneTitle); err != nil {
 			slog.Warn("failed to apply default pane title", keySession, session, keyPaneID, createdWindow.PaneID, "title", paneTitle, "err", err)
 		}
 	}
@@ -499,40 +524,45 @@ func (h *Handler) killWindow(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		Index int `json:"index"`
+		windowTargetRequest
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)
 		return
 	}
-	if req.Index < 0 {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "index must be >= 0", nil)
-		return
-	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
-
-	managedWindow, hasManagedWindow, managedErr := h.managedTmuxWindowForIndex(ctx, session, req.Index)
-	if managedErr != nil {
-		slog.Warn("failed to resolve managed tmux window before delete", keySession, session, keyIndex, req.Index, "err", managedErr)
+	svc, target, ok := h.resolveWindowTarget(ctx, w, session, req.windowTargetRequest)
+	if !ok {
+		return
 	}
 
-	if err := h.tmuxForSession(ctx, session).KillWindow(ctx, session, req.Index); err != nil {
-		writeTmuxError(w, err)
+	managedWindow, hasManagedWindow, managedErr := h.managedTmuxWindowForID(ctx, session, target.ID)
+	if managedErr != nil {
+		slog.Warn("failed to resolve managed tmux window before delete", keySession, session, keyIndex, target.Index, "err", managedErr)
+	}
+
+	if err := svc.KillWindow(ctx, target); err != nil {
+		writeWindowTargetError(w, err)
 		return
 	}
 	if hasManagedWindow {
 		if err := h.repo.DeleteManagedTmuxWindow(ctx, managedWindow.ID); err != nil {
-			slog.Warn("failed to delete managed tmux window", keySession, session, keyIndex, req.Index, "managedWindowId", managedWindow.ID, "err", err)
+			slog.Warn("failed to delete managed tmux window", keySession, session, keyIndex, target.Index, "managedWindowId", managedWindow.ID, "err", err)
 		}
 	}
-	h.emit(events.TypeTmuxInspector, map[string]any{
-		keySession: session,
-		keyAction:  "kill-window",
-		keyIndex:   req.Index,
-	})
-	h.emit(events.TypeTmuxSessions, map[string]any{keySession: session, keyAction: actionWindowCount})
+	payloadInspector := map[string]any{
+		keySession:      session,
+		keyAction:       "kill-window",
+		keyIndex:        target.Index,
+		keyTmuxWindowID: target.ID,
+	}
+	setOperationID(payloadInspector, req.OperationID)
+	h.emit(events.TypeTmuxInspector, payloadInspector)
+	payloadSessions := map[string]any{keySession: session, keyAction: actionWindowCount}
+	setOperationID(payloadSessions, req.OperationID)
+	h.emit(events.TypeTmuxSessions, payloadSessions)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -542,35 +572,34 @@ func (h *Handler) killPane(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req struct {
-		PaneID string `json:"paneId"`
-	}
+	var req paneTargetRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)
 		return
 	}
 	req.PaneID = strings.TrimSpace(req.PaneID)
-	if !strings.HasPrefix(req.PaneID, "%") {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "paneId must start with %", nil)
-		return
-	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 
-	if !h.requirePaneInSession(ctx, w, session, req.PaneID) {
+	svc, pane, ok := h.resolvePaneTarget(ctx, w, session, req)
+	if !ok {
 		return
 	}
-	if err := h.tmuxForSession(ctx, session).KillPane(ctx, req.PaneID); err != nil {
-		writeTmuxError(w, err)
+	if err := svc.KillPane(ctx, pane); err != nil {
+		writeWindowTargetError(w, err)
 		return
 	}
-	h.emit(events.TypeTmuxInspector, map[string]any{
+	payloadInspector := map[string]any{
 		keySession: session,
 		keyAction:  "kill-pane",
 		keyPaneID:  req.PaneID,
-	})
-	h.emit(events.TypeTmuxSessions, map[string]any{keySession: session, keyAction: "pane-count"})
+	}
+	setOperationID(payloadInspector, req.OperationID)
+	h.emit(events.TypeTmuxInspector, payloadInspector)
+	payloadSessions := map[string]any{keySession: session, keyAction: "pane-count"}
+	setOperationID(payloadSessions, req.OperationID)
+	h.emit(events.TypeTmuxSessions, payloadSessions)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -581,9 +610,8 @@ func (h *Handler) splitPane(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		PaneID      string `json:"paneId"`
-		Direction   string `json:"direction"`
-		OperationID string `json:"operationId"`
+		paneTargetRequest
+		Direction string `json:"direction"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)
@@ -592,10 +620,6 @@ func (h *Handler) splitPane(w http.ResponseWriter, r *http.Request) {
 	req.PaneID = strings.TrimSpace(req.PaneID)
 	req.Direction = strings.TrimSpace(strings.ToLower(req.Direction))
 	req.OperationID = strings.TrimSpace(req.OperationID)
-	if !strings.HasPrefix(req.PaneID, "%") {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "paneId must start with %", nil)
-		return
-	}
 	if req.Direction != "vertical" && req.Direction != "horizontal" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "direction must be vertical or horizontal", nil)
 		return
@@ -604,18 +628,19 @@ func (h *Handler) splitPane(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 
-	if !h.requirePaneInSession(ctx, w, session, req.PaneID) {
+	svc, pane, ok := h.resolvePaneTarget(ctx, w, session, req.paneTargetRequest)
+	if !ok {
 		return
 	}
-	svc := h.tmuxForSession(ctx, session)
-	createdPaneID, err := svc.SplitPane(ctx, req.PaneID, req.Direction)
+	createdPaneID, err := svc.SplitPane(ctx, pane, req.Direction)
 	if err != nil {
-		writeTmuxError(w, err)
+		writeWindowTargetError(w, err)
 		return
 	}
 	if createdPaneID != "" {
 		paneTitle := defaultPaneTitle(createdPaneID)
-		if err := svc.RenamePane(ctx, createdPaneID, paneTitle); err != nil {
+		pane.PaneID = createdPaneID
+		if err := svc.RenamePane(ctx, pane, paneTitle); err != nil {
 			slog.Warn("failed to apply default pane title", keySession, session, keyPaneID, createdPaneID, "title", paneTitle, "err", err)
 		}
 	}

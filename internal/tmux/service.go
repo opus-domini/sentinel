@@ -143,25 +143,25 @@ func (s Service) CreateSessionWithID(ctx context.Context, name, cwd string) (Ses
 }
 
 // RenameSession renames session.
-func (s Service) RenameSession(ctx context.Context, session, newName string) error {
-	_, err := s.run(ctx, "rename-session", "-t", session, newName)
+func (s Service) RenameSession(ctx context.Context, session Session, newName string) error {
+	_, err := sessionCommandVia(ctx, s.run, session, "rename-session -t "+quoteTargetArgument(session.ID)+" -- "+quoteTargetArgument(newName))
 	return err
 }
 
 // RenameWindow renames window.
-func (s Service) RenameWindow(ctx context.Context, session string, index int, name string) error {
-	return renameWindowVia(ctx, s.run, session, index, name)
+func (s Service) RenameWindow(ctx context.Context, window Window, name string) error {
+	return windowCommandVia(ctx, s.run, window, "rename-window", name)
 }
 
 // RenamePane renames pane.
-func (s Service) RenamePane(ctx context.Context, paneID, title string) error {
-	_, err := s.run(ctx, "select-pane", "-t", paneID, "-T", title)
+func (s Service) RenamePane(ctx context.Context, pane Pane, title string) error {
+	_, err := paneCommandVia(ctx, s.run, pane, "select-pane", " -T "+quoteTargetArgument(title))
 	return err
 }
 
 // KillSession handles kill session.
-func (s Service) KillSession(ctx context.Context, session string) error {
-	_, err := s.run(ctx, "kill-session", "-t", session)
+func (s Service) KillSession(ctx context.Context, session Session) error {
+	_, err := sessionCommandVia(ctx, s.run, session, "kill-session -t "+quoteTargetArgument(session.ID))
 	return err
 }
 
@@ -181,45 +181,45 @@ func (s Service) ListPanes(ctx context.Context, session string) ([]Pane, error) 
 }
 
 // ReorderWindows reorders windows.
-func (s Service) ReorderWindows(ctx context.Context, session string, orderedWindowIDs []string) error {
+func (s Service) ReorderWindows(ctx context.Context, session Session, orderedWindowIDs []string) error {
 	return reorderWindowsVia(ctx, s.run, session, orderedWindowIDs)
 }
 
 // SelectWindow selects window.
-func (s Service) SelectWindow(ctx context.Context, session string, index int) error {
-	return selectWindowVia(ctx, s.run, session, index)
+func (s Service) SelectWindow(ctx context.Context, window Window) error {
+	return windowCommandVia(ctx, s.run, window, "select-window", "")
 }
 
 // SelectPane selects pane.
-func (s Service) SelectPane(ctx context.Context, paneID string) error {
-	_, err := s.run(ctx, "select-pane", "-t", paneID)
+func (s Service) SelectPane(ctx context.Context, pane Pane) error {
+	_, err := paneCommandVia(ctx, s.run, pane, "select-pane", "")
 	return err
 }
 
 // NewWindow creates window.
-func (s Service) NewWindow(ctx context.Context, session string) (NewWindowResult, error) {
+func (s Service) NewWindow(ctx context.Context, session Session) (NewWindowResult, error) {
 	return s.NewWindowWithOptions(ctx, session, "", "")
 }
 
 // NewWindowWithOptions creates window with options.
-func (s Service) NewWindowWithOptions(ctx context.Context, session, name, cwd string) (NewWindowResult, error) {
+func (s Service) NewWindowWithOptions(ctx context.Context, session Session, name, cwd string) (NewWindowResult, error) {
 	return newWindowWithOptionsVia(ctx, s.run, session, name, cwd)
 }
 
 // KillWindow handles kill window.
-func (s Service) KillWindow(ctx context.Context, session string, index int) error {
-	return killWindowVia(ctx, s.run, session, index)
+func (s Service) KillWindow(ctx context.Context, window Window) error {
+	return windowCommandVia(ctx, s.run, window, "kill-window", "")
 }
 
 // KillPane handles kill pane.
-func (s Service) KillPane(ctx context.Context, paneID string) error {
-	_, err := s.run(ctx, "kill-pane", "-t", paneID)
+func (s Service) KillPane(ctx context.Context, pane Pane) error {
+	_, err := paneCommandVia(ctx, s.run, pane, "kill-pane", "")
 	return err
 }
 
 // SplitPane splits pane.
-func (s Service) SplitPane(ctx context.Context, paneID, direction string) (string, error) {
-	return splitPaneVia(ctx, s.run, paneID, direction)
+func (s Service) SplitPane(ctx context.Context, pane Pane, direction string) (string, error) {
+	return splitPaneVia(ctx, s.run, pane, direction)
 }
 
 // SessionExists handles session exists.
@@ -235,8 +235,8 @@ func (s Service) SessionExists(ctx context.Context, session string) (bool, error
 }
 
 // SendKeys sends keys.
-func (s Service) SendKeys(ctx context.Context, paneID, keys string, enter bool) error {
-	return sendKeysVia(ctx, s.run, paneID, keys, enter)
+func (s Service) SendKeys(ctx context.Context, pane Pane, keys string, enter bool) error {
+	return sendKeysVia(ctx, s.run, pane, keys, enter)
 }
 
 // SendText sends text literally, preserving whitespace.

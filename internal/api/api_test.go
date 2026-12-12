@@ -39,17 +39,17 @@ type mockTmux struct {
 	createSessionFn          func(ctx context.Context, name, cwd string) error
 	getSessionFn             func(ctx context.Context, name string) (tmux.Session, error)
 	renameSessionFn          func(ctx context.Context, session, newName string) error
-	renameWindowFn           func(ctx context.Context, session string, index int, name string) error
+	renameWindowFn           func(ctx context.Context, window tmux.Window, name string) error
 	renamePaneFn             func(ctx context.Context, paneID, title string) error
 	killSessionFn            func(ctx context.Context, session string) error
 	listWindowsFn            func(ctx context.Context, session string) ([]tmux.Window, error)
 	listPanesFn              func(ctx context.Context, session string) ([]tmux.Pane, error)
 	reorderWindowsFn         func(ctx context.Context, session string, orderedWindowIDs []string) error
-	selectWindowFn           func(ctx context.Context, session string, index int) error
+	selectWindowFn           func(ctx context.Context, window tmux.Window) error
 	selectPaneFn             func(ctx context.Context, paneID string) error
 	newWindowFn              func(ctx context.Context, session string) (tmux.NewWindowResult, error)
 	newWindowWithOptionsFn   func(ctx context.Context, session, name, cwd string) (tmux.NewWindowResult, error)
-	killWindowFn             func(ctx context.Context, session string, index int) error
+	killWindowFn             func(ctx context.Context, window tmux.Window) error
 	killPaneFn               func(ctx context.Context, paneID string) error
 	splitPaneFn              func(ctx context.Context, paneID, direction string) (string, error)
 	sendKeysFn               func(ctx context.Context, paneID, keys string, enter bool) error
@@ -87,33 +87,33 @@ func (m *mockTmux) GetSession(ctx context.Context, name string) (tmux.Session, e
 	if m.getSessionFn != nil {
 		return m.getSessionFn(ctx, name)
 	}
-	return tmux.Session{ID: "$1", Name: name}, nil
+	return tmux.Session{ID: "$1", Runtime: "1/1/$1", Name: name}, nil
 }
 
-func (m *mockTmux) RenameSession(ctx context.Context, session, newName string) error {
+func (m *mockTmux) RenameSession(ctx context.Context, session tmux.Session, newName string) error {
 	if m.renameSessionFn != nil {
-		return m.renameSessionFn(ctx, session, newName)
+		return m.renameSessionFn(ctx, session.Name, newName)
 	}
 	return nil
 }
 
-func (m *mockTmux) RenameWindow(ctx context.Context, session string, index int, name string) error {
+func (m *mockTmux) RenameWindow(ctx context.Context, window tmux.Window, name string) error {
 	if m.renameWindowFn != nil {
-		return m.renameWindowFn(ctx, session, index, name)
+		return m.renameWindowFn(ctx, window, name)
 	}
 	return nil
 }
 
-func (m *mockTmux) RenamePane(ctx context.Context, paneID, title string) error {
+func (m *mockTmux) RenamePane(ctx context.Context, pane tmux.Pane, title string) error {
 	if m.renamePaneFn != nil {
-		return m.renamePaneFn(ctx, paneID, title)
+		return m.renamePaneFn(ctx, pane.PaneID, title)
 	}
 	return nil
 }
 
-func (m *mockTmux) KillSession(ctx context.Context, session string) error {
+func (m *mockTmux) KillSession(ctx context.Context, session tmux.Session) error {
 	if m.killSessionFn != nil {
-		return m.killSessionFn(ctx, session)
+		return m.killSessionFn(ctx, session.Name)
 	}
 	return nil
 }
@@ -132,65 +132,65 @@ func (m *mockTmux) ListPanes(ctx context.Context, session string) ([]tmux.Pane, 
 	return nil, nil
 }
 
-func (m *mockTmux) ReorderWindows(ctx context.Context, session string, orderedWindowIDs []string) error {
+func (m *mockTmux) ReorderWindows(ctx context.Context, session tmux.Session, orderedWindowIDs []string) error {
 	if m.reorderWindowsFn != nil {
-		return m.reorderWindowsFn(ctx, session, orderedWindowIDs)
+		return m.reorderWindowsFn(ctx, session.Name, orderedWindowIDs)
 	}
 	return nil
 }
 
-func (m *mockTmux) SelectWindow(ctx context.Context, session string, index int) error {
+func (m *mockTmux) SelectWindow(ctx context.Context, window tmux.Window) error {
 	if m.selectWindowFn != nil {
-		return m.selectWindowFn(ctx, session, index)
+		return m.selectWindowFn(ctx, window)
 	}
 	return nil
 }
 
-func (m *mockTmux) SelectPane(ctx context.Context, paneID string) error {
+func (m *mockTmux) SelectPane(ctx context.Context, pane tmux.Pane) error {
 	if m.selectPaneFn != nil {
-		return m.selectPaneFn(ctx, paneID)
+		return m.selectPaneFn(ctx, pane.PaneID)
 	}
 	return nil
 }
 
-func (m *mockTmux) NewWindow(ctx context.Context, session string) (tmux.NewWindowResult, error) {
+func (m *mockTmux) NewWindow(ctx context.Context, session tmux.Session) (tmux.NewWindowResult, error) {
 	if m.newWindowFn != nil {
-		return m.newWindowFn(ctx, session)
+		return m.newWindowFn(ctx, session.Name)
 	}
 	return tmux.NewWindowResult{Index: 0, PaneID: "%0"}, nil
 }
 
-func (m *mockTmux) NewWindowWithOptions(ctx context.Context, session, name, cwd string) (tmux.NewWindowResult, error) {
+func (m *mockTmux) NewWindowWithOptions(ctx context.Context, session tmux.Session, name, cwd string) (tmux.NewWindowResult, error) {
 	if m.newWindowWithOptionsFn != nil {
-		return m.newWindowWithOptionsFn(ctx, session, name, cwd)
+		return m.newWindowWithOptionsFn(ctx, session.Name, name, cwd)
 	}
 	return tmux.NewWindowResult{Index: 0, PaneID: "%0"}, nil
 }
 
-func (m *mockTmux) KillWindow(ctx context.Context, session string, index int) error {
+func (m *mockTmux) KillWindow(ctx context.Context, window tmux.Window) error {
 	if m.killWindowFn != nil {
-		return m.killWindowFn(ctx, session, index)
+		return m.killWindowFn(ctx, window)
 	}
 	return nil
 }
 
-func (m *mockTmux) KillPane(ctx context.Context, paneID string) error {
+func (m *mockTmux) KillPane(ctx context.Context, pane tmux.Pane) error {
 	if m.killPaneFn != nil {
-		return m.killPaneFn(ctx, paneID)
+		return m.killPaneFn(ctx, pane.PaneID)
 	}
 	return nil
 }
 
-func (m *mockTmux) SplitPane(ctx context.Context, paneID, direction string) (string, error) {
+func (m *mockTmux) SplitPane(ctx context.Context, pane tmux.Pane, direction string) (string, error) {
 	if m.splitPaneFn != nil {
-		return m.splitPaneFn(ctx, paneID, direction)
+		return m.splitPaneFn(ctx, pane.PaneID, direction)
 	}
 	return "%0", nil
 }
 
-func (m *mockTmux) SendKeys(ctx context.Context, paneID, keys string, enter bool) error {
+func (m *mockTmux) SendKeys(ctx context.Context, pane tmux.Pane, keys string, enter bool) error {
 	if m.sendKeysFn != nil {
-		return m.sendKeysFn(ctx, paneID, keys, enter)
+		return m.sendKeysFn(ctx, pane.PaneID, keys, enter)
 	}
 	return nil
 }
@@ -458,6 +458,7 @@ func newTestHandler(t *testing.T, tm *mockTmux) (*Handler, *store.Store) {
 	h := &Handler{
 		guard:         guard,
 		tmux:          tm,
+		tmuxAsUser:    tmuxServiceAsUser,
 		ops:           &mockOpsControlPlane{},
 		repo:          st,
 		configService: configService,
@@ -1753,7 +1754,7 @@ func TestDeleteSessionHandler(t *testing.T) {
 		}
 
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodDelete, "/api/tmux/sessions/dev", nil)
+		r := httptest.NewRequest(http.MethodDelete, "/api/tmux/sessions/dev", strings.NewReader(`{"sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`"}`))
 		r.SetPathValue("session", sessionName)
 		h.deleteSession(w, r)
 
@@ -1782,7 +1783,7 @@ func TestDeleteSessionHandler(t *testing.T) {
 		r := httptest.NewRequest(
 			http.MethodPost,
 			"/api/tmux/sessions/dev/new-window",
-			strings.NewReader(`{"operationId":"op-window-1"}`),
+			strings.NewReader(`{"sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","operationId":"op-window-1"}`),
 		)
 		r.SetPathValue("session", "dev")
 		h.newWindow(w, r)
@@ -1827,8 +1828,8 @@ func TestDeleteSessionHandler(t *testing.T) {
 		name string
 		kind tmux.ErrorKind
 	}{
-		{name: "session not found clears stale state", kind: tmux.ErrKindSessionNotFound},
-		{name: "server not running clears stale state", kind: tmux.ErrKindServerNotRunning},
+		{name: "session not found preserves unmatched state", kind: tmux.ErrKindSessionNotFound},
+		{name: "server not running preserves unmatched state", kind: tmux.ErrKindServerNotRunning},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -1854,12 +1855,12 @@ func TestDeleteSessionHandler(t *testing.T) {
 			}
 
 			w := httptest.NewRecorder()
-			r := httptest.NewRequest(http.MethodDelete, "/api/tmux/sessions/ghost", nil)
+			r := httptest.NewRequest(http.MethodDelete, "/api/tmux/sessions/ghost", strings.NewReader(`{"sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`"}`))
 			r.SetPathValue("session", sessionName)
 			h.deleteSession(w, r)
 
-			if w.Code != http.StatusNoContent {
-				t.Errorf("status = %d, want 204", w.Code)
+			if w.Code != http.StatusConflict {
+				t.Errorf("status = %d, want 409", w.Code)
 			}
 			if got := h.sessions.User(sessionName); got != "" {
 				t.Fatalf("session user mapping for %q was not cleared from memory: %q", sessionName, got)
@@ -1868,15 +1869,15 @@ func TestDeleteSessionHandler(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ListSessionUsers() error = %v", err)
 			}
-			if _, ok := users[sessionName]; ok {
-				t.Fatalf("session user mapping for %q was not cleared", sessionName)
+			if _, ok := users[sessionName]; !ok {
+				t.Fatalf("session user mapping for %q must survive stale requests", sessionName)
 			}
 			presets, err := st.ListSessionPresets(context.Background())
 			if err != nil {
 				t.Fatalf("ListSessionPresets() error = %v", err)
 			}
-			if len(presets) != 0 {
-				t.Fatalf("presets = %#v, want stale pinned preset deleted", presets)
+			if len(presets) != 1 {
+				t.Fatalf("presets = %#v, want unmatched preset preserved", presets)
 			}
 		})
 	}
@@ -1895,7 +1896,7 @@ func TestRenameSessionHandler(t *testing.T) {
 		}
 		h, _ := newTestHandler(t, tm)
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPatch, "/api/tmux/sessions/old", strings.NewReader(`{"newName":"new"}`))
+		r := httptest.NewRequest(http.MethodPatch, "/api/tmux/sessions/old", strings.NewReader(`{"sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","newName":"new"}`))
 		r.SetPathValue("session", "old")
 		h.renameSession(w, r)
 
@@ -1923,7 +1924,7 @@ func TestRenameSessionHandler(t *testing.T) {
 		}
 
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPatch, "/api/tmux/sessions/old", strings.NewReader(`{"newName":"new"}`))
+		r := httptest.NewRequest(http.MethodPatch, "/api/tmux/sessions/old", strings.NewReader(`{"sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","newName":"new"}`))
 		r.SetPathValue("session", "old")
 		h.renameSession(w, r)
 
@@ -1948,7 +1949,7 @@ func TestRenameSessionHandler(t *testing.T) {
 
 		h, _ := newTestHandler(t, &mockTmux{})
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPatch, "/api/tmux/sessions/bad%20name", strings.NewReader(`{"newName":"new"}`))
+		r := httptest.NewRequest(http.MethodPatch, "/api/tmux/sessions/bad%20name", strings.NewReader(`{"sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","newName":"new"}`))
 		r.SetPathValue("session", "bad name")
 		h.renameSession(w, r)
 
@@ -1962,7 +1963,7 @@ func TestRenameSessionHandler(t *testing.T) {
 
 		h, _ := newTestHandler(t, &mockTmux{})
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPatch, "/api/tmux/sessions/old", strings.NewReader(`{"newName":"bad name!"}`))
+		r := httptest.NewRequest(http.MethodPatch, "/api/tmux/sessions/old", strings.NewReader(`{"sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","newName":"bad name!"}`))
 		r.SetPathValue("session", "old")
 		h.renameSession(w, r)
 
@@ -1995,12 +1996,12 @@ func TestRenameSessionHandler(t *testing.T) {
 		}
 		h, _ := newTestHandler(t, tm)
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPatch, "/api/tmux/sessions/old", strings.NewReader(`{"newName":"new"}`))
+		r := httptest.NewRequest(http.MethodPatch, "/api/tmux/sessions/old", strings.NewReader(`{"sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","newName":"new"}`))
 		r.SetPathValue("session", "old")
 		h.renameSession(w, r)
 
-		if w.Code != http.StatusNotFound {
-			t.Errorf("status = %d, want 404", w.Code)
+		if w.Code != http.StatusConflict {
+			t.Errorf("status = %d, want 409", w.Code)
 		}
 	})
 }
@@ -2011,9 +2012,9 @@ func TestRenameWindowHandler(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		t.Parallel()
 
-		h, _ := newTestHandler(t, &mockTmux{})
+		h, _ := newTestHandler(t, &mockTmux{listWindowsFn: targetWindows})
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/rename-window", strings.NewReader(`{"index":1,"name":"editor"}`))
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/rename-window", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","name":"editor"}`))
 		r.SetPathValue("session", "dev")
 		h.renameWindow(w, r)
 
@@ -2025,9 +2026,9 @@ func TestRenameWindowHandler(t *testing.T) {
 	t.Run("invalid session name", func(t *testing.T) {
 		t.Parallel()
 
-		h, _ := newTestHandler(t, &mockTmux{})
+		h, _ := newTestHandler(t, &mockTmux{listWindowsFn: targetWindows})
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/bad%20name/rename-window", strings.NewReader(`{"index":0,"name":"main"}`))
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/bad%20name/rename-window", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","name":"main"}`))
 		r.SetPathValue("session", "bad name")
 		h.renameWindow(w, r)
 
@@ -2039,7 +2040,7 @@ func TestRenameWindowHandler(t *testing.T) {
 	t.Run("negative index", func(t *testing.T) {
 		t.Parallel()
 
-		h, _ := newTestHandler(t, &mockTmux{})
+		h, _ := newTestHandler(t, &mockTmux{listWindowsFn: targetWindows})
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/rename-window", strings.NewReader(`{"index":-1,"name":"main"}`))
 		r.SetPathValue("session", "dev")
@@ -2053,9 +2054,9 @@ func TestRenameWindowHandler(t *testing.T) {
 	t.Run("invalid name", func(t *testing.T) {
 		t.Parallel()
 
-		h, _ := newTestHandler(t, &mockTmux{})
+		h, _ := newTestHandler(t, &mockTmux{listWindowsFn: targetWindows})
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/rename-window", strings.NewReader(`{"index":0,"name":"  "}`))
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/rename-window", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","name":"  "}`))
 		r.SetPathValue("session", "dev")
 		h.renameWindow(w, r)
 
@@ -2067,7 +2068,7 @@ func TestRenameWindowHandler(t *testing.T) {
 	t.Run("invalid json", func(t *testing.T) {
 		t.Parallel()
 
-		h, _ := newTestHandler(t, &mockTmux{})
+		h, _ := newTestHandler(t, &mockTmux{listWindowsFn: targetWindows})
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/rename-window", strings.NewReader(`{bad}`))
 		r.SetPathValue("session", "dev")
@@ -2081,19 +2082,19 @@ func TestRenameWindowHandler(t *testing.T) {
 	t.Run("tmux error", func(t *testing.T) {
 		t.Parallel()
 
-		tm := &mockTmux{
-			renameWindowFn: func(_ context.Context, _ string, _ int, _ string) error {
+		tm := &mockTmux{listWindowsFn: targetWindows,
+			renameWindowFn: func(_ context.Context, _ tmux.Window, _ string) error {
 				return &tmux.Error{Kind: tmux.ErrKindSessionNotFound}
 			},
 		}
 		h, _ := newTestHandler(t, tm)
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/rename-window", strings.NewReader(`{"index":0,"name":"main"}`))
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/rename-window", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","name":"main"}`))
 		r.SetPathValue("session", "dev")
 		h.renameWindow(w, r)
 
-		if w.Code != http.StatusNotFound {
-			t.Errorf("status = %d, want 404", w.Code)
+		if w.Code != http.StatusConflict {
+			t.Errorf("status = %d, want 409", w.Code)
 		}
 	})
 }
@@ -2106,12 +2107,12 @@ func TestRenamePaneHandler(t *testing.T) {
 
 		tm := &mockTmux{
 			listPanesFn: func(_ context.Context, _ string) ([]tmux.Pane, error) {
-				return []tmux.Pane{{Session: "dev", PaneID: "%5"}}, nil
+				return []tmux.Pane{{Session: "dev", Runtime: "1/1/$1", WindowID: "@9", PaneID: "%5"}}, nil
 			},
 		}
 		h, _ := newTestHandler(t, tm)
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/rename-pane", strings.NewReader(`{"paneId":"%5","title":"logs"}`))
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/rename-pane", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","paneId":"%5","title":"logs"}`))
 		r.SetPathValue("session", "dev")
 		h.renamePane(w, r)
 
@@ -2125,7 +2126,7 @@ func TestRenamePaneHandler(t *testing.T) {
 
 		h, _ := newTestHandler(t, &mockTmux{})
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/bad%20name/rename-pane", strings.NewReader(`{"paneId":"%0","title":"main"}`))
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/bad%20name/rename-pane", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","paneId":"%0","title":"main"}`))
 		r.SetPathValue("session", "bad name")
 		h.renamePane(w, r)
 
@@ -2139,7 +2140,7 @@ func TestRenamePaneHandler(t *testing.T) {
 
 		h, _ := newTestHandler(t, &mockTmux{})
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/rename-pane", strings.NewReader(`{"paneId":"5","title":"main"}`))
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/rename-pane", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","paneId":"5","title":"main"}`))
 		r.SetPathValue("session", "dev")
 		h.renamePane(w, r)
 
@@ -2153,7 +2154,7 @@ func TestRenamePaneHandler(t *testing.T) {
 
 		h, _ := newTestHandler(t, &mockTmux{})
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/rename-pane", strings.NewReader(`{"paneId":"%0","title":"  "}`))
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/rename-pane", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","paneId":"%0","title":"  "}`))
 		r.SetPathValue("session", "dev")
 		h.renamePane(w, r)
 
@@ -2181,7 +2182,7 @@ func TestRenamePaneHandler(t *testing.T) {
 
 		tm := &mockTmux{
 			listPanesFn: func(_ context.Context, _ string) ([]tmux.Pane, error) {
-				return []tmux.Pane{{Session: "dev", PaneID: "%0"}}, nil
+				return []tmux.Pane{{Session: "dev", Runtime: "1/1/$1", WindowID: "@9", PaneID: "%0"}}, nil
 			},
 			renamePaneFn: func(_ context.Context, _, _ string) error {
 				return &tmux.Error{Kind: tmux.ErrKindCommandFailed}
@@ -2189,7 +2190,7 @@ func TestRenamePaneHandler(t *testing.T) {
 		}
 		h, _ := newTestHandler(t, tm)
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/rename-pane", strings.NewReader(`{"paneId":"%0","title":"main"}`))
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/rename-pane", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","paneId":"%0","title":"main"}`))
 		r.SetPathValue("session", "dev")
 		h.renamePane(w, r)
 
@@ -2818,9 +2819,9 @@ func TestSelectWindowHandler(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		t.Parallel()
 
-		h, _ := newTestHandler(t, &mockTmux{})
+		h, _ := newTestHandler(t, &mockTmux{listWindowsFn: targetWindows})
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/select-window", strings.NewReader(`{"index":2}`))
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/select-window", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`"}`))
 		r.SetPathValue("session", "dev")
 		h.selectWindow(w, r)
 
@@ -2832,9 +2833,9 @@ func TestSelectWindowHandler(t *testing.T) {
 	t.Run("invalid session name", func(t *testing.T) {
 		t.Parallel()
 
-		h, _ := newTestHandler(t, &mockTmux{})
+		h, _ := newTestHandler(t, &mockTmux{listWindowsFn: targetWindows})
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/bad%20name/select-window", strings.NewReader(`{"index":0}`))
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/bad%20name/select-window", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`"}`))
 		r.SetPathValue("session", "bad name")
 		h.selectWindow(w, r)
 
@@ -2846,7 +2847,7 @@ func TestSelectWindowHandler(t *testing.T) {
 	t.Run("negative index", func(t *testing.T) {
 		t.Parallel()
 
-		h, _ := newTestHandler(t, &mockTmux{})
+		h, _ := newTestHandler(t, &mockTmux{listWindowsFn: targetWindows})
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/select-window", strings.NewReader(`{"index":-1}`))
 		r.SetPathValue("session", "dev")
@@ -2860,7 +2861,7 @@ func TestSelectWindowHandler(t *testing.T) {
 	t.Run("invalid json", func(t *testing.T) {
 		t.Parallel()
 
-		h, _ := newTestHandler(t, &mockTmux{})
+		h, _ := newTestHandler(t, &mockTmux{listWindowsFn: targetWindows})
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/select-window", strings.NewReader(`{bad}`))
 		r.SetPathValue("session", "dev")
@@ -2874,19 +2875,19 @@ func TestSelectWindowHandler(t *testing.T) {
 	t.Run("tmux error", func(t *testing.T) {
 		t.Parallel()
 
-		tm := &mockTmux{
-			selectWindowFn: func(_ context.Context, _ string, _ int) error {
+		tm := &mockTmux{listWindowsFn: targetWindows,
+			selectWindowFn: func(_ context.Context, _ tmux.Window) error {
 				return &tmux.Error{Kind: tmux.ErrKindSessionNotFound}
 			},
 		}
 		h, _ := newTestHandler(t, tm)
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/ghost/select-window", strings.NewReader(`{"index":0}`))
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/ghost/select-window", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`"}`))
 		r.SetPathValue("session", "ghost")
 		h.selectWindow(w, r)
 
-		if w.Code != http.StatusNotFound {
-			t.Errorf("status = %d, want 404", w.Code)
+		if w.Code != http.StatusConflict {
+			t.Errorf("status = %d, want 409", w.Code)
 		}
 	})
 }
@@ -2899,12 +2900,12 @@ func TestSelectPaneHandler(t *testing.T) {
 
 		tm := &mockTmux{
 			listPanesFn: func(_ context.Context, _ string) ([]tmux.Pane, error) {
-				return []tmux.Pane{{Session: "dev", PaneID: "%5"}}, nil
+				return []tmux.Pane{{Session: "dev", Runtime: "1/1/$1", WindowID: "@9", PaneID: "%5"}}, nil
 			},
 		}
 		h, _ := newTestHandler(t, tm)
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/select-pane", strings.NewReader(`{"paneId":"%5"}`))
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/select-pane", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","paneId":"%5"}`))
 		r.SetPathValue("session", "dev")
 		h.selectPane(w, r)
 
@@ -2918,7 +2919,7 @@ func TestSelectPaneHandler(t *testing.T) {
 
 		h, _ := newTestHandler(t, &mockTmux{})
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/bad%20name/select-pane", strings.NewReader(`{"paneId":"%0"}`))
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/bad%20name/select-pane", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","paneId":"%0"}`))
 		r.SetPathValue("session", "bad name")
 		h.selectPane(w, r)
 
@@ -2932,7 +2933,7 @@ func TestSelectPaneHandler(t *testing.T) {
 
 		h, _ := newTestHandler(t, &mockTmux{})
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/select-pane", strings.NewReader(`{"paneId":"5"}`))
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/select-pane", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","paneId":"5"}`))
 		r.SetPathValue("session", "dev")
 		h.selectPane(w, r)
 
@@ -2950,7 +2951,7 @@ func TestSelectPaneHandler(t *testing.T) {
 
 		tm := &mockTmux{
 			listPanesFn: func(_ context.Context, _ string) ([]tmux.Pane, error) {
-				return []tmux.Pane{{Session: "dev", PaneID: "%99"}}, nil
+				return []tmux.Pane{{Session: "dev", Runtime: "1/1/$1", WindowID: "@9", PaneID: "%99"}}, nil
 			},
 			selectPaneFn: func(_ context.Context, _ string) error {
 				return &tmux.Error{Kind: tmux.ErrKindCommandFailed}
@@ -2958,7 +2959,7 @@ func TestSelectPaneHandler(t *testing.T) {
 		}
 		h, _ := newTestHandler(t, tm)
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/select-pane", strings.NewReader(`{"paneId":"%99"}`))
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/select-pane", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","paneId":"%99"}`))
 		r.SetPathValue("session", "dev")
 		h.selectPane(w, r)
 
@@ -2976,7 +2977,7 @@ func TestNewWindowHandler(t *testing.T) {
 
 		h, _ := newTestHandler(t, &mockTmux{})
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/new-window", nil)
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/new-window", strings.NewReader(`{"sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`"}`))
 		r.SetPathValue("session", "dev")
 		h.newWindow(w, r)
 
@@ -2992,7 +2993,7 @@ func TestNewWindowHandler(t *testing.T) {
 		renamedPane := ""
 		tm := &mockTmux{
 			newWindowFn: func(_ context.Context, _ string) (tmux.NewWindowResult, error) {
-				return tmux.NewWindowResult{Index: 1, PaneID: "%42"}, nil
+				return tmux.NewWindowResult{ID: "@72", Index: 1, PaneID: "%42"}, nil
 			},
 			listWindowsFn: func(_ context.Context, _ string) ([]tmux.Window, error) {
 				return []tmux.Window{
@@ -3001,8 +3002,8 @@ func TestNewWindowHandler(t *testing.T) {
 					{Index: 2, Name: "zsh"},
 				}, nil
 			},
-			renameWindowFn: func(_ context.Context, _ string, index int, name string) error {
-				renamedWindow = fmt.Sprintf("%d:%s", index, name)
+			renameWindowFn: func(_ context.Context, window tmux.Window, name string) error {
+				renamedWindow = fmt.Sprintf("%s:%s", window.ID, name)
 				return nil
 			},
 			renamePaneFn: func(_ context.Context, paneID, title string) error {
@@ -3013,15 +3014,15 @@ func TestNewWindowHandler(t *testing.T) {
 
 		h, _ := newTestHandler(t, tm)
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/new-window", nil)
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/new-window", strings.NewReader(`{"sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`"}`))
 		r.SetPathValue("session", "dev")
 		h.newWindow(w, r)
 
 		if w.Code != http.StatusNoContent {
 			t.Fatalf("status = %d, want 204", w.Code)
 		}
-		if renamedWindow != "1:win-4" {
-			t.Fatalf("renamed window = %q, want %q", renamedWindow, "1:win-4")
+		if renamedWindow != "@72:win-4" {
+			t.Fatalf("renamed window = %q, want %q", renamedWindow, "@72:win-4")
 		}
 		if renamedPane != "%42:pan-42" {
 			t.Fatalf("renamed pane = %q, want %q", renamedPane, "%42:pan-42")
@@ -3036,13 +3037,13 @@ func TestNewWindowHandler(t *testing.T) {
 		tm := &mockTmux{
 			newWindowFn: func(_ context.Context, _ string) (tmux.NewWindowResult, error) {
 				callCount++
-				return tmux.NewWindowResult{Index: 0, PaneID: "%10"}, nil
+				return tmux.NewWindowResult{ID: "@70", Index: 0, PaneID: "%10"}, nil
 			},
 			listWindowsFn: func(_ context.Context, _ string) ([]tmux.Window, error) {
 				return nil, fmt.Errorf("temporary list error")
 			},
-			renameWindowFn: func(_ context.Context, _ string, index int, name string) error {
-				renamedWindows = append(renamedWindows, fmt.Sprintf("%d:%s", index, name))
+			renameWindowFn: func(_ context.Context, window tmux.Window, name string) error {
+				renamedWindows = append(renamedWindows, fmt.Sprintf("%s:%s", window.ID, name))
 				return nil
 			},
 		}
@@ -3051,7 +3052,7 @@ func TestNewWindowHandler(t *testing.T) {
 
 		for i := range 2 {
 			w := httptest.NewRecorder()
-			r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/new-window", nil)
+			r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/new-window", strings.NewReader(`{"sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`"}`))
 			r.SetPathValue("session", "dev")
 			h.newWindow(w, r)
 			if w.Code != http.StatusNoContent {
@@ -3065,7 +3066,7 @@ func TestNewWindowHandler(t *testing.T) {
 		if len(renamedWindows) != 2 {
 			t.Fatalf("renamed windows = %d, want 2", len(renamedWindows))
 		}
-		if renamedWindows[0] != "0:win-1" || renamedWindows[1] != "0:win-2" {
+		if renamedWindows[0] != "@70:win-1" || renamedWindows[1] != "@70:win-2" {
 			t.Fatalf("renamed windows = %v, want [0:win-1 0:win-2]", renamedWindows)
 		}
 	})
@@ -3094,12 +3095,12 @@ func TestNewWindowHandler(t *testing.T) {
 		}
 		h, _ := newTestHandler(t, tm)
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/new-window", nil)
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/new-window", strings.NewReader(`{"sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`"}`))
 		r.SetPathValue("session", "dev")
 		h.newWindow(w, r)
 
-		if w.Code != http.StatusServiceUnavailable {
-			t.Errorf("status = %d, want 503", w.Code)
+		if w.Code != http.StatusConflict {
+			t.Errorf("status = %d, want 409", w.Code)
 		}
 	})
 }
@@ -3110,9 +3111,9 @@ func TestKillWindowHandler(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		t.Parallel()
 
-		h, _ := newTestHandler(t, &mockTmux{})
+		h, _ := newTestHandler(t, &mockTmux{listWindowsFn: targetWindows})
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/kill-window", strings.NewReader(`{"index":1}`))
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/kill-window", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`"}`))
 		r.SetPathValue("session", "dev")
 		h.killWindow(w, r)
 
@@ -3124,9 +3125,9 @@ func TestKillWindowHandler(t *testing.T) {
 	t.Run("invalid session name", func(t *testing.T) {
 		t.Parallel()
 
-		h, _ := newTestHandler(t, &mockTmux{})
+		h, _ := newTestHandler(t, &mockTmux{listWindowsFn: targetWindows})
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/bad%20name/kill-window", strings.NewReader(`{"index":0}`))
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/bad%20name/kill-window", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`"}`))
 		r.SetPathValue("session", "bad name")
 		h.killWindow(w, r)
 
@@ -3138,7 +3139,7 @@ func TestKillWindowHandler(t *testing.T) {
 	t.Run("negative index", func(t *testing.T) {
 		t.Parallel()
 
-		h, _ := newTestHandler(t, &mockTmux{})
+		h, _ := newTestHandler(t, &mockTmux{listWindowsFn: targetWindows})
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/kill-window", strings.NewReader(`{"index":-1}`))
 		r.SetPathValue("session", "dev")
@@ -3152,7 +3153,7 @@ func TestKillWindowHandler(t *testing.T) {
 	t.Run("invalid json", func(t *testing.T) {
 		t.Parallel()
 
-		h, _ := newTestHandler(t, &mockTmux{})
+		h, _ := newTestHandler(t, &mockTmux{listWindowsFn: targetWindows})
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/kill-window", strings.NewReader(`{bad}`))
 		r.SetPathValue("session", "dev")
@@ -3166,19 +3167,19 @@ func TestKillWindowHandler(t *testing.T) {
 	t.Run("tmux error", func(t *testing.T) {
 		t.Parallel()
 
-		tm := &mockTmux{
-			killWindowFn: func(_ context.Context, _ string, _ int) error {
+		tm := &mockTmux{listWindowsFn: targetWindows,
+			killWindowFn: func(_ context.Context, _ tmux.Window) error {
 				return &tmux.Error{Kind: tmux.ErrKindSessionNotFound}
 			},
 		}
 		h, _ := newTestHandler(t, tm)
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/ghost/kill-window", strings.NewReader(`{"index":0}`))
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/ghost/kill-window", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`"}`))
 		r.SetPathValue("session", "ghost")
 		h.killWindow(w, r)
 
-		if w.Code != http.StatusNotFound {
-			t.Errorf("status = %d, want 404", w.Code)
+		if w.Code != http.StatusConflict {
+			t.Errorf("status = %d, want 409", w.Code)
 		}
 	})
 }
@@ -3191,12 +3192,12 @@ func TestKillPaneHandler(t *testing.T) {
 
 		tm := &mockTmux{
 			listPanesFn: func(_ context.Context, _ string) ([]tmux.Pane, error) {
-				return []tmux.Pane{{Session: "dev", PaneID: "%3"}}, nil
+				return []tmux.Pane{{Session: "dev", Runtime: "1/1/$1", WindowID: "@9", PaneID: "%3"}}, nil
 			},
 		}
 		h, _ := newTestHandler(t, tm)
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/kill-pane", strings.NewReader(`{"paneId":"%3"}`))
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/kill-pane", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","paneId":"%3"}`))
 		r.SetPathValue("session", "dev")
 		h.killPane(w, r)
 
@@ -3210,7 +3211,7 @@ func TestKillPaneHandler(t *testing.T) {
 
 		h, _ := newTestHandler(t, &mockTmux{})
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/bad%20name/kill-pane", strings.NewReader(`{"paneId":"%0"}`))
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/bad%20name/kill-pane", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","paneId":"%0"}`))
 		r.SetPathValue("session", "bad name")
 		h.killPane(w, r)
 
@@ -3224,7 +3225,7 @@ func TestKillPaneHandler(t *testing.T) {
 
 		h, _ := newTestHandler(t, &mockTmux{})
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/kill-pane", strings.NewReader(`{"paneId":"3"}`))
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/kill-pane", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","paneId":"3"}`))
 		r.SetPathValue("session", "dev")
 		h.killPane(w, r)
 
@@ -3238,7 +3239,7 @@ func TestKillPaneHandler(t *testing.T) {
 
 		tm := &mockTmux{
 			listPanesFn: func(_ context.Context, _ string) ([]tmux.Pane, error) {
-				return []tmux.Pane{{Session: "dev", PaneID: "%99"}}, nil
+				return []tmux.Pane{{Session: "dev", Runtime: "1/1/$1", WindowID: "@9", PaneID: "%99"}}, nil
 			},
 			killPaneFn: func(_ context.Context, _ string) error {
 				return &tmux.Error{Kind: tmux.ErrKindCommandFailed}
@@ -3246,7 +3247,7 @@ func TestKillPaneHandler(t *testing.T) {
 		}
 		h, _ := newTestHandler(t, tm)
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/kill-pane", strings.NewReader(`{"paneId":"%99"}`))
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/kill-pane", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","paneId":"%99"}`))
 		r.SetPathValue("session", "dev")
 		h.killPane(w, r)
 
@@ -3264,12 +3265,12 @@ func TestSplitPaneHandler(t *testing.T) {
 
 		tm := &mockTmux{
 			listPanesFn: func(_ context.Context, _ string) ([]tmux.Pane, error) {
-				return []tmux.Pane{{Session: "dev", PaneID: "%0"}}, nil
+				return []tmux.Pane{{Session: "dev", Runtime: "1/1/$1", WindowID: "@9", PaneID: "%0"}}, nil
 			},
 		}
 		h, _ := newTestHandler(t, tm)
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/split-pane", strings.NewReader(`{"paneId":"%0","direction":"vertical"}`))
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/split-pane", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","paneId":"%0","direction":"vertical"}`))
 		r.SetPathValue("session", "dev")
 		h.splitPane(w, r)
 
@@ -3283,7 +3284,7 @@ func TestSplitPaneHandler(t *testing.T) {
 
 		tm := &mockTmux{
 			listPanesFn: func(_ context.Context, _ string) ([]tmux.Pane, error) {
-				return []tmux.Pane{{Session: "dev", PaneID: "%0"}}, nil
+				return []tmux.Pane{{Session: "dev", Runtime: "1/1/$1", WindowID: "@9", PaneID: "%0"}}, nil
 			},
 		}
 		h, _ := newTestHandler(t, tm)
@@ -3296,7 +3297,7 @@ func TestSplitPaneHandler(t *testing.T) {
 		r := httptest.NewRequest(
 			http.MethodPost,
 			"/api/tmux/sessions/dev/split-pane",
-			strings.NewReader(`{"paneId":"%0","direction":"vertical","operationId":"op-pane-1"}`),
+			strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","paneId":"%0","direction":"vertical","operationId":"op-pane-1"}`),
 		)
 		r.SetPathValue("session", "dev")
 		h.splitPane(w, r)
@@ -3328,12 +3329,12 @@ func TestSplitPaneHandler(t *testing.T) {
 
 		tm := &mockTmux{
 			listPanesFn: func(_ context.Context, _ string) ([]tmux.Pane, error) {
-				return []tmux.Pane{{Session: "dev", PaneID: "%0"}}, nil
+				return []tmux.Pane{{Session: "dev", Runtime: "1/1/$1", WindowID: "@9", PaneID: "%0"}}, nil
 			},
 		}
 		h, _ := newTestHandler(t, tm)
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/split-pane", strings.NewReader(`{"paneId":"%0","direction":"horizontal"}`))
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/split-pane", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","paneId":"%0","direction":"horizontal"}`))
 		r.SetPathValue("session", "dev")
 		h.splitPane(w, r)
 
@@ -3348,7 +3349,7 @@ func TestSplitPaneHandler(t *testing.T) {
 		renamedPane := ""
 		tm := &mockTmux{
 			listPanesFn: func(_ context.Context, _ string) ([]tmux.Pane, error) {
-				return []tmux.Pane{{Session: "dev", PaneID: "%0"}}, nil
+				return []tmux.Pane{{Session: "dev", Runtime: "1/1/$1", WindowID: "@9", PaneID: "%0"}}, nil
 			},
 			splitPaneFn: func(_ context.Context, _, _ string) (string, error) {
 				return "%77", nil
@@ -3361,7 +3362,7 @@ func TestSplitPaneHandler(t *testing.T) {
 
 		h, _ := newTestHandler(t, tm)
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/split-pane", strings.NewReader(`{"paneId":"%0","direction":"vertical"}`))
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/split-pane", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","paneId":"%0","direction":"vertical"}`))
 		r.SetPathValue("session", "dev")
 		h.splitPane(w, r)
 
@@ -3378,7 +3379,7 @@ func TestSplitPaneHandler(t *testing.T) {
 
 		h, _ := newTestHandler(t, &mockTmux{})
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/bad%20name/split-pane", strings.NewReader(`{"paneId":"%0","direction":"vertical"}`))
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/bad%20name/split-pane", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","paneId":"%0","direction":"vertical"}`))
 		r.SetPathValue("session", "bad name")
 		h.splitPane(w, r)
 
@@ -3392,7 +3393,7 @@ func TestSplitPaneHandler(t *testing.T) {
 
 		h, _ := newTestHandler(t, &mockTmux{})
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/split-pane", strings.NewReader(`{"paneId":"0","direction":"vertical"}`))
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/split-pane", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","paneId":"0","direction":"vertical"}`))
 		r.SetPathValue("session", "dev")
 		h.splitPane(w, r)
 
@@ -3406,7 +3407,7 @@ func TestSplitPaneHandler(t *testing.T) {
 
 		h, _ := newTestHandler(t, &mockTmux{})
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/split-pane", strings.NewReader(`{"paneId":"%0","direction":"diagonal"}`))
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/split-pane", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","paneId":"%0","direction":"diagonal"}`))
 		r.SetPathValue("session", "dev")
 		h.splitPane(w, r)
 
@@ -3420,7 +3421,7 @@ func TestSplitPaneHandler(t *testing.T) {
 
 		tm := &mockTmux{
 			listPanesFn: func(_ context.Context, _ string) ([]tmux.Pane, error) {
-				return []tmux.Pane{{Session: "dev", PaneID: "%0"}}, nil
+				return []tmux.Pane{{Session: "dev", Runtime: "1/1/$1", WindowID: "@9", PaneID: "%0"}}, nil
 			},
 			splitPaneFn: func(_ context.Context, _, _ string) (string, error) {
 				return "", &tmux.Error{Kind: tmux.ErrKindCommandFailed}
@@ -3428,7 +3429,7 @@ func TestSplitPaneHandler(t *testing.T) {
 		}
 		h, _ := newTestHandler(t, tm)
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/split-pane", strings.NewReader(`{"paneId":"%0","direction":"vertical"}`))
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/split-pane", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","paneId":"%0","direction":"vertical"}`))
 		r.SetPathValue("session", "dev")
 		h.splitPane(w, r)
 
@@ -3449,7 +3450,7 @@ func TestPaneScopedHandlersRejectPaneOutsideSession(t *testing.T) {
 			name: "select-pane",
 			run: func(h *Handler) *httptest.ResponseRecorder {
 				w := httptest.NewRecorder()
-				r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/select-pane", strings.NewReader(`{"paneId":"%9"}`))
+				r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/select-pane", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","paneId":"%9"}`))
 				r.SetPathValue("session", "dev")
 				h.selectPane(w, r)
 				return w
@@ -3459,7 +3460,7 @@ func TestPaneScopedHandlersRejectPaneOutsideSession(t *testing.T) {
 			name: "rename-pane",
 			run: func(h *Handler) *httptest.ResponseRecorder {
 				w := httptest.NewRecorder()
-				r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/rename-pane", strings.NewReader(`{"paneId":"%9","title":"logs"}`))
+				r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/rename-pane", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","paneId":"%9","title":"logs"}`))
 				r.SetPathValue("session", "dev")
 				h.renamePane(w, r)
 				return w
@@ -3469,7 +3470,7 @@ func TestPaneScopedHandlersRejectPaneOutsideSession(t *testing.T) {
 			name: "kill-pane",
 			run: func(h *Handler) *httptest.ResponseRecorder {
 				w := httptest.NewRecorder()
-				r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/kill-pane", strings.NewReader(`{"paneId":"%9"}`))
+				r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/kill-pane", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","paneId":"%9"}`))
 				r.SetPathValue("session", "dev")
 				h.killPane(w, r)
 				return w
@@ -3479,7 +3480,7 @@ func TestPaneScopedHandlersRejectPaneOutsideSession(t *testing.T) {
 			name: "split-pane",
 			run: func(h *Handler) *httptest.ResponseRecorder {
 				w := httptest.NewRecorder()
-				r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/split-pane", strings.NewReader(`{"paneId":"%9","direction":"vertical"}`))
+				r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/split-pane", strings.NewReader(`{"tmuxWindowId":"@9","sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","paneId":"%9","direction":"vertical"}`))
 				r.SetPathValue("session", "dev")
 				h.splitPane(w, r)
 				return w
@@ -3493,7 +3494,7 @@ func TestPaneScopedHandlersRejectPaneOutsideSession(t *testing.T) {
 
 			tm := &mockTmux{
 				listPanesFn: func(_ context.Context, _ string) ([]tmux.Pane, error) {
-					return []tmux.Pane{{Session: "dev", PaneID: "%1"}}, nil
+					return []tmux.Pane{{Session: "dev", Runtime: "1/1/$1", WindowID: "@9", PaneID: "%1"}}, nil
 				},
 			}
 			h, _ := newTestHandler(t, tm)

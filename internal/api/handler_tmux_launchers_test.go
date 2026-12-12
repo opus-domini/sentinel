@@ -58,7 +58,7 @@ func testTmuxLauncherLaunchRejectsUserBeforeSideEffect(t *testing.T) {
 	}
 
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/launchers/"+launcher.ID+"/launch", nil)
+	r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/launchers/"+launcher.ID+"/launch", strings.NewReader(`{"sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`"}`))
 	r.SetPathValue("session", "dev")
 	r.SetPathValue("launcher", launcher.ID)
 	h.launchTmuxLauncher(w, r)
@@ -243,7 +243,7 @@ func testTmuxLauncherLaunchCreatesWindowAndSendsCommand(t *testing.T) {
 				PaneIndex:   0,
 				PaneID:      "%7",
 				Active:      true,
-				CurrentPath: "/srv/api",
+				CurrentPath: "/srv/api", Runtime: "1/1/$1", WindowActive: true,
 			}}, nil
 		},
 		newWindowWithOptionsFn: func(_ context.Context, session, name, cwd string) (tmux.NewWindowResult, error) {
@@ -273,7 +273,7 @@ func testTmuxLauncherLaunchCreatesWindowAndSendsCommand(t *testing.T) {
 	}
 
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/"+sessionName+"/launchers/"+launcher.ID+"/launch", nil)
+	r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/"+sessionName+"/launchers/"+launcher.ID+"/launch", strings.NewReader(`{"sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`"}`))
 	r.SetPathValue("session", sessionName)
 	r.SetPathValue("launcher", launcher.ID)
 	h.launchTmuxLauncher(w, r)
@@ -324,7 +324,7 @@ func testTmuxLauncherLaunchSkipsBlankCommand(t *testing.T) {
 	}
 
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/launchers/"+launcher.ID+"/launch", nil)
+	r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/launchers/"+launcher.ID+"/launch", strings.NewReader(`{"sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`"}`))
 	r.SetPathValue("session", "dev")
 	r.SetPathValue("launcher", launcher.ID)
 	h.launchTmuxLauncher(w, r)
@@ -377,7 +377,7 @@ func testTmuxLauncherLaunchFixedUserWrapsCommand(t *testing.T) {
 	}
 
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/"+sessionName+"/launchers/"+launcher.ID+"/launch", nil)
+	r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/"+sessionName+"/launchers/"+launcher.ID+"/launch", strings.NewReader(`{"sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`"}`))
 	r.SetPathValue("session", sessionName)
 	r.SetPathValue("launcher", launcher.ID)
 	h.launchTmuxLauncher(w, r)

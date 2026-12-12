@@ -185,12 +185,9 @@ func (s *Store) Purge(ctx context.Context, activeNames []string) error {
 	return err
 }
 
-// Rename moves every row keyed by a tmux session name to the new name, in one
-// transaction. Renaming only the sessions row used to strand the others: the
-// watchtower reads panes filtered by session_name, so after a rename it saw no
-// prior pane and rebuilt the row from scratch, while managed windows kept
-// pointing at a name tmux no longer knows.
-func (s *Store) Rename(ctx context.Context, oldName, newName string) error {
+// Rename moves the session rows and matching preset in a single transaction.
+// Keep unread counts and managed windows attached to the same account.
+func (s *Store) Rename(ctx context.Context, user, oldName, newName string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -200,10 +197,15 @@ func (s *Store) Rename(ctx context.Context, oldName, newName string) error {
 	for _, item := range sessionScopedTables {
 		// OR REPLACE because a rename onto an existing name must not fail the
 		// whole transaction; the surviving row is the one being renamed.
-		query := "UPDATE OR REPLACE " + item.table + " SET " + item.column + " = ? WHERE " + item.column + " = ?" //nolint:gosec // fixed table and column literals
-		if _, err := tx.ExecContext(ctx, query, newName, oldName); err != nil {
+		query := "UPDATE OR REPLACE " + item.table + " SET " + item.column + " = ? WHERE " + item.column + " = ? AND " + item.owner + " = ?" //nolint:gosec // fixed table and column literals
+		if _, err := tx.ExecContext(ctx, query, newName, oldName, user); err != nil {
 			return fmt.Errorf("rename %s: %w", item.table, err)
 		}
+	}
+	// Keep a conflicting destination preset intact while moving live state.
+	if _, err := tx.ExecContext(ctx, `UPDATE OR IGNORE session_presets
+        SET name = ?, updated_at = datetime('now') WHERE name = ? AND user = ?`, newName, oldName, user); err != nil {
+		return fmt.Errorf("rename session preset: %w", err)
 	}
 	return tx.Commit()
 }

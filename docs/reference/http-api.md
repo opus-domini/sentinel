@@ -161,25 +161,71 @@ Session launchers are independent reusable presets shown in the session `+` spli
 | `POST`  | `/api/tmux/sessions/{session}/rename-window` | Rename window            |
 | `POST`  | `/api/tmux/sessions/{session}/rename-pane`   | Rename pane              |
 
-Window reorder payload:
+### Session, window and pane identity
+
+**Breaking change.** Clients must read the opaque `sessionIdentity` from a live
+session before mutating it. It binds the account, tmux server process, server
+start time and session ID. A position or name can be reused. Read the IDs again
+when a session ends or a server restarts. The UI and server ship together.
+
+| Resource under `/api/tmux/sessions/{session}` | Required JSON fields |
+| --- | --- |
+| `PATCH` | `sessionIdentity`, `newName` |
+| `DELETE` | `sessionIdentity` |
+| `POST /new-window`, `POST /launchers/{launcher}/launch` | `sessionIdentity` |
+| `PATCH /windows/order` | `sessionIdentity`, `windowIds` |
+| `POST /select-window`, `POST /kill-window` | `sessionIdentity`, `tmuxWindowId` |
+| `POST /rename-window` | `sessionIdentity`, `tmuxWindowId`, `name` |
+| `POST /select-pane`, `POST /kill-pane` | `sessionIdentity`, `tmuxWindowId`, `paneId` |
+| `POST /rename-pane` | `sessionIdentity`, `tmuxWindowId`, `paneId`, `title` |
+| `POST /split-pane` | `sessionIdentity`, `tmuxWindowId`, `paneId`, `direction` |
+
+Use the actual digest from the session in place of the illustrative value below.
+Reorder requires each current window ID exactly once and preserves the active
+window. A changed set returns `409 WINDOW_ORDER_STALE`.
 
 ```json
-{ "windowIds": ["@2", "@3", "@1"] }
+{
+  "sessionIdentity": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "windowIds": ["@2", "@3", "@1"]
+}
 ```
 
-The payload must contain every current stable Tmux window ID exactly once.
-Stale membership returns `409 WINDOW_ORDER_STALE`; success returns `204` and
-preserves the active window.
-
-Split payload:
+To split the specified pane, choose `vertical` or `horizontal`.
 
 ```json
-{ "paneId": "%3", "direction": "vertical" }
+{
+  "sessionIdentity": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "tmuxWindowId": "@7",
+  "paneId": "%3",
+  "direction": "vertical"
+}
 ```
 
-Direction: `vertical` or `horizontal`.
+Malformed IDs and panes outside the requested session return 400. A conflicting
+identity or stale command target returns `409 WINDOW_TARGET_STALE`. Refresh
+before choosing another action. Successful window and pane actions return 204,
+except for launchers which return their created window and pane. An optional
+`operationId` correlates events with commands. It does not guarantee idempotency.
+
+Session routes share the same name space across known accounts. Session creation
+and session launchers choose a free numeric suffix when a name is occupied.
+Renaming to a name owned by another account or launching a conflicting pinned
+preset returns `409 SESSION_ALREADY_EXISTS`. An unavailable account can prevent
+Sentinel from confirming a name is free.
+
+The sessions response lists `unavailableUsers` with the empty string denoting
+the default account. A degraded row cannot establish absence. Windows and panes
+responses include `sessionIdentity` and `degraded`. Each live pane carries
+`tmuxWindowId` and `windowActive`. Clients can compare the server timestamp
+`readStartedUs` with the collection time `capturedUs` in activity patches.
+Sentinel reads both lists concurrently and retries an inconsistent pair once.
+Input stays paused until the current view confirms the same active target.
 
 ## Tmux Activity
+
+For `GET /api/tmux/activity/delta`, `overflow` also signals a pruned prefix,
+a missing revision or a reset cursor. Refresh live state in these cases.
 
 | Method | Path                       | Purpose                          |
 | ------ | -------------------------- | -------------------------------- |

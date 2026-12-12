@@ -314,7 +314,7 @@ func (m *Manager) forgetResolved(ctx context.Context, entry *leaseEntry, cleanup
 
 func (m *Manager) forgetClaimed(ctx context.Context, entry *leaseEntry, lease Lease, cleanupRuntime bool) error {
 	if cleanupRuntime {
-		if err := m.store.DeleteTmuxSessionRuntimeState(ctx, lease.SessionName); err != nil {
+		if err := m.store.DeleteTmuxSessionRuntimeState(ctx, lease.User, lease.SessionName); err != nil {
 			m.releaseClaim(entry)
 			return err
 		}

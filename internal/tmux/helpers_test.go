@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -82,20 +83,11 @@ func TestSendKeysVia(t *testing.T) {
 		calls = append(calls, slices.Clone(args))
 		return "", nil
 	}
-	if err := sendKeysVia(context.Background(), runFn, "%1", "echo ok", true); err != nil {
+	if err := sendKeysVia(context.Background(), runFn, Pane{PaneID: "%1", Runtime: "1/1/$1", WindowID: "@1"}, "echo ok", true); err != nil {
 		t.Fatalf("sendKeysVia() error = %v", err)
 	}
-	want := [][]string{
-		{"send-keys", "-t", "%1", "-l", "echo ok"},
-		{"send-keys", "-t", "%1", "C-m"},
-	}
-	if len(calls) != len(want) {
-		t.Fatalf("calls = %#v, want %#v", calls, want)
-	}
-	for i := range want {
-		if !slices.Equal(calls[i], want[i]) {
-			t.Fatalf("call %d = %#v, want %#v", i, calls[i], want[i])
-		}
+	if len(calls) != 2 || calls[0][0] != "if-shell" || calls[0][3] != "$1:@1.%1" || calls[0][5] != "send-keys -t '$1:@1.%1' -l -- 'echo ok'" || calls[1][5] != "send-keys -t '$1:@1.%1' C-m" {
+		t.Fatalf("guarded sends=%#v", calls)
 	}
 }
 
@@ -164,14 +156,14 @@ func TestSplitPaneViaBuildsDirectionFlags(t *testing.T) {
 				gotArgs = slices.Clone(args)
 				return "%2\n", nil
 			}
-			paneID, err := splitPaneVia(context.Background(), runFn, "%1", tt.direction)
+			paneID, err := splitPaneVia(context.Background(), runFn, Pane{WindowID: "@1", Runtime: "1/1/$1", PaneID: "%1"}, tt.direction)
 			if err != nil {
 				t.Fatalf("splitPaneVia() error = %v", err)
 			}
 			if paneID != "%2" {
 				t.Fatalf("paneID = %q, want %%2", paneID)
 			}
-			if !slices.Contains(gotArgs, tt.wantFlag) {
+			if !strings.Contains(strings.Join(gotArgs, " "), tt.wantFlag) {
 				t.Fatalf("args = %#v, want flag %s", gotArgs, tt.wantFlag)
 			}
 		})
@@ -235,7 +227,7 @@ func TestViaHelpersPropagateRunnerError(t *testing.T) {
 	runFn := func(_ context.Context, _ ...string) (string, error) {
 		return "", wantErr
 	}
-	if err := renameWindowVia(context.Background(), runFn, "dev", 1, "logs"); !errors.Is(err, wantErr) {
+	if err := windowCommandVia(context.Background(), runFn, Window{ID: "@1", Runtime: "1/1/$1"}, "rename-window", "logs"); !errors.Is(err, wantErr) {
 		t.Fatalf("renameWindowVia error = %v, want %v", err, wantErr)
 	}
 	if _, err := listWindowsVia(context.Background(), runFn, "dev"); !errors.Is(err, wantErr) {

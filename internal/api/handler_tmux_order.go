@@ -53,7 +53,7 @@ func (h *Handler) reorderWindows(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	windowIDs, err := decodeWindowOrderIDs(r)
+	windowIDs, identity, err := decodeWindowOrderIDs(r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)
 		return
@@ -62,21 +62,24 @@ func (h *Handler) reorderWindows(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 
-	svc := h.tmuxForSession(ctx, session)
+	svc, target, ok := h.resolveSessionTarget(ctx, w, session, identity)
+	if !ok {
+		return
+	}
 	liveWindows, err := svc.ListWindows(ctx, session)
 	if err != nil {
 		writeTmuxError(w, err)
 		return
 	}
-	if !windowOrderMatchesLive(liveWindows, windowIDs) {
+	if !windowOrderMatchesLive(liveWindows, windowIDs) || liveWindows[0].Runtime != target.Runtime {
 		writeError(w, http.StatusConflict, "WINDOW_ORDER_STALE", "window order is stale; refresh and retry", nil)
 		return
 	}
 
 	activeWindowID := activeWindowRuntimeID(liveWindows)
-	if err := svc.ReorderWindows(ctx, session, windowIDs); err != nil {
+	if err := svc.ReorderWindows(ctx, target, windowIDs); err != nil {
 		switch {
-		case errors.Is(err, tmux.ErrWindowOrderStale):
+		case errors.Is(err, tmux.ErrWindowOrderStale) || errors.Is(err, tmux.ErrWindowTargetStale):
 			writeError(w, http.StatusConflict, "WINDOW_ORDER_STALE", "window order is stale; refresh and retry", nil)
 			return
 		case tmux.IsKind(err, tmux.ErrKindInvalidIdentifier):
@@ -91,6 +94,10 @@ func (h *Handler) reorderWindows(w http.ResponseWriter, r *http.Request) {
 	liveWindows, err = svc.ListWindows(ctx, session)
 	if err != nil {
 		writeTmuxError(w, err)
+		return
+	}
+	if !windowOrderMatchesLive(liveWindows, windowIDs) || liveWindows[0].Runtime != target.Runtime {
+		writeWindowTargetError(w, tmux.ErrWindowTargetStale)
 		return
 	}
 	if err := h.syncManagedTmuxWindowOrder(ctx, session, liveWindows); err != nil {
@@ -129,30 +136,31 @@ func decodeSessionOrderNames(r *http.Request) ([]string, error) {
 	return req.Names, nil
 }
 
-func decodeWindowOrderIDs(r *http.Request) ([]string, error) {
+func decodeWindowOrderIDs(r *http.Request) ([]string, string, error) {
 	var req struct {
+		sessionTargetRequest
 		WindowIDs []string `json:"windowIds"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if len(req.WindowIDs) == 0 {
-		return nil, errors.New("windowIds are required")
+		return nil, "", errors.New("windowIds are required")
 	}
 	seen := make(map[string]struct{}, len(req.WindowIDs))
 	windowIDs := make([]string, 0, len(req.WindowIDs))
 	for _, rawID := range req.WindowIDs {
 		windowID := strings.TrimSpace(rawID)
 		if windowID == "" {
-			return nil, errors.New("windowIds must not be empty")
+			return nil, "", errors.New("windowIds must not be empty")
 		}
 		if _, ok := seen[windowID]; ok {
-			return nil, errors.New("windowIds must be unique")
+			return nil, "", errors.New("windowIds must be unique")
 		}
 		seen[windowID] = struct{}{}
 		windowIDs = append(windowIDs, windowID)
 	}
-	return windowIDs, nil
+	return windowIDs, req.SessionIdentity, nil
 }
 
 func windowOrderMatchesLive(liveWindows []tmux.Window, orderedWindowIDs []string) bool {
@@ -201,7 +209,7 @@ func restoreActiveWindowBestEffort(
 		if window.Active {
 			return
 		}
-		if err := service.SelectWindow(ctx, session, window.Index); err != nil {
+		if err := service.SelectWindow(ctx, window); err != nil {
 			slog.Warn("failed to restore active tmux window after reorder", keySession, session, "windowId", activeWindowID, keyIndex, window.Index, "err", err)
 		}
 		return

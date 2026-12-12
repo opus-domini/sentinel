@@ -43,19 +43,18 @@ type tmuxClient interface {
 // projectionRepo covers projection writes and purges.
 type projectionRepo interface {
 	WriteWatchtowerSessionProjection(ctx context.Context, projection store.WatchtowerSessionProjection) error
-	PurgeWatchtowerSessionsByScope(ctx context.Context, active []store.WatchtowerSessionScope) error
+	PurgeWatchtowerSessionsByScope(ctx context.Context, active []store.WatchtowerSessionScope, unavailable map[string]bool) ([]store.WatchtowerSessionScope, error)
 }
 
 // paneRepo covers pane state reads and presence lookups.
 type paneRepo interface {
-	ListWatchtowerPanes(ctx context.Context, sessionName string) ([]store.WatchtowerPane, error)
 	ListWatchtowerPanesForUser(ctx context.Context, user, sessionName string) ([]store.WatchtowerPane, error)
-	GetWatchtowerSession(ctx context.Context, sessionName string) (store.WatchtowerSession, error)
+
 	GetWatchtowerSessionForUser(ctx context.Context, user, sessionName string) (store.WatchtowerSession, error)
-	ListWatchtowerWindows(ctx context.Context, sessionName string) ([]store.WatchtowerWindow, error)
+
 	ListWatchtowerWindowsForUser(ctx context.Context, user, sessionName string) ([]store.WatchtowerWindow, error)
 	ListWatchtowerPresenceBySession(ctx context.Context, sessionName string) ([]store.WatchtowerPresence, error)
-	ListManagedTmuxWindowsBySession(ctx context.Context, sessionName string) ([]store.ManagedTmuxWindow, error)
+
 	ListManagedTmuxWindowsBySessionForUser(ctx context.Context, user, sessionName string) ([]store.ManagedTmuxWindow, error)
 	UpdateManagedTmuxWindowRuntime(ctx context.Context, id, tmuxWindowID string, lastWindowIndex int) error
 	DeleteManagedTmuxWindowsMissingRuntime(ctx context.Context, sessionName string, liveWindowIDs []string) error
@@ -150,7 +149,7 @@ func (s *Service) resolveUsers(ctx context.Context) []string {
 }
 
 func qualifyPaneID(user, paneID string) string {
-	if user == "" {
+	if user == "" || paneID == "" {
 		return paneID
 	}
 	return user + ":" + paneID
@@ -235,7 +234,10 @@ func (s *Service) collect(ctx context.Context) error {
 	if s.options.Collect != nil {
 		return s.options.Collect(ctx)
 	}
-	return s.collectOnce(ctx)
+	started := time.Now()
+	err := s.collectOnce(ctx)
+	slog.Debug("watchtower collection", "elapsed_us", time.Since(started).Microseconds())
+	return err
 }
 
 func (s *Service) collectOnce(ctx context.Context) error {
@@ -244,7 +246,7 @@ func (s *Service) collectOnce(ctx context.Context) error {
 	}
 	s.prunePresenceBestEffort(ctx)
 
-	tagged, proceed, err := s.listCollectSessions(ctx)
+	tagged, unavailable, proceed, err := s.listCollectSessions(ctx)
 	if err != nil {
 		return err
 	}
@@ -253,11 +255,35 @@ func (s *Service) collectOnce(ctx context.Context) error {
 	}
 
 	summary := s.collectSessionsProjection(ctx, tagged)
-	if err := s.store.PurgeWatchtowerSessionsByScope(ctx, summary.activeScopes); err != nil {
+	removed, err := s.store.PurgeWatchtowerSessionsByScope(ctx, summary.activeScopes, unavailable)
+	if err != nil {
 		return err
 	}
 
-	globalRev, err := s.persistActivityJournal(ctx, summary.changedSessions)
+	counts := make(map[string]int)
+	for _, scope := range summary.activeScopes {
+		counts[scope.SessionName]++
+	}
+	ambiguous := false
+	for _, scope := range summary.activeScopes {
+		if counts[scope.SessionName] > 1 {
+			if _, ok := summary.captured[scope]; ok {
+				ambiguous = true
+			}
+			delete(summary.captured, scope)
+		}
+	}
+	if ambiguous && s.options.Publish != nil {
+		s.options.Publish(events.TypeTmuxSessions, map[string]any{keyAction: "ambiguous"})
+	}
+	for _, scope := range removed {
+		delete(summary.captured, store.WatchtowerSessionScope{SessionName: scope.SessionName})
+		summary.changedSessions = append(summary.changedSessions, scope.SessionName)
+	}
+	if len(removed) > 0 && s.options.Publish != nil {
+		s.options.Publish(events.TypeTmuxSessions, map[string]any{keyAction: "removed", keySessions: summary.activeSessions})
+	}
+	globalRev, err := s.persistActivityJournal(ctx, summary)
 	if err != nil {
 		return err
 	}
@@ -278,6 +304,7 @@ func (s *Service) collectOnce(ctx context.Context) error {
 }
 
 type collectSummary struct {
+	captured                    map[store.WatchtowerSessionScope]int64
 	activeScopes                []store.WatchtowerSessionScope
 	activeSessions              []string
 	changedSessions             []string
@@ -290,16 +317,14 @@ func (s *Service) prunePresenceBestEffort(ctx context.Context) {
 	}
 }
 
-func (s *Service) listCollectSessions(ctx context.Context) ([]taggedSession, bool, error) {
+func (s *Service) listCollectSessions(ctx context.Context) ([]taggedSession, map[string]bool, bool, error) {
+	unavailable := make(map[string]bool)
 	var tagged []taggedSession
 	anySourceReachable := false
 
 	sessions, err := s.tmux.ListSessions(ctx)
 	if err != nil {
-		if !tmux.IsKind(err, tmux.ErrKindServerNotRunning) && !tmux.IsKind(err, tmux.ErrKindNotFound) {
-			return nil, false, err
-		}
-		// Default server not running; still try multi-user below.
+		unavailable[""] = true
 	} else {
 		anySourceReachable = true
 		for _, sess := range sessions {
@@ -311,6 +336,7 @@ func (s *Service) listCollectSessions(ctx context.Context) ([]taggedSession, boo
 		userClient := tmux.Service{User: user}
 		userSessions, userErr := userClient.ListSessions(ctx)
 		if userErr != nil {
+			unavailable[user] = true
 			if tmux.IsKind(userErr, tmux.ErrKindServerNotRunning) || tmux.IsKind(userErr, tmux.ErrKindNotFound) {
 				slog.Debug("watchtower: user tmux server not running", "user", user)
 				continue
@@ -324,24 +350,25 @@ func (s *Service) listCollectSessions(ctx context.Context) ([]taggedSession, boo
 		}
 	}
 
-	if !anySourceReachable {
-		return nil, false, nil
+	if !anySourceReachable && err != nil && !tmux.IsKind(err, tmux.ErrKindServerNotRunning) && !tmux.IsKind(err, tmux.ErrKindNotFound) {
+		return nil, nil, false, err
 	}
-	return tagged, true, nil
+	return tagged, unavailable, anySourceReachable, nil
 }
 
 func (s *Service) collectSessionsProjection(ctx context.Context, sessions []taggedSession) collectSummary {
 	summary := collectSummary{
+		captured:        make(map[store.WatchtowerSessionScope]int64),
 		activeScopes:    make([]store.WatchtowerSessionScope, 0, len(sessions)),
 		activeSessions:  make([]string, 0, len(sessions)),
 		changedSessions: make([]string, 0, len(sessions)),
 	}
 	for _, ts := range sessions {
-		keep, changed, activeWindowSwitched, collectErr := s.collectSession(ctx, ts)
+		result, collectErr := s.collectSession(ctx, ts)
 		if collectErr != nil {
 			slog.Warn("watchtower collect session failed", "session", ts.Name, "user", ts.user, "err", collectErr)
 		}
-		if !keep {
+		if !result.keep {
 			continue
 		}
 		summary.activeScopes = append(summary.activeScopes, store.WatchtowerSessionScope{
@@ -349,17 +376,19 @@ func (s *Service) collectSessionsProjection(ctx context.Context, sessions []tagg
 			SessionName: ts.Name,
 		})
 		summary.activeSessions = append(summary.activeSessions, ts.Name)
-		if changed {
+		if result.changed {
+			summary.captured[store.WatchtowerSessionScope{User: ts.user, SessionName: ts.Name}] = result.capturedUs
 			summary.changedSessions = append(summary.changedSessions, ts.Name)
 		}
-		if activeWindowSwitched {
+		if result.activeWindowSwitched {
 			summary.activeWindowChangedSessions = append(summary.activeWindowChangedSessions, ts.Name)
 		}
 	}
 	return summary
 }
 
-func (s *Service) persistActivityJournal(ctx context.Context, changedSessions []string) (int64, error) {
+func (s *Service) persistActivityJournal(ctx context.Context, summary collectSummary) (int64, error) {
+	changedSessions := summary.changedSessions
 	if len(changedSessions) == 0 {
 		return 0, nil
 	}
@@ -370,13 +399,17 @@ func (s *Service) persistActivityJournal(ctx context.Context, changedSessions []
 	}
 	now := time.Now().UTC()
 	for _, sessionName := range changedSessions {
+		kind := "activity"
+		if _, ok := summary.captured[store.WatchtowerSessionScope{SessionName: sessionName}]; !ok {
+			kind = "invalidate"
+		}
 		currentRev++
 		if _, err := s.store.InsertWatchtowerJournal(ctx, store.WatchtowerJournalWrite{
 			GlobalRev:  currentRev,
 			EntityType: keySession,
 			Session:    sessionName,
 			WindowIdx:  -1,
-			ChangeKind: "activity",
+			ChangeKind: kind,
 			ChangedAt:  now,
 		}); err != nil {
 			return 0, err
@@ -400,8 +433,31 @@ func (s *Service) publishCollectEvents(ctx context.Context, summary collectSumma
 	}
 
 	if len(summary.changedSessions) > 0 {
-		sessionPatches := s.buildSessionActivityPatches(ctx, summary.changedSessions)
-		inspectorPatches := s.buildInspectorActivityPatches(ctx, summary.changedSessions)
+		scopes := make([]store.WatchtowerSessionScope, 0, len(summary.captured))
+		for _, scope := range summary.activeScopes {
+			if _, changed := summary.captured[scope]; changed {
+				scopes = append(scopes, scope)
+			}
+		}
+		if len(scopes) == 0 {
+			return
+		}
+		sessionPatches := s.buildSessionActivityPatches(ctx, scopes)
+		inspectorPatches := s.buildInspectorActivityPatches(ctx, scopes)
+		// Structural hints may arrive after a newer live response. Preserve when
+		// the collector actually read each account, independent of publication.
+		for _, batch := range [][]map[string]any{sessionPatches, inspectorPatches} {
+			for _, patch := range batch {
+				user, _ := patch["user"].(string)
+				name, _ := patch["name"].(string)
+				if name == "" {
+					name, _ = patch[keySession].(string)
+				}
+				if us := summary.captured[store.WatchtowerSessionScope{User: user, SessionName: name}]; us > 0 {
+					patch["capturedUs"] = us
+				}
+			}
+		}
 		s.options.Publish(events.TypeTmuxSessions, map[string]any{
 			keyAction:          "activity",
 			keySessions:        summary.changedSessions,
@@ -427,18 +483,18 @@ func (s *Service) publishCollectEvents(ctx context.Context, summary collectSumma
 	}
 }
 
-func (s *Service) buildSessionActivityPatches(ctx context.Context, sessionNames []string) []map[string]any {
+func (s *Service) buildSessionActivityPatches(ctx context.Context, sessionNames []store.WatchtowerSessionScope) []map[string]any {
 	if s == nil || s.store == nil || len(sessionNames) == 0 {
 		return nil
 	}
 
 	patches := make([]map[string]any, 0, len(sessionNames))
 	for _, name := range sessionNames {
-		sessionName := strings.TrimSpace(name)
+		sessionName := strings.TrimSpace(name.SessionName)
 		if sessionName == "" {
 			continue
 		}
-		row, err := s.store.GetWatchtowerSession(ctx, sessionName)
+		row, err := s.store.GetWatchtowerSessionForUser(ctx, name.User, sessionName)
 		if err != nil {
 			slog.Warn("watchtower session patch build failed", "session", sessionName, "err", err)
 			continue
@@ -448,28 +504,28 @@ func (s *Service) buildSessionActivityPatches(ctx context.Context, sessionNames 
 	return patches
 }
 
-func (s *Service) buildInspectorActivityPatches(ctx context.Context, sessionNames []string) []map[string]any {
+func (s *Service) buildInspectorActivityPatches(ctx context.Context, sessionNames []store.WatchtowerSessionScope) []map[string]any {
 	if s == nil || s.store == nil || len(sessionNames) == 0 {
 		return nil
 	}
 
 	patches := make([]map[string]any, 0, len(sessionNames))
 	for _, name := range sessionNames {
-		sessionName := strings.TrimSpace(name)
+		sessionName := strings.TrimSpace(name.SessionName)
 		if sessionName == "" {
 			continue
 		}
-		windows, winErr := s.store.ListWatchtowerWindows(ctx, sessionName)
+		windows, winErr := s.store.ListWatchtowerWindowsForUser(ctx, name.User, sessionName)
 		if winErr != nil {
 			slog.Warn("watchtower inspector patch windows build failed", "session", sessionName, "err", winErr)
 			continue
 		}
-		panes, paneErr := s.store.ListWatchtowerPanes(ctx, sessionName)
+		panes, paneErr := s.store.ListWatchtowerPanesForUser(ctx, name.User, sessionName)
 		if paneErr != nil {
 			slog.Warn("watchtower inspector patch panes build failed", "session", sessionName, "err", paneErr)
 			continue
 		}
-		managed, managedErr := s.store.ListManagedTmuxWindowsBySession(ctx, sessionName)
+		managed, managedErr := s.store.ListManagedTmuxWindowsBySessionForUser(ctx, name.User, sessionName)
 		if managedErr != nil {
 			slog.Warn("watchtower inspector patch managed windows build failed", "session", sessionName, "err", managedErr)
 			managed = nil
@@ -479,20 +535,24 @@ func (s *Service) buildInspectorActivityPatches(ctx context.Context, sessionName
 	return patches
 }
 
-// collectSession returns (keep, changed, activeWindowSwitched, err).
-func (s *Service) collectSession(ctx context.Context, ts taggedSession) (bool, bool, bool, error) {
+type sessionResult struct {
+	keep, changed, activeWindowSwitched bool
+	capturedUs                          int64
+}
+
+func (s *Service) collectSession(ctx context.Context, ts taggedSession) (sessionResult, error) {
 	state, keep, err := s.prepareCollectSessionState(ctx, ts)
-	if err != nil {
-		return keep, false, false, err
+	result := sessionResult{keep: keep}
+	if err != nil || !keep {
+		return result, err
 	}
-	if !keep {
-		return false, false, false, nil
+	changed, err := state.collect()
+	if err == nil {
+		result.changed = changed
+		result.activeWindowSwitched = state.activeWindowSwitched
+		result.capturedUs = state.now.UnixMicro()
 	}
-	sessionChanged, err := state.collect()
-	if err != nil {
-		return true, false, false, err
-	}
-	return true, sessionChanged, state.activeWindowSwitched, nil
+	return result, err
 }
 
 func (s *Service) currentGlobalRev(ctx context.Context) (int64, error) {

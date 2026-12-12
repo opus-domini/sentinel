@@ -195,11 +195,11 @@ func TestCollectMultiUserPaneIDNamespacing(t *testing.T) {
 		user:   "alice",
 	}
 
-	keep, _, _, err := svc.collectSession(context.Background(), ts)
+	result, err := svc.collectSession(context.Background(), ts)
 	if err != nil {
 		t.Fatalf("collectSession: %v", err)
 	}
-	if !keep {
+	if !result.keep {
 		t.Fatal("collectSession returned keep=false")
 	}
 
@@ -283,7 +283,7 @@ func TestCollectMultiUserCapturePaneUsesRawID(t *testing.T) {
 		user:   "bob",
 	}
 
-	_, _, _, err := svc.collectSession(context.Background(), ts)
+	_, err := svc.collectSession(context.Background(), ts)
 	if err != nil {
 		t.Fatalf("collectSession: %v", err)
 	}
@@ -378,7 +378,7 @@ func TestListCollectSessionsServerNotRunning(t *testing.T) {
 	}
 
 	svc := New(st, fake, Options{})
-	tagged, proceed, err := svc.listCollectSessions(context.Background())
+	tagged, _, proceed, err := svc.listCollectSessions(context.Background())
 	if err != nil {
 		t.Fatalf("listCollectSessions: %v", err)
 	}
@@ -511,11 +511,11 @@ func TestCollectMultiUserSameSessionNameIsolated(t *testing.T) {
 		user:    "alice",
 	}
 
-	if keep, _, _, err := svc.collectSession(ctx, defaultTS); err != nil || !keep {
-		t.Fatalf("collectSession default: keep=%v err=%v", keep, err)
+	if result, err := svc.collectSession(ctx, defaultTS); err != nil || !result.keep {
+		t.Fatalf("collectSession default: keep=%v err=%v", result.keep, err)
 	}
-	if keep, _, _, err := svc.collectSession(ctx, aliceTS); err != nil || !keep {
-		t.Fatalf("collectSession alice: keep=%v err=%v", keep, err)
+	if result, err := svc.collectSession(ctx, aliceTS); err != nil || !result.keep {
+		t.Fatalf("collectSession alice: keep=%v err=%v", result.keep, err)
 	}
 
 	defaultRow, err := st.GetWatchtowerSessionForUser(ctx, "", testDevSession)

@@ -67,15 +67,15 @@ type OpsLogStreamer interface {
 type presenceRepo interface {
 	UpsertWatchtowerPresence(ctx context.Context, row store.WatchtowerPresenceWrite) error
 	WatchtowerGlobalRevision(ctx context.Context) (int64, error)
-	MarkWatchtowerPaneSeen(ctx context.Context, sessionName, paneID string) (bool, error)
-	MarkWatchtowerWindowSeen(ctx context.Context, sessionName string, windowIndex int) (bool, error)
+	MarkWatchtowerPaneSeen(ctx context.Context, user, sessionName, paneID string) (bool, error)
+	MarkWatchtowerWindowSeen(ctx context.Context, user, sessionName string, windowIndex int) (bool, error)
 }
 
 // seenRepo covers session-level seen marks and activity patches.
 type seenRepo interface {
-	MarkWatchtowerSessionSeen(ctx context.Context, sessionName string) (bool, error)
-	GetWatchtowerSessionActivityPatch(ctx context.Context, sessionName string) (map[string]any, error)
-	GetWatchtowerInspectorPatch(ctx context.Context, sessionName string) (map[string]any, error)
+	MarkWatchtowerSessionSeen(ctx context.Context, user, sessionName string) (bool, error)
+	GetWatchtowerSessionActivityPatch(ctx context.Context, user, sessionName string) (map[string]any, error)
+	GetWatchtowerInspectorPatch(ctx context.Context, user, sessionName string) (map[string]any, error)
 }
 
 // uiStore is the subset of store.Store used by the ui package.
@@ -494,6 +494,13 @@ func (h *Handler) handleEventsClientMessage(parent context.Context, payload []by
 	}
 }
 
+func (h *Handler) eventSessionUser(session string) string {
+	if h.sessionUserLookup == nil {
+		return ""
+	}
+	return h.sessionUserLookup(strings.TrimSpace(session))
+}
+
 func (h *Handler) handleEventsPresenceClientMessage(parent context.Context, payload []byte) {
 	if h == nil || h.store == nil || len(payload) == 0 {
 		return
@@ -515,6 +522,7 @@ func (h *Handler) handleEventsPresenceClientMessage(parent context.Context, payl
 	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
 	defer cancel()
 	if _, err := watchtower.RecordPresence(ctx, h.store, watchtower.PresenceInput{
+		User:        h.eventSessionUser(msg.Session),
 		TerminalID:  msg.TerminalID,
 		SessionName: msg.Session,
 		WindowIndex: msg.WindowIdx,
@@ -547,6 +555,7 @@ func (h *Handler) handleEventsSeenClientMessage(parent context.Context, payload 
 		}
 	}
 	result, err := watchtower.MarkSeen(ctx, h.store, publish, watchtower.MarkSeenInput{
+		User:        h.eventSessionUser(msg.Session),
 		Session:     msg.Session,
 		Scope:       msg.Scope,
 		WindowIndex: msg.WindowIdx,

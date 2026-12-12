@@ -84,9 +84,9 @@ func TestManagedTmuxWindowForIndexReturnsManagedRow(t *testing.T) {
 		t.Fatalf("CreateManagedTmuxWindow: %v", err)
 	}
 
-	row, ok, err := h.managedTmuxWindowForIndex(ctx, "dev", 0)
+	row, ok, err := h.managedTmuxWindowForID(ctx, "dev", "@10")
 	if err != nil {
-		t.Fatalf("managedTmuxWindowForIndex: %v", err)
+		t.Fatalf("managedTmuxWindowForID: %v", err)
 	}
 	if !ok {
 		t.Fatal("ok = false, want managed window found")
@@ -335,7 +335,9 @@ func TestRunOpsRunbookSuccessWithParameters(t *testing.T) {
 func TestListSessionsFromProjection(t *testing.T) {
 	t.Parallel()
 
-	h, st := newTestHandler(t, &mockTmux{})
+	h, st := newTestHandler(t, &mockTmux{listSessionsFn: func(context.Context) ([]tmux.Session, error) {
+		return nil, &tmux.Error{Kind: tmux.ErrKindCommandFailed}
+	}})
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Second)
 	if err := st.UpsertWatchtowerSession(ctx, store.WatchtowerSessionWrite{
@@ -504,7 +506,7 @@ func TestReorderHandlersRejectBadInput(t *testing.T) {
 		t.Parallel()
 		h, _ := newTestHandler(t, &mockTmux{})
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPatch, "/api/tmux/sessions/bad/windows/order", strings.NewReader(`{"windowIds":["@1"]}`))
+		r := httptest.NewRequest(http.MethodPatch, "/api/tmux/sessions/bad/windows/order", strings.NewReader(`{"sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","windowIds":["@1"]}`))
 		r.SetPathValue("session", "bad name")
 		h.reorderWindows(w, r)
 		if w.Code != http.StatusBadRequest {
@@ -516,7 +518,7 @@ func TestReorderHandlersRejectBadInput(t *testing.T) {
 		t.Parallel()
 		h, _ := newTestHandler(t, &mockTmux{})
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPatch, "/api/tmux/sessions/dev/windows/order", strings.NewReader(`{"windowIds":[]}`))
+		r := httptest.NewRequest(http.MethodPatch, "/api/tmux/sessions/dev/windows/order", strings.NewReader(`{"sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","windowIds":[]}`))
 		r.SetPathValue("session", "dev")
 		h.reorderWindows(w, r)
 		if w.Code != http.StatusBadRequest {
@@ -533,7 +535,7 @@ func TestReorderHandlersRejectBadInput(t *testing.T) {
 		}
 		h, _ := newTestHandler(t, tm)
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPatch, "/api/tmux/sessions/dev/windows/order", strings.NewReader(`{"windowIds":["@1"]}`))
+		r := httptest.NewRequest(http.MethodPatch, "/api/tmux/sessions/dev/windows/order", strings.NewReader(`{"sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","windowIds":["@1"]}`))
 		r.SetPathValue("session", "dev")
 		h.reorderWindows(w, r)
 		if w.Code != http.StatusConflict {
@@ -550,7 +552,7 @@ func TestReorderHandlersRejectBadInput(t *testing.T) {
 		}
 		h, _ := newTestHandler(t, tm)
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPatch, "/api/tmux/sessions/dev/windows/order", strings.NewReader(`{"windowIds":["@1"]}`))
+		r := httptest.NewRequest(http.MethodPatch, "/api/tmux/sessions/dev/windows/order", strings.NewReader(`{"sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","windowIds":["@1"]}`))
 		r.SetPathValue("session", "dev")
 		h.reorderWindows(w, r)
 		if w.Code == http.StatusNoContent {

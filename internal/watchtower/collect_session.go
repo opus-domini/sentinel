@@ -116,7 +116,7 @@ func (s *Service) prepareCollectSessionState(ctx context.Context, ts taggedSessi
 	if err != nil {
 		return nil, true, err
 	}
-	if err := s.reconcileManagedTmuxWindowsForUser(ctx, ts.user, name, windows); err != nil {
+	if _, err := ReconcileManagedWindows(ctx, s.store, ts.user, name, windows); err != nil {
 		return nil, true, err
 	}
 
@@ -229,6 +229,9 @@ func (c *collectSessionState) collectPane(pane tmux.Pane) {
 	c.paneIDs = append(c.paneIDs, qualifiedID)
 
 	prev, hadPrev := c.existingPaneByID[qualifiedID]
+	if !hadPrev || prev.Active != pane.Active || prev.Title != pane.Title || prev.WindowIndex != pane.WindowIndex || prev.PaneIndex != pane.PaneIndex {
+		c.anyPaneChanged = true
+	}
 	tail := c.capturePaneTail(rawPaneID, prev, hadPrev)
 	revision := c.computePaneRevision(qualifiedID, prev, hadPrev, tail)
 
@@ -349,7 +352,7 @@ func (c *collectSessionState) collectWindows() {
 			windowRev = prev.Rev
 		}
 		windowChanged := !hadPrev ||
-			prev.Name != win.Name ||
+			prev.TmuxWindowID != win.ID || prev.Name != win.Name ||
 			prev.Active != win.Active ||
 			prev.Layout != win.Layout ||
 			prev.UnreadPanes != unread ||
@@ -420,7 +423,7 @@ func (c *collectSessionState) persistProjection() (bool, error) {
 			User:              c.user,
 			SessionName:       c.name,
 			Attached:          c.sess.Attached,
-			Windows:           c.sess.Windows,
+			Windows:           len(c.windows),
 			Panes:             len(c.panes),
 			ActivityAt:        c.sess.ActivityAt.UTC(),
 			LastPreview:       c.bestPreview,
@@ -446,7 +449,7 @@ func (c *collectSessionState) sessionProjectionChanged() bool {
 	checks := []bool{
 		!c.hasExistingSession,
 		c.existingSession.Attached != c.sess.Attached,
-		c.existingSession.Windows != c.sess.Windows,
+		c.existingSession.Windows != len(c.windows),
 		c.existingSession.Panes != len(c.panes),
 		c.existingSession.UnreadWindows != c.unreadWindows,
 		c.existingSession.UnreadPanes != c.unreadPanes,

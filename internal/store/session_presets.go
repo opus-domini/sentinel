@@ -131,6 +131,12 @@ func (s *Store) DeleteSessionPreset(ctx context.Context, name string) error {
 	return requireAffectedRow(result, err)
 }
 
+// DeleteSessionPresetForUser removes a matching pin when its owner kills a session.
+func (s *Store) DeleteSessionPresetForUser(ctx context.Context, user, name string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM session_presets WHERE name = ? AND user = ?`, name, user)
+	return err
+}
+
 // MarkSessionPresetLaunched marks session preset launched.
 func (s *Store) MarkSessionPresetLaunched(ctx context.Context, name string) error {
 	name = strings.TrimSpace(name)

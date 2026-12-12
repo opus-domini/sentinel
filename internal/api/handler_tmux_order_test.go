@@ -121,7 +121,7 @@ func TestReorderWindowsHandler(t *testing.T) {
 
 		listCalls := 0
 		var reordered []string
-		var restoredIndex int
+		var restoredID string
 		restoredSelected := false
 		h.tmux = &mockTmux{
 			listWindowsFn: func(_ context.Context, session string) ([]tmux.Window, error) {
@@ -131,15 +131,15 @@ func TestReorderWindowsHandler(t *testing.T) {
 				listCalls++
 				if listCalls == 1 {
 					return []tmux.Window{
-						{Session: sessionName, ID: "@1", Index: 0, Name: "claude", Active: true, Panes: 1},
-						{Session: sessionName, ID: "@2", Index: 1, Name: "shell", Active: false, Panes: 1},
-						{Session: sessionName, ID: "@3", Index: 2, Name: "runner", Active: false, Panes: 1},
+						{Session: sessionName, Runtime: "1/1/$1", ID: "@1", Index: 0, Name: "claude", Active: true, Panes: 1},
+						{Session: sessionName, Runtime: "1/1/$1", ID: "@2", Index: 1, Name: "shell", Active: false, Panes: 1},
+						{Session: sessionName, Runtime: "1/1/$1", ID: "@3", Index: 2, Name: "runner", Active: false, Panes: 1},
 					}, nil
 				}
 				return []tmux.Window{
-					{Session: sessionName, ID: "@2", Index: 0, Name: "shell", Active: true, Panes: 1},
-					{Session: sessionName, ID: "@3", Index: 1, Name: "runner", Active: false, Panes: 1},
-					{Session: sessionName, ID: "@1", Index: 2, Name: "claude", Active: false, Panes: 1},
+					{Session: sessionName, Runtime: "1/1/$1", ID: "@2", Index: 0, Name: "shell", Active: true, Panes: 1},
+					{Session: sessionName, Runtime: "1/1/$1", ID: "@3", Index: 1, Name: "runner", Active: false, Panes: 1},
+					{Session: sessionName, Runtime: "1/1/$1", ID: "@1", Index: 2, Name: "claude", Active: false, Panes: 1},
 				}, nil
 			},
 			reorderWindowsFn: func(_ context.Context, session string, orderedWindowIDs []string) error {
@@ -149,18 +149,19 @@ func TestReorderWindowsHandler(t *testing.T) {
 				reordered = append([]string{}, orderedWindowIDs...)
 				return nil
 			},
-			selectWindowFn: func(_ context.Context, session string, index int) error {
+			selectWindowFn: func(_ context.Context, window tmux.Window) error {
+				session := window.Session
 				if session != sessionName {
 					t.Fatalf("SelectWindow session = %q, want %s", session, sessionName)
 				}
-				restoredIndex = index
+				restoredID = window.ID
 				restoredSelected = true
 				return nil
 			},
 		}
 
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPatch, "/api/tmux/sessions/"+sessionName+"/windows/order", strings.NewReader(`{"windowIds":["@2","@3","@1"]}`))
+		r := httptest.NewRequest(http.MethodPatch, "/api/tmux/sessions/"+sessionName+"/windows/order", strings.NewReader(`{"sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","windowIds":["@2","@3","@1"]}`))
 		r.SetPathValue("session", sessionName)
 
 		h.reorderWindows(w, r)
@@ -171,8 +172,8 @@ func TestReorderWindowsHandler(t *testing.T) {
 		if !reflect.DeepEqual(reordered, []string{"@2", "@3", "@1"}) {
 			t.Fatalf("reordered ids = %#v", reordered)
 		}
-		if !restoredSelected || restoredIndex != 2 {
-			t.Fatalf("restored active window = %v index=%d, want index 2", restoredSelected, restoredIndex)
+		if !restoredSelected || restoredID != "@1" {
+			t.Fatalf("restored active window = %v id=%s, want @1", restoredSelected, restoredID)
 		}
 
 		rows, err := st.ListManagedTmuxWindowsBySession(ctx, sessionName)
@@ -210,8 +211,8 @@ func TestReorderWindowsHandler(t *testing.T) {
 					t.Fatalf("ListWindows session = %q, want dev", session)
 				}
 				return []tmux.Window{
-					{Session: "dev", ID: "@1", Index: 0, Name: "claude", Active: true, Panes: 1},
-					{Session: "dev", ID: "@2", Index: 1, Name: "shell", Active: false, Panes: 1},
+					{Session: "dev", Runtime: "1/1/$1", ID: "@1", Index: 0, Name: "claude", Active: true, Panes: 1},
+					{Session: "dev", Runtime: "1/1/$1", ID: "@2", Index: 1, Name: "shell", Active: false, Panes: 1},
 				}, nil
 			},
 			reorderWindowsFn: func(_ context.Context, _ string, _ []string) error {
@@ -221,7 +222,7 @@ func TestReorderWindowsHandler(t *testing.T) {
 		})
 
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPatch, "/api/tmux/sessions/dev/windows/order", strings.NewReader(`{"windowIds":["@1","@3"]}`))
+		r := httptest.NewRequest(http.MethodPatch, "/api/tmux/sessions/dev/windows/order", strings.NewReader(`{"sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","windowIds":["@1","@3"]}`))
 		r.SetPathValue("session", "dev")
 
 		h.reorderWindows(w, r)

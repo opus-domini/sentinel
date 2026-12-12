@@ -19,7 +19,7 @@ WS auth uses the same HttpOnly cookie (`sentinel_auth`) as HTTP requests. No tok
 
 Server -> client:
 
-- Initial JSON status message (`type: "status"`, `state: "attached"`, ids)
+- Initial JSON status message with `type: "status"`, `state: "attached"` and the matching `session`. Only this frame completes the handshake. An open socket alone keeps the input gate closed. Deactivating a tab cancels its handshake and pending retries.
 - Binary frames with terminal output
 
 Client -> server:
@@ -132,6 +132,9 @@ Seen ack response (`type: tmux.seen.ack`) includes `acked`, `globalRev`, and opt
 
 ## Reconciliation Strategy
 
-- Primary sync: WS events.
-- Gap/reconnect fallback: reload the relevant HTTP resource.
-- Full fallback polling is used only when events WS is disconnected.
+- The browser applies matched activity metadata only. A seen receipt never changes membership, positions, titles or selection.
+- Session, window and pane commands can carry an optional `operationId`. The origin reconciles from the HTTP result and recognizes its own event echoes. Other views reconcile external actions. A fresh structural hint is checked against the live pair before input resumes, including while the first read is in flight.
+- Watchtower patches include the account and, on collection, `capturedUs` in microseconds. Older activity cannot override newer live membership. Ambiguous session names trigger an `ambiguous` invalidation instead of a mixed projection. A journal entry with `changeKind` set to `invalidate` requires a live refresh.
+- Seen and presence messages use the raw pane ID. The server derives the session owner and scopes stored revisions and unread counts to that account.
+- Watchtower publishes `tmux.sessions.updated` with action `removed` when a reachable account loses a session, including the final session. A slow subscriber is disconnected on overflow so the client can resubscribe.
+- Any event sequence gap, reconnection or visible resume triggers live reconciliation and delta recovery from the applied revision. Work arriving during recovery gets a trailing pass. Polling is limited to a disconnected events channel.

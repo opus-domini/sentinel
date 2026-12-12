@@ -56,34 +56,23 @@ func (h *Handler) listManagedTmuxWindows(ctx context.Context, session string) ([
 	if h.repo == nil {
 		return nil, nil
 	}
-	return h.repo.ListManagedTmuxWindowsBySession(ctx, session)
+	return h.repo.ListManagedTmuxWindowsBySessionForUser(ctx, h.sessions.User(session), session)
 }
 
 func (h *Handler) reconcileManagedTmuxWindows(ctx context.Context, session string, liveWindows []tmux.Window) ([]store.ManagedTmuxWindow, error) {
 	if h.repo == nil {
 		return nil, nil
 	}
-	return watchtower.ReconcileManagedWindows(ctx, h.repo, session, liveWindows)
+	return watchtower.ReconcileManagedWindows(ctx, h.repo, h.sessions.User(session), session, liveWindows)
 }
 
-func (h *Handler) managedTmuxWindowForIndex(ctx context.Context, session string, index int) (store.ManagedTmuxWindow, bool, error) {
-	liveWindows, err := h.tmuxForSession(ctx, session).ListWindows(ctx, session)
+func (h *Handler) managedTmuxWindowForID(ctx context.Context, session, id string) (store.ManagedTmuxWindow, bool, error) {
+	rows, err := h.listManagedTmuxWindows(ctx, session)
 	if err != nil {
 		return store.ManagedTmuxWindow{}, false, err
 	}
-	managedRows, err := h.reconcileManagedTmuxWindows(ctx, session, liveWindows)
-	if err != nil {
-		return store.ManagedTmuxWindow{}, false, err
-	}
-	managedByRuntime := store.ManagedWindowsByRuntime(managedRows)
-	for _, window := range liveWindows {
-		if window.Index != index {
-			continue
-		}
-		row, ok := managedByRuntime[strings.TrimSpace(window.ID)]
-		return row, ok, nil
-	}
-	return store.ManagedTmuxWindow{}, false, nil
+	row, ok := store.ManagedWindowsByRuntime(rows)[id]
+	return row, ok, nil
 }
 
 func (h *Handler) syncManagedTmuxWindowOrder(ctx context.Context, session string, liveWindows []tmux.Window) error {

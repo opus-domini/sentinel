@@ -19,9 +19,9 @@ type upsertCountingRepo struct {
 	upserts atomic.Int64
 }
 
-func (r *upsertCountingRepo) UpsertSession(ctx context.Context, name, hash, content string) error {
+func (r *upsertCountingRepo) UpsertSessionForUser(ctx context.Context, user, name, hash, content string) error {
 	r.upserts.Add(1)
-	return r.handlerRepo.UpsertSession(ctx, name, hash, content)
+	return r.handlerRepo.UpsertSessionForUser(ctx, user, name, hash, content)
 }
 
 func listSessionsOK(t *testing.T, h *Handler) map[string]any {
@@ -44,7 +44,7 @@ func TestListSessionsDoesNotRewriteStoredSessionMeta(t *testing.T) {
 		now := time.Now().UTC().Truncate(time.Second)
 		h, st := newTestHandler(t, &mockTmux{
 			listSessionsFn: func(_ context.Context) ([]tmux.Session, error) {
-				return nil, &tmux.Error{Kind: tmux.ErrKindServerNotRunning}
+				return []tmux.Session{{Name: sessionName, Windows: 1, CreatedAt: now}}, nil
 			},
 		})
 		if err := st.UpsertSession(ctx, sessionName, "h-fixed", "legacy"); err != nil {

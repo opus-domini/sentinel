@@ -2,6 +2,7 @@
   - [Home](/)
   - [Getting Started](/guide/getting-started.md)
   - [Architecture](/guide/architecture.md)
+  - [Decisions (ADRs)](/adr/)
   - [Security Model](/guide/security.md)
 - Daily Workflow
   - [Now](/features/now.md)

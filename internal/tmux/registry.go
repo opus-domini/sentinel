@@ -51,7 +51,10 @@ func (r *SessionRegistry) Load(ctx context.Context, extraUsers map[string]string
 		}
 	}
 	for session, user := range extraUsers {
-		r.storeInMemory(session, user)
+		// A pinned preset cannot take a name from a persisted owner.
+		if r.User(session) == "" {
+			r.storeInMemory(session, user)
+		}
 	}
 }
 
@@ -98,6 +101,34 @@ func (r *SessionRegistry) KnownUsers() []string {
 	}
 	sort.Strings(users)
 	return users
+}
+
+// OtherSessionNames reserves names already routed to a different account
+// and live names seen outside Sentinel. Probe each other server only once.
+func (r *SessionRegistry) OtherSessionNames(ctx context.Context, user string, list func(context.Context, string) ([]Session, error)) (map[string]bool, error) {
+	names := make(map[string]bool)
+	if r != nil {
+		r.users.Range(func(key, _ any) bool {
+			name := key.(string)
+			if owner := r.User(name); owner != "" && owner != user {
+				names[name] = true
+			}
+			return true
+		})
+	}
+	for _, other := range append([]string{""}, r.KnownUsers()...) {
+		if other == user {
+			continue
+		}
+		sessions, err := list(ctx, other)
+		if err != nil {
+			return nil, err
+		}
+		for _, session := range sessions {
+			names[session.Name] = true
+		}
+	}
+	return names, nil
 }
 
 // Register authorizes and records the OS account that owns session both in
