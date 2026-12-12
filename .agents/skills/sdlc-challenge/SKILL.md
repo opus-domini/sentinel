@@ -3,7 +3,7 @@ name: sdlc-challenge
 description: Runs a bounded, strictly read-only adversarial review and consensus session on pre-implementation One-Way Door decisions (specs, research comparisons, architecture plans, or ADRs) and distills a compact Decision Block into existing artifacts. Distinct from post-implementation sdlc-review.
 metadata:
   author: faber
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # SDLC Challenge
@@ -29,7 +29,7 @@ Invoke `sdlc-challenge` only when the decision justifies adversarial overhead:
 When invoking this skill:
 
 - read `AGENTS.md`, `.faber.json` (when present), `specs/README.md`, and the target artifact (`spec.md`, `research.md`, `plan.md`, ADR draft, or problem statement);
-- write the final Decision Block in the target language configured in `AGENTS.md` (`Language & Conventions`) and `.faber.json` (`project.specs_lang` for `specs/`, `project.docs_lang` for `docs/adr/`; default `en`);
+- write the final Decision Block in the target language configured in `AGENTS.md` (`Language & Conventions`) and `.faber.json` (`project.specs_lang` for `specs/`, `project.docs_lang` for ADRs; default `en`);
 - apply the highest honest tier available in your current agent runtime (below) without pretending shared-context roleplay is independent multi-agent consensus;
 - keep the process bounded (never open-ended back-and-forth);
 - surface residual dissent honestly when trade-offs require a human tie-break;
@@ -67,7 +67,7 @@ When only a single active session is available:
 
 ## Distillation Contract (Decision Block)
 
-Persist outcomes **only** by distilling the block below into the existing canonical slots (`spec.md` Sections 9-10, `research.md` Sections 5 and 7, `plan.md` Section 2, or `docs/adr/NNNN-slug.md` Sections 3-4). Never commit transcripts or `debate.md` to `specs/`.
+Persist outcomes **only** by distilling the block below into the existing canonical slots (`spec.md` Sections 9-10, `research.md` Sections 5 and 7, `plan.md` Section 2, or ADR Sections 3-4). Locate the ADR directory via the `<!-- adr -->` link in `docs/_sidebar.md`. Never commit transcripts or `debate.md` to `specs/`.
 
 ```markdown
 ### Adversarial Consensus Summary
@@ -83,4 +83,4 @@ Persist outcomes **only** by distilling the block below into the existing canoni
 
 ## Final Response
 
-Return the Isolation Tier used, the compact Decision Block, the recommended canonical destination (`spec.md`, `research.md`, `plan.md`, or `docs/adr/`), and explicit confirmation that no product code, `specs/`, `docs/`, or commits were modified.
+Return the Isolation Tier used, the compact Decision Block, the recommended canonical destination (`spec.md`, `research.md`, `plan.md`, or an ADR), and explicit confirmation that no product code, `specs/`, `docs/`, or commits were modified.

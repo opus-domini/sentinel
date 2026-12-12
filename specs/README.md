@@ -37,6 +37,6 @@ This `README.md` defines **where and how artifacts are organized**. Content and 
 - [`sdlc-plan`](../.agents/skills/sdlc-plan/SKILL.md) -> `plan.md`
 - [`sdlc-implement`](../.agents/skills/sdlc-implement/SKILL.md) -> milestone execution and `plan.md` updates
 - [`sdlc-review`](../.agents/skills/sdlc-review/SKILL.md) -> `review.md`
-- [`sdlc-docs`](../.agents/skills/sdlc-docs/SKILL.md) -> living docs distillation in `docs/` and `docs/adr/`
+- [`sdlc-docs`](../.agents/skills/sdlc-docs/SKILL.md) -> living documentation in `docs/`, including the ADR catalog marked `<!-- adr -->` in `docs/_sidebar.md`
 - [`sdlc-preview`](../.agents/skills/sdlc-preview/SKILL.md) -> *(optional, read-only)* disposable offline HTML visual preview in `.work/tmp/previews/` before Gate #1/#2 (with mandatory Sync-Back)
-- [`sdlc-challenge`](../.agents/skills/sdlc-challenge/SKILL.md) -> *(optional, read-only)* bounded adversarial consensus check on pre-implementation One-Way Doors distilled into existing `specs/` or `docs/adr/` slots
+- [`sdlc-challenge`](../.agents/skills/sdlc-challenge/SKILL.md) -> *(optional, read-only)* bounded adversarial consensus check on pre-implementation One-Way Doors distilled into existing `specs/` records or ADRs

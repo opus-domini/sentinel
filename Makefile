@@ -201,7 +201,7 @@ vuln: check-go ## Run vulnerability scanner
 docs-check: check-go ## Validate docs navigation, file references, and sidebar contract
 	$(DOCS_CHECK) --self-test
 	$(DOCS_CHECK)
-	$(GOCMD) test -v ./internal/contract -run '^TestDocsSidebar$$'
+	GOCMD="$(GOCMD)" ./scripts/go-test-nonempty.sh TestDocsSidebar -count=1 -run '^TestDocsSidebar$$' ./internal/contract
 
 .PHONY: docs-showcase
 docs-showcase: ## Capture the isolated Orbital Station documentation showcase
