@@ -30,7 +30,7 @@ describe('shouldRefreshSessionsFromEvent', () => {
       hasUnknownSession: true,
     })
 
-    expect(decision).toEqual({ refresh: true, minGapMs: 20_000 })
+    expect(decision).toEqual({ refresh: true })
   })
 
   it('refreshes when activity patches are for unknown sessions only', () => {
@@ -40,7 +40,7 @@ describe('shouldRefreshSessionsFromEvent', () => {
       hasUnknownSession: true,
     })
 
-    expect(decision).toEqual({ refresh: true, minGapMs: 20_000 })
+    expect(decision).toEqual({ refresh: true })
   })
 
   it('treats seen like activity for refresh decisions', () => {

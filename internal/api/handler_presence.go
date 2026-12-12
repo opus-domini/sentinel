@@ -35,6 +35,7 @@ func (h *Handler) setTmuxPresence(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	expiresAt, err := watchtower.RecordPresence(ctx, h.repo, watchtower.PresenceInput{
+		User:        h.sessions.User(req.SessionName),
 		TerminalID:  req.TerminalID,
 		SessionName: req.SessionName,
 		WindowIndex: req.WindowIndex,
@@ -83,9 +84,40 @@ func (h *Handler) activityDelta(w http.ResponseWriter, r *http.Request) {
 		changes = changes[:limit]
 	}
 
-	globalRev, _ := h.repo.WatchtowerGlobalRevision(ctx)
+	globalRev, err := h.repo.WatchtowerGlobalRevision(ctx)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "STORE_ERROR", "failed to read activity revision", nil)
+		return
+	}
+	// A pruned prefix or reset cursor also needs a fresh live snapshot.
+	cursor := since
+	for _, change := range changes {
+		if change.GlobalRev > cursor+1 {
+			overflow = true
+		}
+		cursor = change.GlobalRev
+	}
+	if cursor != globalRev {
+		overflow = true
+	}
 	sessionNames := extractChangedSessionNames(changes)
-	sessionPatches, inspectorPatches := watchtower.CollectActivityPatches(ctx, h.repo, sessionNames)
+	scopes := make([]store.WatchtowerSessionScope, 0, len(sessionNames))
+	// The journal has no user column. Ambiguity or removal invalidates
+	// membership without consulting a replacement under the old name.
+	invalidated := false
+	for _, change := range changes {
+		if change.ChangeKind == "invalidate" {
+			invalidated = true
+			overflow = true
+			break
+		}
+	}
+	if !invalidated {
+		for _, name := range sessionNames {
+			scopes = append(scopes, store.WatchtowerSessionScope{SessionName: name, User: h.sessions.User(name)})
+		}
+	}
+	sessionPatches, inspectorPatches := watchtower.CollectActivityPatches(ctx, h.repo, scopes)
 	response := map[string]any{
 		"since":      since,
 		"limit":      limit,

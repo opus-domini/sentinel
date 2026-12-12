@@ -88,7 +88,7 @@ func TestBuildSessionActivityPatches(t *testing.T) {
 	}
 
 	svc := New(st, fakeTmux{}, Options{})
-	patches := svc.buildSessionActivityPatches(ctx, []string{" ", "missing", " " + testDevSession + " "})
+	patches := svc.buildSessionActivityPatches(ctx, []store.WatchtowerSessionScope{{SessionName: " "}, {SessionName: "missing"}, {SessionName: " " + testDevSession + " "}})
 	if len(patches) != 1 {
 		t.Fatalf("buildSessionActivityPatches len = %d, want 1", len(patches))
 	}
@@ -168,7 +168,7 @@ func TestBuildInspectorActivityPatches(t *testing.T) {
 	}
 
 	svc := New(st, fakeTmux{}, Options{})
-	patches := svc.buildInspectorActivityPatches(ctx, []string{" ", testDevSession, "missing"})
+	patches := svc.buildInspectorActivityPatches(ctx, []store.WatchtowerSessionScope{{SessionName: " "}, {SessionName: testDevSession}, {SessionName: "missing"}})
 	if len(patches) != 2 {
 		t.Fatalf("buildInspectorActivityPatches len = %d, want 2", len(patches))
 	}
@@ -282,7 +282,7 @@ func TestReconcileManagedTmuxWindows(t *testing.T) {
 	}
 
 	svc := New(st, fakeTmux{}, Options{})
-	if err := svc.reconcileManagedTmuxWindows(ctx, testDevSession, []tmux.Window{
+	if _, err := ReconcileManagedWindows(ctx, svc.store, "", testDevSession, []tmux.Window{
 		{ID: "@1", Index: 2, Name: "main"},
 	}); err != nil {
 		t.Fatalf("reconcileManagedTmuxWindows: %v", err)
@@ -403,7 +403,7 @@ func TestListCollectSessions(t *testing.T) {
 			},
 		}, Options{})
 
-		tagged, proceed, err := svc.listCollectSessions(ctx)
+		tagged, _, proceed, err := svc.listCollectSessions(ctx)
 		if err != nil {
 			t.Fatalf("listCollectSessions: %v", err)
 		}
@@ -424,7 +424,7 @@ func TestListCollectSessions(t *testing.T) {
 			},
 		}, Options{})
 
-		if _, _, err := svc.listCollectSessions(ctx); err == nil {
+		if _, _, _, err := svc.listCollectSessions(ctx); err == nil {
 			t.Fatal("listCollectSessions expected error")
 		}
 	})

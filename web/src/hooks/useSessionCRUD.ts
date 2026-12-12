@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { isTmuxBinaryMissingMessage } from './tmuxTypes'
 import type { ConnectionState, Session, SessionsResponse } from '@/types'
 import type {
@@ -9,7 +9,7 @@ import type {
   TabsStateRef,
 } from './tmuxTypes'
 import { slugifyTmuxName } from '@/lib/tmuxName'
-import { createTmuxOperationId } from '@/lib/tmuxOperationId'
+import { createTmuxOperationId, isLocalTmuxOperation } from '@/lib/tmuxOperationId'
 import {
   mergePendingCreateSessions,
   upsertOptimisticAttachedSession,
@@ -26,7 +26,6 @@ type UseSessionCRUDOptions = {
   closeCurrentSocket: (reason: string) => void
   resetTerminal: () => void
   setConnection: (state: ConnectionState, detail: string) => void
-  connectionState: ConnectionState
   refreshInspector: (
     target: string,
     options?: { background?: boolean; force?: boolean },
@@ -35,21 +34,8 @@ type UseSessionCRUDOptions = {
   pushErrorToast: (title: string, message: string) => void
   pushSuccessToast: (title: string, message: string) => void
   pendingCreateSessionsRef: React.MutableRefObject<Map<string, string>>
-  pendingKillSessionsRef: React.MutableRefObject<Set<string>>
   refreshSessionPresets: () => Promise<void> | void
 }
-
-type PendingSessionCreateOperation = {
-  operationId: string
-  sessionName: string
-  optimisticSessionName: string | null
-  previousActiveSession: string
-  eventSeen: boolean
-  converged: boolean
-  timeoutId: number | null
-}
-
-const sessionCreateConvergenceTimeoutMs = 4_000
 
 export function useSessionCRUD(options: UseSessionCRUDOptions) {
   const {
@@ -63,648 +49,305 @@ export function useSessionCRUD(options: UseSessionCRUDOptions) {
     closeCurrentSocket,
     resetTerminal,
     setConnection,
-    connectionState,
     refreshInspector,
     clearPendingInspectorSessionState,
     pushErrorToast,
     pushSuccessToast,
     pendingCreateSessionsRef,
-    pendingKillSessionsRef,
     refreshSessionPresets,
   } = options
 
   const refreshGenerationRef = useRef(0)
-  const pendingRenameSessionsRef = useRef(new Map<string, string>())
-  const pendingSessionCreateOpsRef = useRef(new Map<string, PendingSessionCreateOperation>())
+  const openSequence = useRef(0)
   const lastSessionsRefreshAtRef = useRef(0)
-  const connectionStateRef = useRef(connectionState)
-  const refreshSessionsFnRef = useRef<() => Promise<void>>(async () => {})
 
   const [renameDialogOpen, setRenameDialogOpen] = useState(false)
   const [renameSessionTarget, setRenameSessionTarget] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const [sessionsLoaded, setSessionsLoaded] = useState(false)
 
-  const clearPendingSessionRenamesForName = useCallback((session: string) => {
-    const name = session.trim()
-    if (name === '') return
-    for (const [from, to] of pendingRenameSessionsRef.current) {
-      if (from === name || to === name) {
-        pendingRenameSessionsRef.current.delete(from)
-      }
-    }
-  }, [])
+  const beginOpen = useCallback(() => {
+    const seq = ++openSequence.current
+    const epoch = tabsStateRef.current.activeEpoch
+    return () => openSequence.current === seq && tabsStateRef.current.activeEpoch === epoch
+  }, [tabsStateRef])
 
-  const clearSessionCreateTimeout = useCallback((operationId: string) => {
-    const op = pendingSessionCreateOpsRef.current.get(operationId)
-    if (!op || op.timeoutId === null) {
-      return
-    }
-    window.clearTimeout(op.timeoutId)
-    op.timeoutId = null
-  }, [])
-
-  useEffect(() => {
-    connectionStateRef.current = connectionState
-  }, [connectionState])
-
-  const hasAttachedPendingSession = useCallback(
-    (sessionName: string) => {
-      const target = sessionName.trim()
-      return (
-        target !== '' &&
-        tabsStateRef.current.activeSession === target &&
-        connectionStateRef.current === 'connected'
-      )
-    },
-    [tabsStateRef],
-  )
-
-  const settlePendingSessionCreateSuccess = useCallback(
-    (operationId: string) => {
-      const op = pendingSessionCreateOpsRef.current.get(operationId)
-      if (!op) {
-        return
-      }
-      clearSessionCreateTimeout(operationId)
-      pendingSessionCreateOpsRef.current.delete(operationId)
-      pushSuccessToast('Create Session', `session "${op.sessionName}" created`)
-    },
-    [clearSessionCreateTimeout, pushSuccessToast],
-  )
-
-  const rollbackPendingSessionCreate = useCallback(
-    (operationId: string, message: string) => {
-      const op = pendingSessionCreateOpsRef.current.get(operationId)
-      if (!op) {
-        return
-      }
-      clearSessionCreateTimeout(operationId)
-      pendingSessionCreateOpsRef.current.delete(operationId)
-      pendingCreateSessionsRef.current.delete(op.sessionName)
-      clearPendingInspectorSessionState(op.sessionName)
-      clearPendingSessionRenamesForName(op.sessionName)
-
-      const optimisticSessionName = op.optimisticSessionName?.trim() ?? ''
-      if (optimisticSessionName !== '') {
-        setSessions((prev) => prev.filter((item) => item.name !== optimisticSessionName))
-        dispatchTabs({ type: 'close', session: optimisticSessionName })
-        const currentActiveSession = tabsStateRef.current.activeSession
+  const readSessions = useCallback(
+    async (onLive?: (data: SessionsResponse) => void) => {
+      runtimeMetricsRef.current.sessionsRefreshCount += 1
+      const gen = ++refreshGenerationRef.current
+      try {
+        const data = await api<SessionsResponse>('/api/tmux/sessions', {
+          signal: AbortSignal.timeout(10_000),
+        })
+        if (gen !== refreshGenerationRef.current) return
+        setTmuxUnavailable(false)
+        setSessionsLoaded(true)
+        const incoming = data.sessions.map((item) =>
+          data.readStartedUs ? { ...item, readStartedUs: data.readStartedUs } : item,
+        )
+        const renamed = new Set<string>()
+        for (const old of sessionsRef.current) {
+          const live = incoming.find((item) => item.name === old.name)
+          if (old.sessionIdentity && live?.sessionIdentity !== old.sessionIdentity) {
+            const moved = incoming.find(
+              (item) => item.sessionIdentity === old.sessionIdentity && !item.degraded,
+            )
+            if (moved) {
+              renamed.add(old.name)
+              clearPendingInspectorSessionState(old.name)
+              dispatchTabs({ type: 'rename', oldName: old.name, newName: moved.name })
+              continue
+            }
+          }
+          if (data.unavailableUsers?.includes(old.user ?? '') && !live) {
+            incoming.push({ ...old, degraded: true })
+            if (!old.degraded) clearPendingInspectorSessionState(old.name)
+          } else if (live?.degraded) {
+            if (!old.degraded) clearPendingInspectorSessionState(old.name)
+          } else if (
+            (old.degraded && live?.sessionIdentity) ||
+            (old.sessionIdentity &&
+              live?.sessionIdentity &&
+              old.sessionIdentity !== live.sessionIdentity)
+          ) {
+            clearPendingInspectorSessionState(old.name)
+            if (tabsStateRef.current.activeSession === old.name) {
+              closeCurrentSocket('session replaced')
+              resetTerminal()
+              dispatchTabs({ type: 'activate', session: old.name })
+              void refreshInspector(old.name, { force: true })
+            }
+          }
+        }
+        onLive?.(data)
+        const merged = mergePendingCreateSessions(incoming, pendingCreateSessionsRef.current)
+        // Pending creates are cleared only after the sessions endpoint
+        // confirms them. This keeps optimistic sidebar entries visible while
+        // tmux/watchtower convergence is still catching up after creation.
+        for (const name of merged.confirmedPendingNames) {
+          pendingCreateSessionsRef.current.delete(name)
+        }
+        const currentActiveSession = tabsStateRef.current.activeSession.trim()
+        const sessionNames = merged.sessionNamesForSync
+        setSessions(merged.sessions)
+        for (const { name } of sessionsRef.current) {
+          if (sessionNames.includes(name)) continue
+          clearPendingInspectorSessionState(name)
+        }
         if (
-          currentActiveSession === optimisticSessionName &&
-          op.previousActiveSession !== '' &&
-          op.previousActiveSession !== optimisticSessionName
+          currentActiveSession !== '' &&
+          !renamed.has(currentActiveSession) &&
+          !sessionNames.includes(currentActiveSession)
         ) {
-          dispatchTabs({
-            type: 'activate',
-            session: op.previousActiveSession,
-          })
+          closeCurrentSocket('active session removed')
+          resetTerminal()
+          setConnection('disconnected', 'active session removed')
+        }
+        dispatchTabs({ type: 'sync', sessions: sessionNames })
+      } catch (error) {
+        if (gen !== refreshGenerationRef.current) return
+        const message = error instanceof Error ? error.message : 'failed to refresh sessions'
+        const unavailable = isTmuxBinaryMissingMessage(message)
+        setTmuxUnavailable(unavailable)
+        pushErrorToast('Refresh Sessions', message)
+      } finally {
+        if (gen === refreshGenerationRef.current) {
+          lastSessionsRefreshAtRef.current = Date.now()
         }
       }
-
-      setConnection('error', message)
-      pushErrorToast('Create Session', message)
     },
     [
+      api,
       clearPendingInspectorSessionState,
-      clearPendingSessionRenamesForName,
-      clearSessionCreateTimeout,
+      refreshInspector,
+      closeCurrentSocket,
       dispatchTabs,
       pendingCreateSessionsRef,
+      resetTerminal,
+      runtimeMetricsRef,
       pushErrorToast,
+      sessionsRef,
       setConnection,
       setSessions,
+      setTmuxUnavailable,
       tabsStateRef,
     ],
   )
-
-  const settlePendingSessionCreateIfReady = useCallback(
-    (operationId: string) => {
-      const op = pendingSessionCreateOpsRef.current.get(operationId)
-      if (!op || !op.eventSeen || !op.converged) {
-        return
+  const sessionRead = useRef<Promise<void> | null>(null)
+  const trailingRead = useRef(false)
+  const confirmations = useRef<Array<(data: SessionsResponse) => void>>([])
+  const refreshSessions = useCallback(
+    (onLive?: (data: SessionsResponse) => void) => {
+      if (onLive) confirmations.current.push(onLive)
+      if (sessionRead.current) {
+        trailingRead.current = true
+        refreshGenerationRef.current++
+        return sessionRead.current
       }
-      settlePendingSessionCreateSuccess(operationId)
-    },
-    [settlePendingSessionCreateSuccess],
-  )
-
-  const markPendingSessionCreateConverged = useCallback(
-    (sessionName: string) => {
-      const target = sessionName.trim()
-      if (target === '') {
-        return
-      }
-      for (const [operationId, op] of pendingSessionCreateOpsRef.current) {
-        if (op.sessionName !== target) {
-          continue
+      const drain = async () => {
+        try {
+          do {
+            trailingRead.current = false
+            await readSessions((data) => {
+              for (const confirm of confirmations.current.splice(0)) confirm(data)
+            })
+          } while (trailingRead.current)
+        } finally {
+          confirmations.current = []
+          sessionRead.current = null
         }
-        pendingSessionCreateOpsRef.current.set(operationId, { ...op, converged: true })
-        settlePendingSessionCreateIfReady(operationId)
       }
+      sessionRead.current = drain()
+      return sessionRead.current
     },
-    [settlePendingSessionCreateIfReady],
+    [readSessions],
   )
-
-  const armPendingSessionCreateTimeout = useCallback(
-    (operationId: string) => {
-      const op = pendingSessionCreateOpsRef.current.get(operationId)
-      if (!op || op.timeoutId !== null) {
-        return
-      }
-      op.timeoutId = window.setTimeout(() => {
-        void (async () => {
-          const currentOp = pendingSessionCreateOpsRef.current.get(operationId)
-          if (!currentOp) {
-            return
-          }
-          if (hasAttachedPendingSession(currentOp.sessionName)) {
-            settlePendingSessionCreateSuccess(operationId)
-            return
-          }
-          await refreshSessionsFnRef.current()
-          if (currentOp.sessionName.trim() !== '') {
-            await refreshInspector(currentOp.sessionName, { force: true })
-          }
-          const refreshedOp = pendingSessionCreateOpsRef.current.get(operationId)
-          if (!refreshedOp) {
-            return
-          }
-          if (refreshedOp.converged || hasAttachedPendingSession(refreshedOp.sessionName)) {
-            settlePendingSessionCreateSuccess(operationId)
-            return
-          }
-          rollbackPendingSessionCreate(
-            operationId,
-            `timed out waiting for session "${refreshedOp.sessionName}" to be ready`,
-          )
-        })()
-      }, sessionCreateConvergenceTimeoutMs)
-    },
-    [
-      hasAttachedPendingSession,
-      refreshInspector,
-      rollbackPendingSessionCreate,
-      settlePendingSessionCreateSuccess,
-    ],
-  )
-
-  useEffect(() => {
-    const pendingSessionCreateOps = pendingSessionCreateOpsRef.current
-    return () => {
-      for (const operationId of pendingSessionCreateOps.keys()) {
-        clearSessionCreateTimeout(operationId)
-      }
-      pendingSessionCreateOps.clear()
-    }
-  }, [clearSessionCreateTimeout])
-
-  const refreshSessions = useCallback(async () => {
-    runtimeMetricsRef.current.sessionsRefreshCount += 1
-    const gen = ++refreshGenerationRef.current
-    try {
-      const data = await api<SessionsResponse>('/api/tmux/sessions')
-      if (gen !== refreshGenerationRef.current) return
-      setTmuxUnavailable(false)
-      setSessionsLoaded(true)
-      const merged = mergePendingCreateSessions(
-        data.sessions,
-        pendingCreateSessionsRef.current,
-        pendingKillSessionsRef.current,
-        pendingRenameSessionsRef.current,
-      )
-      // Pending creates are cleared only after the sessions endpoint
-      // confirms them. This keeps optimistic sidebar entries visible while
-      // tmux/watchtower convergence is still catching up after creation.
-      for (const name of merged.confirmedPendingNames) {
-        markPendingSessionCreateConverged(name)
-        pendingCreateSessionsRef.current.delete(name)
-      }
-      for (const name of merged.confirmedKilledNames) {
-        pendingKillSessionsRef.current.delete(name)
-      }
-      for (const name of merged.confirmedRenamedNames) {
-        pendingRenameSessionsRef.current.delete(name)
-      }
-      const currentActiveSession = tabsStateRef.current.activeSession.trim()
-      const activeSessionRecord =
-        currentActiveSession === ''
-          ? null
-          : (sessionsRef.current.find((item) => item.name === currentActiveSession) ?? null)
-      const shouldPreserveConnectingActiveSession =
-        currentActiveSession !== '' &&
-        activeSessionRecord !== null &&
-        connectionStateRef.current === 'connecting' &&
-        !merged.sessionNamesForSync.includes(currentActiveSession)
-
-      const nextSessions = shouldPreserveConnectingActiveSession
-        ? upsertOptimisticAttachedSession(
-            merged.sessions,
-            currentActiveSession,
-            activeSessionRecord.activityAt,
-            activeSessionRecord.icon,
-            activeSessionRecord.user ?? '',
-          )
-        : merged.sessions
-      const sessionNames = shouldPreserveConnectingActiveSession
-        ? [
-            currentActiveSession,
-            ...merged.sessionNamesForSync.filter((name) => name !== currentActiveSession),
-          ]
-        : merged.sessionNamesForSync
-
-      setSessions(nextSessions)
-      for (const name of merged.confirmedKilledNames) {
-        clearPendingSessionRenamesForName(name)
-        clearPendingInspectorSessionState(name)
-      }
-      if (currentActiveSession !== '' && !sessionNames.includes(currentActiveSession)) {
-        closeCurrentSocket('active session removed')
-        resetTerminal()
-        setConnection('disconnected', 'active session removed')
-      }
-      dispatchTabs({ type: 'sync', sessions: sessionNames })
-      if (
-        currentActiveSession !== '' &&
-        merged.confirmedPendingNames.includes(currentActiveSession)
-      ) {
-        dispatchTabs({ type: 'activate', session: currentActiveSession })
-      }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'failed to refresh sessions'
-      const unavailable = isTmuxBinaryMissingMessage(message)
-      setTmuxUnavailable(unavailable)
-      setConnection('error', message)
-    } finally {
-      if (gen === refreshGenerationRef.current) {
-        lastSessionsRefreshAtRef.current = Date.now()
-      }
-    }
-  }, [
-    api,
-    clearPendingInspectorSessionState,
-    markPendingSessionCreateConverged,
-    clearPendingSessionRenamesForName,
-    closeCurrentSocket,
-    dispatchTabs,
-    pendingCreateSessionsRef,
-    pendingKillSessionsRef,
-    pendingRenameSessionsRef,
-    resetTerminal,
-    runtimeMetricsRef,
-    sessionsRef,
-    setConnection,
-    setSessions,
-    setTmuxUnavailable,
-    tabsStateRef,
-  ])
-  useEffect(() => {
-    refreshSessionsFnRef.current = refreshSessions
-  }, [refreshSessions])
 
   const activateSession = useCallback(
     (session: string, icon = '') => {
+      openSequence.current += 1
+      if (session === tabsStateRef.current.activeSession) return
+      if (sessionRead.current) {
+        refreshGenerationRef.current++
+        trailingRead.current = true
+      }
       const optimisticAt = new Date().toISOString()
       setSessions((prev) => upsertOptimisticAttachedSession(prev, session, optimisticAt, icon))
       dispatchTabs({ type: 'activate', session })
     },
-    [dispatchTabs, setSessions],
+    [dispatchTabs, setSessions, tabsStateRef],
   )
 
-  const createSessionWithConfirm = useCallback(
-    async (name: string, cwd: string, icon: string, user?: string) => {
-      const sessionName = name.trim()
-      if (!sessionName) {
-        const msg = 'session name required'
-        setConnection('error', msg)
-        pushErrorToast('Create Session', msg)
-        throw new Error(msg)
-      }
-
-      pendingKillSessionsRef.current.delete(sessionName)
-      clearPendingInspectorSessionState(sessionName)
-      clearPendingSessionRenamesForName(sessionName)
-
-      const previousActiveSession = tabsStateRef.current.activeSession
-      const sessionAlreadyExists = sessionsRef.current.some((item) => item.name === sessionName)
+  const createSession = useCallback(
+    async (name: string, cwd: string, icon = '', user?: string) => {
+      const seed = name.trim()
+      if (!seed) throw new Error('session name required')
+      const ownsFocus = beginOpen()
       const operationId = createTmuxOperationId('session-create')
-      const operation: PendingSessionCreateOperation = {
-        operationId,
-        sessionName,
-        optimisticSessionName: null,
-        previousActiveSession,
-        eventSeen: false,
-        converged: false,
-        timeoutId: null,
+      const placeholder = !sessionsRef.current.some((item) => item.name === seed)
+      if (placeholder) {
+        const now = new Date().toISOString()
+        pendingCreateSessionsRef.current.set(seed, now)
+        setSessions((prev) => upsertOptimisticAttachedSession(prev, seed, now, icon, user))
       }
-      pendingSessionCreateOpsRef.current.set(operationId, operation)
-      if (!sessionAlreadyExists) {
-        const optimisticAt = new Date().toISOString()
-        pendingCreateSessionsRef.current.set(sessionName, optimisticAt)
-        operation.optimisticSessionName = sessionName
-        setSessions((prev) =>
-          upsertOptimisticAttachedSession(prev, sessionName, optimisticAt, icon, user),
-        )
-        dispatchTabs({ type: 'activate', session: sessionName })
-        setConnection('connecting', `creating ${sessionName}`)
-      }
-
       try {
-        const body: Record<string, string> = {
-          name: sessionName,
-          cwd,
-          icon,
-          operationId,
-        }
-        if (user) body.user = user
         const result = await api<{ name: string }>('/api/tmux/sessions', {
           method: 'POST',
-          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(10_000),
+          body: JSON.stringify({ name: seed, cwd, icon, operationId, user: user || undefined }),
         })
-
-        // The server may return a suffixed name (e.g., "dev-1") if the
-        // original name was already taken.
-        const createdName = result.name || sessionName
-        if (createdName !== sessionName) {
-          operation.sessionName = createdName
-          pendingCreateSessionsRef.current.delete(sessionName)
-          pendingCreateSessionsRef.current.set(createdName, new Date().toISOString())
-          if (!sessionAlreadyExists) {
-            setSessions((prev) => {
-              const without = prev.filter((s) => s.name !== sessionName)
-              return upsertOptimisticAttachedSession(
-                without,
-                createdName,
-                new Date().toISOString(),
-                icon,
-                user,
-              )
-            })
-            operation.optimisticSessionName = createdName
-            dispatchTabs({ type: 'close', session: sessionName })
-            dispatchTabs({ type: 'activate', session: createdName })
-          } else {
-            setSessions((prev) =>
-              upsertOptimisticAttachedSession(
-                prev,
-                createdName,
-                new Date().toISOString(),
-                icon,
-                user,
-              ),
-            )
-            operation.optimisticSessionName = createdName
-            dispatchTabs({ type: 'activate', session: createdName })
-          }
-        } else if (sessionAlreadyExists) {
-          activateSession(createdName, icon)
-        }
-        // Once the POST succeeds the session exists in tmux, so bump the
-        // active tab epoch to give the terminal hook a fresh attach attempt.
-        dispatchTabs({ type: 'activate', session: createdName })
-        setConnection('connecting', `opening ${createdName}`)
-        armPendingSessionCreateTimeout(operationId)
-        settlePendingSessionCreateIfReady(operationId)
+        const created = result.name.trim()
+        if (!created) throw new Error('Missing session name')
+        pendingCreateSessionsRef.current.delete(seed)
+        if (placeholder && created !== seed)
+          setSessions((prev) => prev.filter((item) => item.name !== seed))
+        if (ownsFocus()) activateSession(created, icon)
+        pushSuccessToast('Create Session', `session "${created}" created`)
       } catch (error) {
-        const msg = error instanceof Error ? error.message : 'failed to create session'
-        rollbackPendingSessionCreate(operationId, msg)
-        throw new Error(msg)
+        pendingCreateSessionsRef.current.delete(seed)
+        if (placeholder) setSessions((prev) => prev.filter((item) => item.name !== seed))
+        const message = error instanceof Error ? error.message : 'Failed to create session'
+        pushErrorToast('Create Session', message)
+        throw new Error(message)
+      } finally {
+        void refreshSessions()
       }
     },
     [
       activateSession,
       api,
-      armPendingSessionCreateTimeout,
-      clearPendingInspectorSessionState,
-      clearPendingSessionRenamesForName,
-      dispatchTabs,
+      beginOpen,
       pendingCreateSessionsRef,
-      pendingKillSessionsRef,
-      rollbackPendingSessionCreate,
-      settlePendingSessionCreateIfReady,
-      pushErrorToast,
-      sessionsRef,
-      setConnection,
-      setSessions,
-      tabsStateRef,
-    ],
-  )
-
-  const createSession = useCallback(
-    async (name: string, cwd: string, icon = '', user?: string) => {
-      await createSessionWithConfirm(name, cwd, icon, user)
-    },
-    [createSessionWithConfirm],
-  )
-
-  const handleTmuxSessionsEvent = useCallback(
-    (payload: TmuxSessionsUpdatedPayload | undefined) => {
-      const operationId = payload?.operationId?.trim() ?? ''
-      const action = payload?.action?.trim().toLowerCase() ?? ''
-      if (operationId === '' || action !== 'create') {
-        return false
-      }
-      const op = pendingSessionCreateOpsRef.current.get(operationId)
-      if (!op) {
-        return false
-      }
-      op.eventSeen = true
-      const eventSessionName = payload?.session?.trim() ?? ''
-      if (eventSessionName !== '') {
-        if (eventSessionName !== op.sessionName) {
-          const pendingCreatedAt =
-            pendingCreateSessionsRef.current.get(op.sessionName) ?? new Date().toISOString()
-          pendingCreateSessionsRef.current.delete(op.sessionName)
-          pendingCreateSessionsRef.current.set(eventSessionName, pendingCreatedAt)
-          if (op.optimisticSessionName !== null && op.optimisticSessionName !== eventSessionName) {
-            setSessions((prev) => {
-              const previousOptimistic = prev.find((item) => item.name === op.optimisticSessionName)
-              const withoutPrevious = prev.filter((item) => item.name !== op.optimisticSessionName)
-              return upsertOptimisticAttachedSession(
-                withoutPrevious,
-                eventSessionName,
-                pendingCreatedAt,
-                previousOptimistic?.icon ?? '',
-                previousOptimistic?.user,
-              )
-            })
-            dispatchTabs({ type: 'close', session: op.optimisticSessionName })
-            dispatchTabs({ type: 'activate', session: eventSessionName })
-            op.optimisticSessionName = eventSessionName
-          }
-        }
-        op.sessionName = eventSessionName
-      }
-      const targetSession = op.sessionName
-      if (targetSession !== '') {
-        void refreshInspector(targetSession, { force: true })
-      }
-      void refreshSessions()
-      settlePendingSessionCreateIfReady(operationId)
-      return true
-    },
-    [
-      dispatchTabs,
-      pendingCreateSessionsRef,
-      refreshInspector,
-      refreshSessions,
-      setSessions,
-      settlePendingSessionCreateIfReady,
-    ],
-  )
-
-  const applyKillOptimisticUI = useCallback(
-    (sessionName: string) => {
-      const wasActive = tabsStateRef.current.activeSession === sessionName
-      const hadSession = sessionsRef.current.some((item) => item.name === sessionName)
-
-      pendingKillSessionsRef.current.add(sessionName)
-      if (hadSession) {
-        setSessions((prev) => prev.filter((item) => item.name !== sessionName))
-      }
-      pendingCreateSessionsRef.current.delete(sessionName)
-      clearPendingInspectorSessionState(sessionName)
-      clearPendingSessionRenamesForName(sessionName)
-      dispatchTabs({ type: 'close', session: sessionName })
-      if (wasActive) {
-        closeCurrentSocket('session killed')
-        resetTerminal()
-        setConnection('disconnected', 'session killed')
-      }
-    },
-    [
-      clearPendingInspectorSessionState,
-      clearPendingSessionRenamesForName,
-      closeCurrentSocket,
-      dispatchTabs,
-      pendingCreateSessionsRef,
-      pendingKillSessionsRef,
-      resetTerminal,
-      sessionsRef,
-      setConnection,
-      setSessions,
-      tabsStateRef,
-    ],
-  )
-
-  const killSessionWithConfirm = useCallback(
-    async (name: string) => {
-      const sessionName = name.trim()
-      if (sessionName === '') {
-        return
-      }
-
-      const activeBeforeKill = tabsStateRef.current.activeSession
-      const hadSession = sessionsRef.current.some((item) => item.name === sessionName)
-
-      try {
-        const killURL = `/api/tmux/sessions/${encodeURIComponent(sessionName)}`
-        await api<void>(killURL, {
-          method: 'DELETE',
-        })
-
-        applyKillOptimisticUI(sessionName)
-        void refreshSessions()
-        void refreshSessionPresets()
-        pushSuccessToast('Kill Session', `session "${sessionName}" killed`)
-      } catch (error) {
-        pendingKillSessionsRef.current.delete(sessionName)
-        if (hadSession) {
-          void refreshSessions()
-        }
-        if (activeBeforeKill !== '') {
-          dispatchTabs({ type: 'activate', session: activeBeforeKill })
-        }
-
-        const msg = error instanceof Error ? error.message : 'failed to kill session'
-        setConnection('error', msg)
-        pushErrorToast('Kill Session', msg)
-      }
-    },
-    [
-      api,
-      applyKillOptimisticUI,
-      dispatchTabs,
       pushErrorToast,
       pushSuccessToast,
-      refreshSessionPresets,
       refreshSessions,
-      pendingKillSessionsRef,
       sessionsRef,
-      setConnection,
-      tabsStateRef,
+      setSessions,
     ],
+  )
+
+  // The POST owns the final name. Its WS echo may arrive on either side of it.
+  const handleTmuxSessionsEvent = useCallback(
+    (payload: TmuxSessionsUpdatedPayload | undefined) => isLocalTmuxOperation(payload?.operationId),
+    [],
   )
 
   const killSession = useCallback(
     async (name: string) => {
-      await killSessionWithConfirm(name)
+      const session = name.trim()
+      if (!session) return
+      const target = sessionsRef.current.find((item) => item.name === session)
+      if (!target?.sessionIdentity || target.degraded) {
+        pushErrorToast('Kill Session', 'Refresh the session before closing it.')
+        void refreshSessions()
+        return
+      }
+      try {
+        await api<void>(`/api/tmux/sessions/${encodeURIComponent(session)}`, {
+          method: 'DELETE',
+          signal: AbortSignal.timeout(10_000),
+          body: JSON.stringify({
+            sessionIdentity: target.sessionIdentity,
+            operationId: createTmuxOperationId('delete-session'),
+          }),
+        })
+        void refreshSessionPresets()
+        pushSuccessToast('Kill Session', `session "${session}" killed`)
+      } catch (error) {
+        pushErrorToast(
+          'Kill Session',
+          error instanceof Error ? error.message : 'failed to kill session',
+        )
+      } finally {
+        await refreshSessions()
+      }
     },
-    [killSessionWithConfirm],
+    [sessionsRef, pushErrorToast, api, refreshSessionPresets, pushSuccessToast, refreshSessions],
   )
 
+  const renameIdentity = useRef<string | undefined>(undefined)
   const renameActive = useCallback(
     async (targetSession: string, newName: string) => {
       const active = targetSession.trim()
       if (!active) {
         const msg = 'no active session'
-        setConnection('error', msg)
         throw new Error(msg)
       }
       const sanitized = slugifyTmuxName(newName).trim()
       if (!sanitized || sanitized === active) return
       if (sessionsRef.current.some((item) => item.name === sanitized && item.name !== active)) {
         const msg = `session "${sanitized}" already exists`
-        setConnection('error', msg)
         pushErrorToast('Rename Session', msg)
         throw new Error(msg)
       }
-      const changedAt = new Date().toISOString()
-      clearPendingSessionRenamesForName(active)
-      clearPendingSessionRenamesForName(sanitized)
-      pendingRenameSessionsRef.current.set(active, sanitized)
-      setSessions((prev) =>
-        prev.map((item) =>
-          item.name === active ? { ...item, name: sanitized, activityAt: changedAt } : item,
-        ),
-      )
-      dispatchTabs({ type: 'rename', oldName: active, newName: sanitized })
+      const target = sessionsRef.current.find((item) => item.name === active)
       try {
+        if (
+          !target?.sessionIdentity ||
+          target.degraded ||
+          target.sessionIdentity !== renameIdentity.current
+        )
+          throw new Error('Session changed. Open the rename dialog again.')
         await api<{ name: string }>(`/api/tmux/sessions/${encodeURIComponent(active)}`, {
           method: 'PATCH',
-          body: JSON.stringify({ newName: sanitized }),
+          signal: AbortSignal.timeout(10_000),
+          body: JSON.stringify({
+            newName: sanitized,
+            sessionIdentity: target.sessionIdentity,
+            operationId: createTmuxOperationId('rename-session'),
+          }),
         })
-        void refreshSessions()
-        setConnection(
-          connectionState === 'connected' ? 'connected' : 'disconnected',
-          'session renamed',
-        )
         pushSuccessToast('Rename Session', `"${active}" -> "${sanitized}"`)
       } catch (error) {
-        pendingRenameSessionsRef.current.delete(active)
-        setSessions((prev) =>
-          prev.map((item) => (item.name === sanitized ? { ...item, name: active } : item)),
-        )
-        dispatchTabs({ type: 'rename', oldName: sanitized, newName: active })
-        void refreshSessions()
         const msg = error instanceof Error ? error.message : 'failed to rename session'
-        setConnection('error', msg)
         pushErrorToast('Rename Session', msg)
         throw new Error(msg)
+      } finally {
+        await refreshSessions()
       }
     },
-    [
-      api,
-      clearPendingSessionRenamesForName,
-      connectionState,
-      dispatchTabs,
-      pushErrorToast,
-      pushSuccessToast,
-      refreshSessions,
-      sessionsRef,
-      setConnection,
-      setSessions,
-    ],
+    [api, pushErrorToast, pushSuccessToast, refreshSessions, sessionsRef],
   )
 
   const setSessionIcon = useCallback(
@@ -736,14 +379,17 @@ export function useSessionCRUD(options: UseSessionCRUDOptions) {
     (session: string) => {
       const target = session.trim()
       if (!target) {
-        setConnection('error', 'no active session')
+        pushErrorToast('Rename Session', 'no active session')
         return
       }
+      renameIdentity.current = sessionsRef.current.find(
+        (item) => item.name === target,
+      )?.sessionIdentity
       setRenameSessionTarget(target)
       setRenameValue(target)
       setRenameDialogOpen(true)
     },
-    [setConnection],
+    [pushErrorToast, sessionsRef],
   )
 
   const handleSubmitRename = useCallback(async () => {
@@ -788,11 +434,6 @@ export function useSessionCRUD(options: UseSessionCRUDOptions) {
     [dispatchTabs],
   )
 
-  // Sync sessions to query cache
-  // (This needs to be in sessionCRUD because sessions state & sessionsRef are in TmuxPage)
-  // Actually sessions are managed in TmuxPage, but we read sessionsRef from there.
-  // The cache sync effect stays in TmuxPage.
-
   return {
     // State
     renameDialogOpen,
@@ -802,6 +443,7 @@ export function useSessionCRUD(options: UseSessionCRUDOptions) {
     lastSessionsRefreshAtRef,
     // Actions
     refreshSessions,
+    beginOpen,
     activateSession,
     createSession,
     handleTmuxSessionsEvent,

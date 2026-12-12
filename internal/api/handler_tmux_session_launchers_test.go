@@ -227,7 +227,7 @@ func testSessionLauncherKillingLaunchedSessionKeepsLauncher(t *testing.T) {
 	}
 
 	deleteW := httptest.NewRecorder()
-	deleteR := httptest.NewRequest(http.MethodDelete, "/api/tmux/sessions/api", nil)
+	deleteR := httptest.NewRequest(http.MethodDelete, "/api/tmux/sessions/api", strings.NewReader(`{"sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`"}`))
 	deleteR.SetPathValue("session", apiSession)
 	h.deleteSession(deleteW, deleteR)
 	if deleteW.Code != http.StatusNoContent {

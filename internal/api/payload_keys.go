@@ -5,6 +5,7 @@ package api
 // Centralising them keeps the wire vocabulary consistent and typo-safe
 // across every handler.
 const (
+	keyOperationID   = "operationId"
 	keyAction        = "action"
 	keyAuthenticated = "authenticated"
 	keyCreated       = "created"

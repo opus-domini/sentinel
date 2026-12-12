@@ -60,6 +60,7 @@ func IsKind(err error, kind ErrorKind) bool {
 
 // Session represents session data.
 type Session struct {
+	Runtime    string    `json:"-"`
 	ID         string    `json:"id"`
 	Name       string    `json:"name"`
 	Windows    int       `json:"windows"`
@@ -83,18 +84,20 @@ type PaneSnapshot struct {
 const fieldSep = "\x1f"
 
 const (
+	runtimeFormat                     = "#{pid}/#{start_time}/#{session_id}"
 	cmdNewSession                     = "new-session"
-	listSessionsFormatWithActivity    = "#{session_id}" + fieldSep + "#{session_name}" + fieldSep + "#{session_windows}" + fieldSep + "#{session_attached}" + fieldSep + "#{session_created}" + fieldSep + "#{session_activity}"
-	listSessionsFormatWithoutActivity = "#{session_id}" + fieldSep + "#{session_name}" + fieldSep + "#{session_windows}" + fieldSep + "#{session_attached}" + fieldSep + "#{session_created}"
-	createSessionFormat               = "#{session_id}" + fieldSep + "#{session_name}"
-	listWindowsFormat                 = "#{session_name}" + fieldSep + "#{window_id}" + fieldSep + "#{window_index}" + fieldSep + "#{window_name}" + fieldSep + "#{window_active}" + fieldSep + "#{window_panes}" + fieldSep + "#{window_layout}"
-	listPanesFormat                   = "#{session_name}" + fieldSep + "#{window_index}" + fieldSep + "#{pane_index}" + fieldSep + "#{pane_id}" + fieldSep + "#{pane_title}" + fieldSep + "#{pane_active}" + fieldSep + "#{pane_tty}" + fieldSep + "#{pane_current_path}" + fieldSep + "#{pane_start_command}" + fieldSep + "#{pane_current_command}" + fieldSep + "#{pane_left}" + fieldSep + "#{pane_top}" + fieldSep + "#{pane_width}" + fieldSep + "#{pane_height}"
+	listSessionsFormatWithActivity    = "#{session_id}" + fieldSep + "#{session_name}" + fieldSep + "#{session_windows}" + fieldSep + "#{session_attached}" + fieldSep + "#{session_created}" + fieldSep + "#{session_activity}" + fieldSep + runtimeFormat
+	listSessionsFormatWithoutActivity = "#{session_id}" + fieldSep + "#{session_name}" + fieldSep + "#{session_windows}" + fieldSep + "#{session_attached}" + fieldSep + "#{session_created}" + fieldSep + "#{session_created}" + fieldSep + runtimeFormat
+	createSessionFormat               = "#{session_id}" + fieldSep + "#{session_name}" + fieldSep + runtimeFormat
+	listWindowsFormat                 = "#{session_name}" + fieldSep + "#{window_id}" + fieldSep + "#{window_index}" + fieldSep + "#{window_name}" + fieldSep + "#{window_active}" + fieldSep + "#{window_panes}" + fieldSep + "#{window_layout}" + fieldSep + runtimeFormat
+	listPanesFormat                   = "#{session_name}" + fieldSep + "#{window_index}" + fieldSep + "#{pane_index}" + fieldSep + "#{pane_id}" + fieldSep + "#{pane_title}" + fieldSep + "#{pane_active}" + fieldSep + "#{pane_tty}" + fieldSep + "#{pane_current_path}" + fieldSep + "#{pane_start_command}" + fieldSep + "#{pane_current_command}" + fieldSep + "#{pane_left}" + fieldSep + "#{pane_top}" + fieldSep + "#{pane_width}" + fieldSep + "#{pane_height}" + fieldSep + "#{window_id}" + fieldSep + runtimeFormat + fieldSep + "#{window_active}"
 	activePaneCommandsFormat          = "#{session_name}" + fieldSep + "#{window_active}" + fieldSep + "#{pane_active}" + fieldSep + "#{pane_start_command}" + fieldSep + "#{pane_current_command}"
-	newWindowFormat                   = "#{window_id}" + fieldSep + "#{window_index}" + fieldSep + "#{pane_id}"
+	newWindowFormat                   = "#{window_id}" + fieldSep + "#{window_index}" + fieldSep + "#{pane_id}" + fieldSep + runtimeFormat
 )
 
 // Window represents window data.
 type Window struct {
+	Runtime string `json:"-"`
 	Session string `json:"session"`
 	ID      string `json:"id"`
 	Index   int    `json:"index"`
@@ -106,6 +109,9 @@ type Window struct {
 
 // Pane represents pane data.
 type Pane struct {
+	WindowActive   bool   `json:"windowActive"`
+	WindowID       string `json:"tmuxWindowId"`
+	Runtime        string `json:"-"`
 	Session        string `json:"session"`
 	WindowIndex    int    `json:"windowIndex"`
 	PaneIndex      int    `json:"paneIndex"`
@@ -124,9 +130,10 @@ type Pane struct {
 
 // NewWindowResult represents new window result data.
 type NewWindowResult struct {
-	ID     string
-	Index  int
-	PaneID string
+	Runtime string `json:"-"`
+	ID      string
+	Index   int
+	PaneID  string
 }
 
 // runners are package runners / prefixes that should be skipped when
@@ -354,14 +361,14 @@ func valueAt(parts []string, idx int) string {
 func parseNewWindowOutput(out string) (NewWindowResult, error) {
 	line := strings.TrimSpace(out)
 	parts := strings.Split(line, fieldSep)
-	if len(parts) != 3 {
+	if len(parts) != 4 {
 		return NewWindowResult{}, &Error{
 			Kind: ErrKindCommandFailed,
 			Msg:  fmt.Sprintf("tmux new-window returned unexpected output: %q", line),
 		}
 	}
 	windowID := strings.TrimSpace(parts[0])
-	if !strings.HasPrefix(windowID, "@") {
+	if !ValidWindowID(windowID) || !runtimePattern.MatchString(parts[3]) {
 		return NewWindowResult{}, &Error{
 			Kind: ErrKindCommandFailed,
 			Msg:  fmt.Sprintf("tmux new-window returned invalid window id: %q", windowID),
@@ -383,7 +390,7 @@ func parseNewWindowOutput(out string) (NewWindowResult, error) {
 		}
 	}
 	return NewWindowResult{
-		ID:     windowID,
+		Runtime: valueAt(parts, 3), ID: windowID,
 		Index:  index,
 		PaneID: paneID,
 	}, nil
@@ -501,6 +508,7 @@ func parseSessionListOutput(out string) []Session {
 		}
 		sessions = append(sessions, Session{
 			ID:         parts[0],
+			Runtime:    valueAt(parts, 6),
 			Name:       parts[1],
 			Windows:    windows,
 			Attached:   attached,
@@ -568,10 +576,10 @@ func createSessionWithIDVia(
 		return Session{}, err
 	}
 	parts := strings.Split(strings.TrimSpace(out), fieldSep)
-	if len(parts) != 2 || !validSessionID(parts[0]) || strings.TrimSpace(parts[1]) == "" {
+	if len(parts) != 3 || !validSessionID(parts[0]) || strings.TrimSpace(parts[1]) == "" || !runtimePattern.MatchString(parts[2]) || !strings.HasSuffix(parts[2], "/"+parts[0]) {
 		return Session{}, &Error{Kind: ErrKindCommandFailed, Msg: "tmux create returned an invalid session identity"}
 	}
-	return Session{ID: parts[0], Name: parts[1]}, nil
+	return Session{ID: parts[0], Name: parts[1], Runtime: parts[2]}, nil
 }
 
 func shouldRetryListSessionsWithoutActivity(err error) bool {

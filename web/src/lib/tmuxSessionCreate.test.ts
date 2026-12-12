@@ -100,13 +100,11 @@ describe('mergePendingCreateSessions', () => {
       ['new-b', '2026-02-14T12:02:00Z'],
     ])
 
-    const merged = mergePendingCreateSessions(backend, pending, new Set())
+    const merged = mergePendingCreateSessions(backend, pending)
 
     expect(merged.sessions.map((item) => item.name)).toEqual(['new-b', 'new-a', 'stable'])
     expect(merged.sessionNamesForSync).toEqual(['new-b', 'new-a', 'stable'])
     expect(merged.confirmedPendingNames).toEqual([])
-    expect(merged.confirmedKilledNames).toEqual([])
-    expect(merged.confirmedRenamedNames).toEqual([])
   })
 
   it('marks pending sessions as confirmed when backend already contains them', () => {
@@ -119,73 +117,9 @@ describe('mergePendingCreateSessions', () => {
       ['new-b', '2026-02-14T12:02:00Z'],
     ])
 
-    const merged = mergePendingCreateSessions(backend, pending, new Set())
+    const merged = mergePendingCreateSessions(backend, pending)
 
     expect(merged.sessions.map((item) => item.name)).toEqual(['new-b', 'stable', 'new-a'])
     expect(merged.confirmedPendingNames).toEqual(['new-a'])
-    expect(merged.confirmedKilledNames).toEqual([])
-    expect(merged.confirmedRenamedNames).toEqual([])
-  })
-
-  it('hides pending-killed sessions until backend converges', () => {
-    const backend = [
-      buildOptimisticSession('stable', '2026-02-14T12:00:00Z'),
-      buildOptimisticSession('killed', '2026-02-14T12:01:00Z'),
-    ]
-
-    const merged = mergePendingCreateSessions(
-      backend,
-      new Map([
-        ['killed', '2026-02-14T12:03:00Z'],
-        ['new-a', '2026-02-14T12:04:00Z'],
-      ]),
-      new Set(['killed']),
-    )
-
-    expect(merged.sessions.map((item) => item.name)).toEqual(['new-a', 'stable'])
-    expect(merged.sessionNamesForSync).toEqual(['new-a', 'stable'])
-    expect(merged.confirmedPendingNames).toEqual([])
-    expect(merged.confirmedKilledNames).toEqual([])
-    expect(merged.confirmedRenamedNames).toEqual([])
-  })
-
-  it('marks pending kills as confirmed when backend no longer contains session', () => {
-    const backend = [buildOptimisticSession('stable', '2026-02-14T12:00:00Z')]
-
-    const merged = mergePendingCreateSessions(
-      backend,
-      new Map<string, string>(),
-      new Set(['killed']),
-    )
-
-    expect(merged.sessions.map((item) => item.name)).toEqual(['stable'])
-    expect(merged.sessionNamesForSync).toEqual(['stable'])
-    expect(merged.confirmedPendingNames).toEqual([])
-    expect(merged.confirmedKilledNames).toEqual(['killed'])
-    expect(merged.confirmedRenamedNames).toEqual([])
-  })
-
-  it('aliases pending renames until backend converges and confirms when new name exists', () => {
-    const backend = [buildOptimisticSession('old-name', '2026-02-14T12:00:00Z')]
-    const pendingRenames = new Map([['old-name', 'new-name']])
-
-    const optimistic = mergePendingCreateSessions(
-      backend,
-      new Map<string, string>(),
-      new Set<string>(),
-      pendingRenames,
-    )
-    expect(optimistic.sessions.map((item) => item.name)).toEqual(['new-name'])
-    expect(optimistic.sessionNamesForSync).toEqual(['new-name'])
-    expect(optimistic.confirmedRenamedNames).toEqual([])
-
-    const converged = mergePendingCreateSessions(
-      [buildOptimisticSession('new-name', '2026-02-14T12:01:00Z')],
-      new Map<string, string>(),
-      new Set<string>(),
-      pendingRenames,
-    )
-    expect(converged.sessions.map((item) => item.name)).toEqual(['new-name'])
-    expect(converged.confirmedRenamedNames).toEqual(['old-name'])
   })
 })

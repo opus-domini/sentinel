@@ -1,3 +1,4 @@
+import { isPendingSplitPaneID } from '@/lib/tmuxInspectorOptimistic'
 import { useCallback, useEffect, useRef } from 'react'
 import { resolvePresenceTerminalID } from './tmuxTypes'
 import type { ApiFunction, TabsStateRef } from './tmuxTypes'
@@ -36,8 +37,9 @@ export function usePresence(options: UsePresenceOptions) {
   }, [])
 
   useEffect(() => {
-    activeWindowIndexRef.current = activeWindowIndex
-    activePaneIDRef.current = activePaneID
+    const pending = isPendingSplitPaneID(activePaneID ?? '')
+    activeWindowIndexRef.current = pending ? null : activeWindowIndex
+    activePaneIDRef.current = pending ? null : activePaneID
   }, [activePaneID, activeWindowIndex])
 
   const buildPresencePayload = useCallback(() => {

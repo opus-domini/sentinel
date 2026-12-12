@@ -161,3 +161,10 @@ describe('useSeenTracking', () => {
     expect(opts.applyInspectorProjectionPatches).toHaveBeenCalled()
   })
 })
+
+it('does not mark a provisional pane or its window seen', () => {
+  const opts = makeOptions({ activePaneID: '__pending_split__:main:3:1', activeWindowIndex: 3 })
+  renderHook(() => useSeenTracking(opts))
+  expect(opts.api).not.toHaveBeenCalled()
+  expect(opts.sendEvent).not.toHaveBeenCalled()
+})

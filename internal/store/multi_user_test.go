@@ -292,7 +292,7 @@ func TestMultiUserWatchtowerProjectionIsolation(t *testing.T) {
 		t.Fatalf("alice panes = %+v, err=%v", alicePanes, err)
 	}
 
-	if err := st.PurgeWatchtowerSessionsByScope(ctx, []WatchtowerSessionScope{{User: "", SessionName: "dev"}}); err != nil {
+	if _, err := st.PurgeWatchtowerSessionsByScope(ctx, []WatchtowerSessionScope{{User: "", SessionName: "dev"}}, nil); err != nil {
 		t.Fatalf("PurgeWatchtowerSessionsByScope: %v", err)
 	}
 	if _, err := st.GetWatchtowerSessionForUser(ctx, "alice", "dev"); err == nil {

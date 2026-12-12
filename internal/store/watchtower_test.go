@@ -154,7 +154,7 @@ func TestGetWatchtowerSessionActivityPatch(t *testing.T) {
 		t.Fatalf("UpsertWatchtowerSession: %v", err)
 	}
 
-	patch, err := s.GetWatchtowerSessionActivityPatch(ctx, "dev")
+	patch, err := s.GetWatchtowerSessionActivityPatch(ctx, "", "dev")
 	if err != nil {
 		t.Fatalf("GetWatchtowerSessionActivityPatch(dev): %v", err)
 	}
@@ -216,7 +216,7 @@ func TestGetWatchtowerInspectorPatch(t *testing.T) {
 		t.Fatalf("UpsertWatchtowerPane: %v", err)
 	}
 
-	patch, err := s.GetWatchtowerInspectorPatch(ctx, "dev")
+	patch, err := s.GetWatchtowerInspectorPatch(ctx, "", "dev")
 	if err != nil {
 		t.Fatalf("GetWatchtowerInspectorPatch(dev): %v", err)
 	}
@@ -355,7 +355,7 @@ func TestGetWatchtowerInspectorPatchUsesManagedRuntimeIdentity(t *testing.T) {
 		t.Fatalf("CreateManagedTmuxWindow(runner): %v", err)
 	}
 
-	patch, err := s.GetWatchtowerInspectorPatch(ctx, "dev")
+	patch, err := s.GetWatchtowerInspectorPatch(ctx, "", "dev")
 	if err != nil {
 		t.Fatalf("GetWatchtowerInspectorPatch(dev): %v", err)
 	}
@@ -759,7 +759,7 @@ func TestWatchtowerSeenScopes(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	seedWatchtowerSeenScopeState(ctx, t, s, now)
 
-	changed, err := s.MarkWatchtowerPaneSeen(ctx, "dev", "%1")
+	changed, err := s.MarkWatchtowerPaneSeen(ctx, "", "dev", "%1")
 	if err != nil {
 		t.Fatalf("MarkWatchtowerPaneSeen: %v", err)
 	}
@@ -768,7 +768,7 @@ func TestWatchtowerSeenScopes(t *testing.T) {
 	}
 	assertWatchtowerPaneSeenRevision(ctx, t, s, "dev", "%1")
 
-	changed, err = s.MarkWatchtowerWindowSeen(ctx, "dev", 1)
+	changed, err = s.MarkWatchtowerWindowSeen(ctx, "", "dev", 1)
 	if err != nil {
 		t.Fatalf("MarkWatchtowerWindowSeen: %v", err)
 	}
@@ -777,7 +777,7 @@ func TestWatchtowerSeenScopes(t *testing.T) {
 	}
 	assertWatchtowerPaneSeenRevision(ctx, t, s, "dev", "%3")
 
-	changed, err = s.MarkWatchtowerSessionSeen(ctx, "dev")
+	changed, err = s.MarkWatchtowerSessionSeen(ctx, "", "dev")
 	if err != nil {
 		t.Fatalf("MarkWatchtowerSessionSeen: %v", err)
 	}

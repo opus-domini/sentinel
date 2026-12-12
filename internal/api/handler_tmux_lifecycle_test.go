@@ -46,7 +46,7 @@ func TestSessionHandlersKeepLifecycleCoherent(t *testing.T) {
 			leaseID   = "lease_api_rename"
 			sessionID = "$42"
 		)
-		runtime := &apiLifecycleRuntime{session: tmux.Session{ID: sessionID, Name: "old"}}
+		runtime := &apiLifecycleRuntime{session: tmux.Session{ID: sessionID, Runtime: "1/1/" + sessionID, Name: "old"}}
 		tm := &mockTmux{
 			getSessionFn: func(context.Context, string) (tmux.Session, error) {
 				return runtime.session, nil
@@ -64,7 +64,7 @@ func TestSessionHandlersKeepLifecycleCoherent(t *testing.T) {
 		}
 
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPatch, "/api/tmux/sessions/old", strings.NewReader(`{"newName":"new"}`))
+		r := httptest.NewRequest(http.MethodPatch, "/api/tmux/sessions/old", strings.NewReader(`{"sessionIdentity":"`+tmux.SessionIdentity("", "1/1/"+sessionID)+`","newName":"new"}`))
 		r.SetPathValue("session", "old")
 		h.renameSession(w, r)
 
@@ -91,7 +91,7 @@ func TestSessionHandlersKeepLifecycleCoherent(t *testing.T) {
 			leaseID   = "lease_api_delete"
 			sessionID = "$43"
 		)
-		runtime := &apiLifecycleRuntime{session: tmux.Session{ID: sessionID, Name: "agent"}}
+		runtime := &apiLifecycleRuntime{session: tmux.Session{ID: sessionID, Runtime: "1/1/" + sessionID, Name: "agent"}}
 		tm := &mockTmux{
 			getSessionFn: func(context.Context, string) (tmux.Session, error) {
 				return runtime.session, nil
@@ -109,7 +109,7 @@ func TestSessionHandlersKeepLifecycleCoherent(t *testing.T) {
 		}
 
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodDelete, "/api/tmux/sessions/agent", nil)
+		r := httptest.NewRequest(http.MethodDelete, "/api/tmux/sessions/agent", strings.NewReader(`{"sessionIdentity":"`+tmux.SessionIdentity("", "1/1/"+sessionID)+`"}`))
 		r.SetPathValue("session", "agent")
 		h.deleteSession(w, r)
 
@@ -196,7 +196,7 @@ func TestSessionLifecycleProjectionRequiresLiveStableIdentity(t *testing.T) {
 		sessionID = "$53"
 	)
 	now := time.Now().UTC().Truncate(time.Second)
-	runtime := &apiLifecycleRuntime{session: tmux.Session{ID: sessionID, Name: "agent"}}
+	runtime := &apiLifecycleRuntime{session: tmux.Session{ID: sessionID, Runtime: "1/1/" + sessionID, Name: "agent"}}
 	tm := &mockTmux{
 		listSessionsFn: func(context.Context) ([]tmux.Session, error) {
 			return []tmux.Session{{
@@ -223,7 +223,7 @@ func TestSessionLifecycleProjectionFallsBackToPersistedNameWhenRuntimeUnavailabl
 		leaseID   = "lease_api_fallback"
 		sessionID = "$54"
 	)
-	runtime := &apiLifecycleRuntime{session: tmux.Session{ID: sessionID, Name: "agent"}}
+	runtime := &apiLifecycleRuntime{session: tmux.Session{ID: sessionID, Runtime: "1/1/" + sessionID, Name: "agent"}}
 	h, st := newTestHandler(t, &mockTmux{})
 	h.lifecycle = seedAPILifecycleManager(t, st, runtime, leaseID, sessionID, "agent")
 	sessions := []enrichedSession{{Name: "agent"}}

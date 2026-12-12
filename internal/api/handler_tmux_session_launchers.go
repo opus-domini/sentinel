@@ -136,13 +136,14 @@ func (h *Handler) launchSessionLauncher(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	tmuxSvc := h.tmuxForUser(launcher.User)
-	sessionName, err := createSessionWithAvailableName(ctx, tmuxSvc, launcher.Name, launcher.Cwd)
+	h.sessionNames.Lock()
+	defer h.sessionNames.Unlock()
+
+	sessionName, err := h.createSessionWithAvailableName(ctx, launcher.User, launcher.Name, launcher.Cwd)
 	if err != nil {
 		writeTmuxError(w, err)
 		return
 	}
-	h.sessions.Register(ctx, sessionName, launcher.User)
 	if launcher.User != "" {
 		slog.Warn("multi-user session created",
 			keyAction, "session.launcher.launch",

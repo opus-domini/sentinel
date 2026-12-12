@@ -241,8 +241,8 @@ export default function CreateSessionDialog({
                 Cancel
               </Button>
             </DialogClose>
-            <Button type="submit" disabled={!name.trim() || saving}>
-              Create
+            <Button type="submit" aria-busy={saving} disabled={!name.trim() || saving}>
+              {saving ? 'Creating…' : 'Create'}
             </Button>
           </DialogFooter>
         </form>

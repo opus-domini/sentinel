@@ -153,14 +153,14 @@ func (m *Manager) Create(
 	}
 	current, err := runtime.GetSession(ctx, name)
 	if err != nil || current.ID != created.ID {
-		abortErr := m.abortCreated(ctx, runtime, created, "")
+		abortErr := m.abortCreated(ctx, runtime, user, created, "")
 		return Snapshot{}, errors.Join(identityError(err), abortErr)
 	}
 
 	now := m.now()
 	leaseID, err := newLeaseID()
 	if err != nil {
-		abortErr := m.abortCreated(ctx, runtime, created, "")
+		abortErr := m.abortCreated(ctx, runtime, user, created, "")
 		return Snapshot{}, errors.Join(err, abortErr)
 	}
 	lease := Lease{
@@ -176,7 +176,7 @@ func (m *Manager) Create(
 		UpdatedAt:     now,
 	}
 	if err := m.store.CreateTmuxSessionLease(ctx, lease); err != nil {
-		abortErr := m.abortCreated(ctx, runtime, created, "")
+		abortErr := m.abortCreated(ctx, runtime, user, created, "")
 		return Snapshot{}, errors.Join(err, abortErr)
 	}
 	entry := &leaseEntry{lease: lease}
@@ -206,7 +206,7 @@ func (m *Manager) abort(ctx context.Context, leaseID string) error {
 		return err
 	}
 	runtime := m.opts.RuntimeForUser(entry.lease.User)
-	err = m.abortCreated(ctx, runtime, tmux.Session{
+	err = m.abortCreated(ctx, runtime, entry.lease.User, tmux.Session{
 		ID: entry.lease.SessionID, Name: entry.lease.SessionName,
 	}, entry.lease.LeaseID)
 	if err != nil {
@@ -330,7 +330,7 @@ func (m *Manager) Close(ctx context.Context, leaseID, confirmName string) error 
 		m.releaseClaim(entry)
 		return err
 	}
-	if err := m.store.DeleteTmuxSessionRuntimeState(ctx, lease.SessionName); err != nil {
+	if err := m.store.DeleteTmuxSessionRuntimeState(ctx, lease.User, lease.SessionName); err != nil {
 		m.releaseClaim(entry)
 		return err
 	}
@@ -472,6 +472,7 @@ func (m *Manager) persistTouch(ctx context.Context, entry *leaseEntry, lease Lea
 func (m *Manager) abortCreated(
 	ctx context.Context,
 	runtime Runtime,
+	user string,
 	created tmux.Session,
 	leaseID string,
 ) error {
@@ -491,7 +492,7 @@ func (m *Manager) abortCreated(
 		return err
 	}
 	if sameRuntime || missingRuntime {
-		if cleanupErr := m.store.DeleteTmuxSessionRuntimeState(ctx, created.Name); cleanupErr != nil {
+		if cleanupErr := m.store.DeleteTmuxSessionRuntimeState(ctx, user, created.Name); cleanupErr != nil {
 			return errors.Join(result, cleanupErr)
 		}
 	}

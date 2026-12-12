@@ -11,9 +11,9 @@ import (
 
 // ManagedWindowRepo covers managed tmux window reconciliation reads and writes.
 type ManagedWindowRepo interface {
-	ListManagedTmuxWindowsBySession(ctx context.Context, sessionName string) ([]store.ManagedTmuxWindow, error)
+	ListManagedTmuxWindowsBySessionForUser(ctx context.Context, user, sessionName string) ([]store.ManagedTmuxWindow, error)
 	UpdateManagedTmuxWindowRuntime(ctx context.Context, id, tmuxWindowID string, lastWindowIndex int) error
-	DeleteManagedTmuxWindowsMissingRuntime(ctx context.Context, sessionName string, liveWindowIDs []string) error
+	DeleteManagedTmuxWindowsMissingRuntimeForUser(ctx context.Context, user, sessionName string, liveWindowIDs []string) error
 }
 
 // ReconcileManagedWindows aligns persisted managed tmux window bindings with
@@ -22,13 +22,13 @@ type ManagedWindowRepo interface {
 func ReconcileManagedWindows(
 	ctx context.Context,
 	repo ManagedWindowRepo,
-	sessionName string,
+	user, sessionName string,
 	liveWindows []tmux.Window,
 ) ([]store.ManagedTmuxWindow, error) {
 	if repo == nil {
 		return nil, nil
 	}
-	rows, err := repo.ListManagedTmuxWindowsBySession(ctx, sessionName)
+	rows, err := repo.ListManagedTmuxWindowsBySessionForUser(ctx, user, sessionName)
 	if err != nil || len(rows) == 0 {
 		return rows, err
 	}
@@ -66,38 +66,8 @@ func ReconcileManagedWindows(
 		filtered = append(filtered, row)
 	}
 
-	if err := repo.DeleteManagedTmuxWindowsMissingRuntime(ctx, sessionName, liveIDs); err != nil {
+	if err := repo.DeleteManagedTmuxWindowsMissingRuntimeForUser(ctx, user, sessionName, liveIDs); err != nil {
 		return nil, err
 	}
 	return filtered, nil
-}
-
-func (s *Service) reconcileManagedTmuxWindows(ctx context.Context, sessionName string, liveWindows []tmux.Window) error {
-	_, err := ReconcileManagedWindows(ctx, s.store, sessionName, liveWindows)
-	return err
-}
-
-type userScopedManagedWindowRepo struct {
-	store paneRepo
-	user  string
-}
-
-func (r userScopedManagedWindowRepo) ListManagedTmuxWindowsBySession(ctx context.Context, sessionName string) ([]store.ManagedTmuxWindow, error) {
-	return r.store.ListManagedTmuxWindowsBySessionForUser(ctx, r.user, sessionName)
-}
-
-func (r userScopedManagedWindowRepo) UpdateManagedTmuxWindowRuntime(ctx context.Context, id, tmuxWindowID string, lastWindowIndex int) error {
-	return r.store.UpdateManagedTmuxWindowRuntime(ctx, id, tmuxWindowID, lastWindowIndex)
-}
-
-func (r userScopedManagedWindowRepo) DeleteManagedTmuxWindowsMissingRuntime(ctx context.Context, sessionName string, liveWindowIDs []string) error {
-	return r.store.DeleteManagedTmuxWindowsMissingRuntimeForUser(ctx, r.user, sessionName, liveWindowIDs)
-}
-
-func (s *Service) reconcileManagedTmuxWindowsForUser(ctx context.Context, user, sessionName string, liveWindows []tmux.Window) error {
-	if s.store == nil {
-		return nil
-	}
-	_, err := ReconcileManagedWindows(ctx, userScopedManagedWindowRepo{store: s.store, user: user}, sessionName, liveWindows)
-	return err
 }

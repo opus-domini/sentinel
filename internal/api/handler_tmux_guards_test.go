@@ -67,11 +67,11 @@ func TestSessionParam(t *testing.T) {
 	}
 }
 
-func TestRequirePaneInSession(t *testing.T) {
+func TestResolvePaneTarget(t *testing.T) {
 	t.Parallel()
 
 	livePanes := func(_ context.Context, _ string) ([]tmux.Pane, error) {
-		return []tmux.Pane{{Session: "dev", PaneID: "%5"}}, nil
+		return []tmux.Pane{{Session: "dev", PaneID: "%5", Runtime: "1/1/$1", WindowID: "@9"}}, nil
 	}
 
 	t.Run("pane in session passes without writing", func(t *testing.T) {
@@ -80,8 +80,8 @@ func TestRequirePaneInSession(t *testing.T) {
 		h, _ := newTestHandler(t, &mockTmux{listPanesFn: livePanes})
 		w := httptest.NewRecorder()
 
-		if !h.requirePaneInSession(context.Background(), w, "dev", "%5") {
-			t.Fatalf("requirePaneInSession() = false, want true")
+		if _, _, ok := h.resolvePaneTarget(context.Background(), w, "dev", paneTargetRequest{windowTargetRequest: windowTargetRequest{WindowID: "@9", SessionIdentity: tmux.SessionIdentity("", "1/1/$1")}, PaneID: "%5"}); !ok {
+			t.Fatalf("resolvePaneTarget() = false, want true")
 		}
 		if w.Body.Len() != 0 {
 			t.Fatalf("wrote a body for an allowed pane: %s", w.Body.String())
@@ -94,8 +94,8 @@ func TestRequirePaneInSession(t *testing.T) {
 		h, _ := newTestHandler(t, &mockTmux{listPanesFn: livePanes})
 		w := httptest.NewRecorder()
 
-		if h.requirePaneInSession(context.Background(), w, "dev", "%9") {
-			t.Fatalf("requirePaneInSession() = true, want false")
+		if _, _, ok := h.resolvePaneTarget(context.Background(), w, "dev", paneTargetRequest{windowTargetRequest: windowTargetRequest{WindowID: "@9", SessionIdentity: tmux.SessionIdentity("", "1/1/$1")}, PaneID: "%9"}); ok {
+			t.Fatalf("resolvePaneTarget() = true, want false")
 		}
 		if w.Code != http.StatusBadRequest {
 			t.Fatalf("status = %d, want 400", w.Code)
@@ -120,8 +120,8 @@ func TestRequirePaneInSession(t *testing.T) {
 		h, _ := newTestHandler(t, tm)
 		w := httptest.NewRecorder()
 
-		if h.requirePaneInSession(context.Background(), w, "dev", "%5") {
-			t.Fatalf("requirePaneInSession() = true, want false")
+		if _, _, ok := h.resolvePaneTarget(context.Background(), w, "dev", paneTargetRequest{windowTargetRequest: windowTargetRequest{WindowID: "@9", SessionIdentity: tmux.SessionIdentity("", "1/1/$1")}, PaneID: "%5"}); ok {
+			t.Fatalf("resolvePaneTarget() = true, want false")
 		}
 		if w.Code != http.StatusNotFound {
 			t.Fatalf("status = %d, want 404", w.Code)

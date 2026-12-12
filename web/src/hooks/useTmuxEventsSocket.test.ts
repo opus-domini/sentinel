@@ -486,6 +486,41 @@ describe('useTmuxEventsSocket', () => {
       expect(refreshSessions.mock.calls.length).toBe(refreshSessionsCallsBeforeEvent)
     })
 
+    it('brings forward a low-priority refresh when a new session or a removal is reported', async () => {
+      const real = await vi.importActual<{
+        shouldRefreshSessionsFromEvent: typeof shouldRefreshSessionsFromEvent
+      }>('@/lib/tmuxSessionEvents')
+      mockedShouldRefreshSessions.mockImplementation(real.shouldRefreshSessionsFromEvent)
+      const opts = makeOptions({
+        lastSessionsRefreshAtRef: makeRef(Date.now()),
+        applySessionActivityPatches: vi.fn((patches) => ({
+          ...NO_PATCHES,
+          hasUnknownSession: !!patches?.length,
+        })),
+      })
+      renderEventsHook(opts)
+      act(() => lastSocket().emitOpen())
+      const refresh = vi.mocked(opts.refreshSessions)
+      refresh.mockClear()
+      act(() => {
+        lastSocket().emitMessage({ type: 'tmux.activity.updated', eventId: 1, payload: {} })
+        lastSocket().emitMessage({
+          type: 'tmux.activity.updated',
+          eventId: 2,
+          payload: { sessionPatches: [{ name: 'external' }] },
+        })
+        lastSocket().emitMessage({
+          type: 'tmux.sessions.updated',
+          eventId: 3,
+          payload: { action: 'removed', sessions: [] },
+        })
+      })
+      act(() => {
+        vi.advanceTimersByTime(250)
+      })
+      expect(refresh).toHaveBeenCalledTimes(1)
+    })
+
     it('handles tmux.activity.updated and applies patches', () => {
       const applySessionActivityPatches = vi.fn(() => NO_PATCHES)
       const applyInspectorProjectionPatches = vi.fn(() => false)
@@ -511,7 +546,7 @@ describe('useTmuxEventsSocket', () => {
       })
 
       expect(applySessionActivityPatches).toHaveBeenCalledWith([{ name: 'dev', windows: 1 }])
-      expect(applyInspectorProjectionPatches).toHaveBeenCalledWith([{ session: 'dev' }])
+      expect(applyInspectorProjectionPatches).toHaveBeenCalledWith([{ session: 'dev' }], 'activity')
     })
 
     it('handles tmux.inspector.updated and schedules inspector refresh', () => {
@@ -623,7 +658,7 @@ describe('useTmuxEventsSocket', () => {
       expect(inspectorCallsAfterOpen).toHaveLength(0)
     })
 
-    it('skips inspector refresh when action is "select-window"', () => {
+    it('refreshes a remote selection when action is "select-window"', () => {
       const refreshInspector = makeRefreshInspectorMock()
       const opts = makeOptions({ refreshInspector })
       renderEventsHook(opts)
@@ -650,10 +685,10 @@ describe('useTmuxEventsSocket', () => {
       const inspectorCallsAfterOpen = refreshInspector.mock.calls.filter(
         (call) => call[1]?.background === true,
       )
-      expect(inspectorCallsAfterOpen).toHaveLength(0)
+      expect(inspectorCallsAfterOpen).toHaveLength(1)
     })
 
-    it('skips inspector refresh when action is "select-pane"', () => {
+    it('refreshes a remote selection when action is "select-pane"', () => {
       const refreshInspector = makeRefreshInspectorMock()
       const opts = makeOptions({ refreshInspector })
       renderEventsHook(opts)
@@ -680,7 +715,7 @@ describe('useTmuxEventsSocket', () => {
       const inspectorCallsAfterOpen = refreshInspector.mock.calls.filter(
         (call) => call[1]?.background === true,
       )
-      expect(inspectorCallsAfterOpen).toHaveLength(0)
+      expect(inspectorCallsAfterOpen).toHaveLength(1)
     })
 
     it('skips inspector refresh when action is empty', () => {
@@ -754,7 +789,7 @@ describe('useTmuxEventsSocket', () => {
       const waiterCallback = vi.fn()
       const seenAckWaitersRef = makeRef(new Map([['req-1', waiterCallback]]))
       const applySessionActivityPatches = vi.fn(() => NO_PATCHES)
-      const applyInspectorProjectionPatches = vi.fn(() => false)
+      const applyInspectorProjectionPatches = vi.fn(() => true)
       const opts = makeOptions({
         seenAckWaitersRef,
         applySessionActivityPatches,
@@ -779,6 +814,10 @@ describe('useTmuxEventsSocket', () => {
         })
       })
 
+      act(() => {
+        vi.advanceTimersByTime(1000)
+      })
+      expect(opts.refreshInspector).not.toHaveBeenCalledWith('main', { background: true })
       expect(waiterCallback).toHaveBeenCalledWith(true)
       expect(seenAckWaitersRef.current.has('req-1')).toBe(false)
       expect(applySessionActivityPatches).toHaveBeenCalledWith(sessionPatches)
@@ -1566,6 +1605,136 @@ describe('useTmuxEventsSocket', () => {
   // -------------------------------------------------------------------------
 
   describe('event gap handling', () => {
+    it('keeps a confirmed resume ready when onOpen overlaps the first delta read', async () => {
+      const late = Promise.withResolvers<ActivityDeltaResponse>()
+      const api = vi
+        .fn()
+        .mockReturnValueOnce(late.promise)
+        .mockResolvedValue({ ...defaultDeltaResponse(), globalRev: 9 })
+      const pauseInput = vi.fn()
+      const opts = makeOptions({ api, pauseInput })
+      const { result } = renderEventsHook(opts)
+      await act(async () => {
+        lastSocket().emitOpen()
+        await result.current.syncActivityDelta({ force: true, reason: 'visibility-visible' })
+        late.resolve({ ...defaultDeltaResponse(), globalRev: 8 })
+      })
+      expect(api).toHaveBeenCalledTimes(1)
+      vi.clearAllMocks()
+      await act(async () => {
+        lastSocket().emitMessage({
+          type: 'tmux.sessions.updated',
+          eventId: 37,
+          payload: { action: 'activity', globalRev: 9 },
+        })
+        lastSocket().emitMessage({
+          type: 'tmux.activity.updated',
+          eventId: 38,
+          payload: { globalRev: 9 },
+        })
+        lastSocket().emitMessage({
+          type: 'tmux.inspector.updated',
+          eventId: 39,
+          payload: { session: 'main', action: 'active-window-changed' },
+        })
+        lastSocket().emitMessage({ type: 'tmux.seen.ack', globalRev: 9 })
+        await vi.advanceTimersByTimeAsync(250)
+      })
+      expect(pauseInput).not.toHaveBeenCalled()
+      expect(opts.refreshInspector).not.toHaveBeenCalled()
+      expect(opts.refreshSessions).not.toHaveBeenCalled()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(900)
+      })
+      expect(api).toHaveBeenCalledTimes(1)
+      expect(api.mock.calls[0][0]).toContain('since=9')
+    })
+
+    it('pauses once per actual gap while newer observations queue a trailing sync', async () => {
+      const api = vi.fn().mockResolvedValue({ ...defaultDeltaResponse(), globalRev: 10 })
+      const pauseInput = vi.fn()
+      const opts = makeOptions({ api, pauseInput })
+      renderEventsHook(opts)
+      await act(async () => {
+        lastSocket().emitOpen()
+      })
+      vi.mocked(opts.refreshSessions).mockClear()
+      await act(async () => {
+        lastSocket().emitMessage({ type: 'ops.services.updated', eventId: 10 })
+        lastSocket().emitMessage({ type: 'ops.services.updated', eventId: 12 })
+        await vi.advanceTimersByTimeAsync(200)
+        lastSocket().emitMessage({ type: 'tmux.seen.ack', globalRev: 11 })
+        lastSocket().emitMessage({
+          type: 'tmux.activity.updated',
+          eventId: 13,
+          payload: { globalRev: 11 },
+        })
+        await vi.advanceTimersByTimeAsync(250)
+      })
+      expect(pauseInput).toHaveBeenCalledTimes(1)
+      expect(opts.refreshInspector).toHaveBeenCalledTimes(1)
+      expect(opts.refreshSessions).toHaveBeenCalledTimes(1)
+    })
+
+    it('recovers a gap exposed by another route from the applied revision with one trailing sync', async () => {
+      const late = Promise.withResolvers<ActivityDeltaResponse>()
+      const api = vi
+        .fn()
+        .mockResolvedValueOnce({ ...defaultDeltaResponse(), globalRev: 10 })
+        .mockReturnValueOnce(late.promise)
+        .mockResolvedValueOnce({ ...defaultDeltaResponse(), globalRev: 13 })
+      const opts = makeOptions({ api })
+      renderEventsHook(opts)
+      await act(async () => {
+        lastSocket().emitOpen()
+      })
+      act(() => {
+        lastSocket().emitMessage({
+          type: 'tmux.activity.updated',
+          eventId: 10,
+          globalRev: 10,
+          payload: {},
+        })
+        vi.advanceTimersByTime(1000)
+      })
+      act(() => {
+        lastSocket().emitMessage({ type: 'ops.services.updated', eventId: 12, globalRev: 12 })
+      })
+      expect(api.mock.calls[1][0]).toContain('since=10')
+      act(() => {
+        lastSocket().emitMessage({
+          type: 'tmux.activity.updated',
+          eventId: 13,
+          globalRev: 13,
+          payload: {},
+        })
+      })
+      await act(async () => {
+        late.resolve({ ...defaultDeltaResponse(), globalRev: 12 })
+      })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(950)
+      })
+      expect(api.mock.calls[2][0]).toContain('since=12')
+      expect(opts.refreshInspector).toHaveBeenCalled()
+    })
+    it('reloads live ownership when a restarted daemon resets the revision', async () => {
+      const api = vi
+        .fn()
+        .mockResolvedValueOnce({ ...defaultDeltaResponse(), globalRev: 42 })
+        .mockResolvedValueOnce({ ...defaultDeltaResponse(), globalRev: 0 })
+      const opts = makeOptions({ api })
+      const { result } = renderEventsHook(opts)
+      await act(async () => {
+        lastSocket().emitOpen()
+      })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000)
+        await result.current.syncActivityDelta({ force: true })
+      })
+      expect(opts.refreshInspector).toHaveBeenCalledWith('main', { background: true })
+      expect(opts.runtimeMetricsRef.current.deltaOverflowCount).toBe(1)
+    })
     it('triggers delta sync on event ID gap for tmux journal updates', async () => {
       const api = vi.fn(() => Promise.resolve(defaultDeltaResponse())) as unknown as ApiFunction
       const opts = makeOptions({ api })

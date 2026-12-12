@@ -7,6 +7,9 @@ export type SessionLifecycle = {
 }
 
 export type Session = {
+  readStartedUs?: number
+  sessionIdentity?: string
+  degraded?: boolean
   name: string
   sortOrder?: number
   windows: number
@@ -104,10 +107,13 @@ export type LaunchTmuxLauncherResponse = {
 export type ConnectionState = 'connected' | 'connecting' | 'disconnected' | 'error'
 
 export type SessionsResponse = {
+  readStartedUs?: number
+  unavailableUsers?: Array<string>
   sessions: Array<Session>
 }
 
 export type WindowInfo = {
+  sessionIdentity?: string
   session: string
   index: number
   name: string
@@ -126,6 +132,9 @@ export type WindowInfo = {
 }
 
 export type PaneInfo = {
+  sessionIdentity?: string
+  windowActive?: boolean
+  tmuxWindowId?: string
   session: string
   windowIndex: number
   paneIndex: number
@@ -144,10 +153,16 @@ export type PaneInfo = {
 }
 
 export type WindowsResponse = {
+  readStartedUs?: number
+  sessionIdentity: string
+  degraded: boolean
   windows: Array<WindowInfo>
 }
 
 export type PanesResponse = {
+  readStartedUs?: number
+  sessionIdentity: string
+  degraded: boolean
   panes: Array<PaneInfo>
 }
 

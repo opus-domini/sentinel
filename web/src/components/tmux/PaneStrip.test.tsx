@@ -38,6 +38,7 @@ describe('PaneStrip', () => {
     render(
       <TooltipProvider>
         <PaneStrip
+          windowsLocked={false}
           hasActiveSession={true}
           inspectorLoading={false}
           inspectorError=""
@@ -60,6 +61,7 @@ describe('PaneStrip', () => {
     render(
       <TooltipProvider>
         <PaneStrip
+          windowsLocked={false}
           hasActiveSession={true}
           inspectorLoading={true}
           inspectorError="Failed to fetch"
@@ -94,6 +96,7 @@ describe('PaneStrip', () => {
     render(
       <TooltipProvider>
         <PaneStrip
+          windowsLocked={false}
           hasActiveSession={true}
           inspectorLoading={false}
           inspectorError=""
@@ -119,7 +122,7 @@ describe('PaneStrip', () => {
       </TooltipProvider>,
     )
 
-    const paneButton = screen.getByRole('button', { name: 'Select pane shell' })
+    const paneButton = screen.getByRole('button', { name: 'Select pane #0 shell' })
     const paneChip = paneButton.parentElement
 
     expect(paneChip?.className).toContain('border-primary/60')
@@ -134,6 +137,7 @@ describe('PaneStrip', () => {
     render(
       <TooltipProvider>
         <PaneStrip
+          windowsLocked={false}
           hasActiveSession
           inspectorLoading={false}
           inspectorError=""

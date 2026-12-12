@@ -173,7 +173,7 @@ func TestRename(t *testing.T) {
 		if err := s.UpsertSession(ctx, "old", "h1", "c1"); err != nil {
 			t.Fatalf("UpsertSession(old) error = %v", err)
 		}
-		if err := s.Rename(ctx, "old", "new"); err != nil {
+		if err := s.Rename(ctx, "", "old", "new"); err != nil {
 			t.Fatalf("Rename(old→new) error = %v", err)
 		}
 
@@ -194,7 +194,7 @@ func TestRename(t *testing.T) {
 		s := newTestStore(t)
 		defer func() { _ = s.Close() }()
 
-		if err := s.Rename(ctx, "ghost", "phantom"); err != nil {
+		if err := s.Rename(ctx, "", "ghost", "phantom"); err != nil {
 			t.Fatalf("Rename(ghost→phantom) error = %v, want nil", err)
 		}
 	})
@@ -306,7 +306,7 @@ func TestAllocateNextWindowSequence(t *testing.T) {
 		if _, err := s.AllocateNextWindowSequence(ctx, "old", 1); err != nil {
 			t.Fatalf("AllocateNextWindowSequence(old) error = %v", err)
 		}
-		if err := s.Rename(ctx, "old", "new"); err != nil {
+		if err := s.Rename(ctx, "", "old", "new"); err != nil {
 			t.Fatalf("Rename(old->new) error = %v", err)
 		}
 
@@ -373,7 +373,7 @@ func TestRenameFollowsEverySessionKeyedTable(t *testing.T) {
 		t.Fatalf("insert managed window error = %v", err)
 	}
 
-	if err := s.Rename(ctx, "old", "new"); err != nil {
+	if err := s.Rename(ctx, "", "old", "new"); err != nil {
 		t.Fatalf("Rename() error = %v", err)
 	}
 

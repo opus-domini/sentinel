@@ -98,8 +98,21 @@ func Serve(version string) int {
 		slog.Info("reconciled orphaned runbook runs", "count", n)
 	}
 
+	sessionRegistry := tmux.NewSessionRegistry(st, guard.ValidateTargetUser)
+	presetUsers := make(map[string]string)
+	if presets, err := st.ListSessionPresets(context.Background()); err != nil {
+		slog.Warn("failed to load pinned session presets for user registry", "err", err)
+	} else {
+		for _, preset := range presets {
+			if preset.User != "" {
+				presetUsers[preset.Name] = preset.User
+			}
+		}
+	}
+	sessionRegistry.Load(context.Background(), presetUsers)
+
 	restorePinnedCtx, cancelRestorePinned := context.WithTimeout(context.Background(), 15*time.Second)
-	restoredPinned, err := restorePinnedSessions(restorePinnedCtx, st, func(user string) pinnedSessionStarter {
+	restoredPinned, err := restorePinnedSessions(restorePinnedCtx, st, sessionRegistry, func(user string) pinnedSessionStarter {
 		return tmux.Service{User: strings.TrimSpace(user)}
 	}, guard.ValidateTargetUser)
 	cancelRestorePinned()
@@ -127,19 +140,6 @@ func Serve(version string) int {
 		TickInterval: 5 * time.Second,
 		EventHub:     eventHub,
 	})
-
-	sessionRegistry := tmux.NewSessionRegistry(st, guard.ValidateTargetUser)
-	presetUsers := make(map[string]string)
-	if presets, err := st.ListSessionPresets(context.Background()); err != nil {
-		slog.Warn("failed to load pinned session presets for user registry", "err", err)
-	} else {
-		for _, preset := range presets {
-			if preset.User != "" {
-				presetUsers[preset.Name] = preset.User
-			}
-		}
-	}
-	sessionRegistry.Load(context.Background(), presetUsers)
 
 	mux := http.NewServeMux()
 	api.Register(mux, api.Options{

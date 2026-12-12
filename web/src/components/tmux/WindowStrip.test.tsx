@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useState } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -26,10 +27,18 @@ describe('WindowStrip', () => {
     })
   }
 
-  function renderStrip(props: Parameters<typeof WindowStrip>[0]) {
+  function renderStrip(
+    props: Omit<Parameters<typeof WindowStrip>[0], 'windowsLocked' | 'onToggleLock'>,
+  ) {
+    function ControlledStrip() {
+      const [locked, setLocked] = useState(false)
+      return (
+        <WindowStrip {...props} windowsLocked={locked} onToggleLock={() => setLocked(!locked)} />
+      )
+    }
     return render(
       <TooltipProvider>
-        <WindowStrip {...props} />
+        <ControlledStrip />
       </TooltipProvider>,
     )
   }
@@ -95,6 +104,7 @@ describe('WindowStrip', () => {
           index: 0,
           name: 'shell',
           displayName: 'Shell',
+          tmuxWindowId: '@1',
           active: true,
           panes: 1,
         },
@@ -110,7 +120,9 @@ describe('WindowStrip', () => {
       onOpenLaunchers: vi.fn(),
     })
 
-    expect(fireEvent.mouseDown(screen.getByRole('button', { name: 'Shell' }))).toBe(false)
+    expect(
+      fireEvent.mouseDown(screen.getByRole('button', { name: 'Select window #0 Shell' })),
+    ).toBe(false)
     expect(fireEvent.mouseDown(screen.getByRole('button', { name: 'Close window #0' }))).toBe(false)
   })
 
@@ -162,9 +174,11 @@ describe('WindowStrip', () => {
     expect(lockButton.className).toContain('cursor-pointer')
     expect(screen.getByRole('button', { name: 'Create blank window' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Open launcher menu' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'One' }).getAttribute('aria-roledescription')).toBe(
-      'sortable',
-    )
+    expect(
+      screen
+        .getByRole('button', { name: 'Select window #0 One' })
+        .getAttribute('aria-roledescription'),
+    ).toBe('sortable')
     expect(screen.getByRole('button', { name: 'Close window #0' })).toBeTruthy()
 
     fireEvent.click(lockButton)
@@ -178,14 +192,16 @@ describe('WindowStrip', () => {
     expect(screen.queryByRole('button', { name: 'Create blank window' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Open launcher menu' })).toBeNull()
     expect(
-      screen.getByRole('button', { name: 'One' }).getAttribute('aria-roledescription'),
+      screen
+        .getByRole('button', { name: 'Select window #0 One' })
+        .getAttribute('aria-roledescription'),
     ).toBeNull()
     expect(screen.queryByRole('button', { name: 'Close window #0' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Close window #1' })).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: 'One' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Select window #0 One' }))
 
-    expect(onSelectWindow).toHaveBeenCalledWith(0)
+    expect(onSelectWindow).toHaveBeenCalledWith(expect.objectContaining({ tmuxWindowId: '@1' }))
     expect(onCloseWindow).not.toHaveBeenCalled()
   })
 
@@ -386,6 +402,7 @@ describe('WindowStrip', () => {
           index: 0,
           name: 'shell',
           displayName: 'Shell',
+          tmuxWindowId: '@1',
           active: true,
           panes: 1,
         },

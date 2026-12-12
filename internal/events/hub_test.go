@@ -115,3 +115,28 @@ func TestHubConcurrentPublishUnsubscribe(t *testing.T) {
 		t.Fatal("hub stopped delivering after concurrent churn")
 	}
 }
+
+func TestSlowSubscriberRecovery(t *testing.T) {
+	t.Parallel()
+	h := NewHub()
+	slow, stop := h.Subscribe(1)
+	t.Cleanup(stop)
+	fast, cancel := h.Subscribe(3)
+	t.Cleanup(cancel)
+	h.Publish(NewEvent(TypeTmuxActivity, nil))
+	h.Publish(NewEvent(TypeTmuxSessions, nil))
+	<-slow
+	select {
+	case _, ok := <-slow:
+		if ok {
+			t.Fatal("lost final update without disconnecting")
+		}
+	default:
+		t.Fatal("slow subscriber retained after overflow")
+	}
+	stop()
+	h.Publish(NewEvent(TypeReady, nil))
+	if len(fast) != 3 {
+		t.Fatal("healthy subscriber lost events")
+	}
+}

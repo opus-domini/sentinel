@@ -147,7 +147,7 @@ func TestRenameSessionMigratesPreset(t *testing.T) {
 	}
 
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/api/rename", strings.NewReader(`{"newName":"web"}`))
+	r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/api/rename", strings.NewReader(`{"sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","newName":"web"}`))
 	r.SetPathValue("session", "api")
 	h.renameSession(w, r)
 	if w.Code != http.StatusOK {
@@ -168,7 +168,7 @@ func TestRenameSessionRejectsInvalidNewName(t *testing.T) {
 
 	h, _ := newTestHandler(t, &mockTmux{})
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/api/rename", strings.NewReader(`{"newName":"bad name"}`))
+	r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/api/rename", strings.NewReader(`{"sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","newName":"bad name"}`))
 	r.SetPathValue("session", "api")
 	h.renameSession(w, r)
 	if w.Code != http.StatusBadRequest {
@@ -186,11 +186,11 @@ func TestRenameSessionSurfacesTmuxError(t *testing.T) {
 	}
 	h, _ := newTestHandler(t, tm)
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/api/rename", strings.NewReader(`{"newName":"web"}`))
+	r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/api/rename", strings.NewReader(`{"sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`","newName":"web"}`))
 	r.SetPathValue("session", "api")
 	h.renameSession(w, r)
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want 404", w.Code)
+	if w.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409", w.Code)
 	}
 }
 
@@ -243,7 +243,7 @@ func TestDeleteSessionSurfacesTmuxError(t *testing.T) {
 	}
 	h, _ := newTestHandler(t, tm)
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodDelete, "/api/tmux/sessions/dev", nil)
+	r := httptest.NewRequest(http.MethodDelete, "/api/tmux/sessions/dev", strings.NewReader(`{"sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`"}`))
 	r.SetPathValue("session", "dev")
 	h.deleteSession(w, r)
 	if w.Code == http.StatusNoContent {
@@ -251,7 +251,7 @@ func TestDeleteSessionSurfacesTmuxError(t *testing.T) {
 	}
 }
 
-func TestDeleteSessionTolerantOfMissingSession(t *testing.T) {
+func TestDeleteSessionRejectsMissingTarget(t *testing.T) {
 	t.Parallel()
 
 	tm := &mockTmux{
@@ -262,11 +262,11 @@ func TestDeleteSessionTolerantOfMissingSession(t *testing.T) {
 	h, _ := newTestHandler(t, tm)
 	h.events = events.NewHub()
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodDelete, "/api/tmux/sessions/dev", nil)
+	r := httptest.NewRequest(http.MethodDelete, "/api/tmux/sessions/dev", strings.NewReader(`{"sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`"}`))
 	r.SetPathValue("session", "dev")
 	h.deleteSession(w, r)
-	if w.Code != http.StatusNoContent {
-		t.Fatalf("status = %d, want 204", w.Code)
+	if w.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409", w.Code)
 	}
 }
 

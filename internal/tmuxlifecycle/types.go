@@ -77,7 +77,7 @@ type LeaseStore interface {
 	TouchTmuxSessionLease(context.Context, string, time.Time, time.Time, time.Time) error
 	RenameTmuxSessionLease(context.Context, string, string, time.Time) error
 	DeleteTmuxSessionLease(context.Context, string) error
-	DeleteTmuxSessionRuntimeState(context.Context, string) error
+	DeleteTmuxSessionRuntimeState(context.Context, string, string) error
 }
 
 // Options configures the shared lifecycle manager.

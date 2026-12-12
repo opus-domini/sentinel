@@ -1,9 +1,11 @@
+import { createTmuxOperationId } from '@/lib/tmuxOperationId'
 import {
   lazy,
   Suspense,
   useCallback,
   useEffect,
   useMemo,
+  useLayoutEffect,
   useReducer,
   useRef,
   useState,
@@ -16,6 +18,7 @@ import type {
   LaunchSessionPresetResponse,
   PanesResponse,
   Session,
+  SessionsResponse,
   SessionLauncher,
   SessionLaunchersResponse,
   SessionPreset,
@@ -181,7 +184,7 @@ function TmuxPage() {
   const appliedDeepLinkRef = useRef('')
 
   // Sync shared refs
-  useEffect(() => {
+  useLayoutEffect(() => {
     tabsStateRef.current = tabsState
   }, [tabsState])
   useEffect(() => {
@@ -285,10 +288,12 @@ function TmuxPage() {
     }
   }, [refreshLaunchers, refreshSessionLaunchers, refreshSessionPresets])
 
+  const inputSessionRef = useRef('')
   // ---- Terminal hook ----
-  const handleAttachedMobile = useCallback(() => {
-    layout.setSidebarOpen(false)
-  }, [layout])
+  const { setSidebarOpen } = layout
+  const handleAttachedMobile = useCallback(() => setSidebarOpen(false), [setSidebarOpen])
+  const reconnectRef = useRef<(session: string) => void>(() => {})
+  const handleReconnect = useCallback((session: string) => reconnectRef.current(session), [])
 
   const {
     getTerminalHostRef,
@@ -314,23 +319,28 @@ function TmuxPage() {
     zoomOut,
     reconnectActiveSession,
   } = useTerminalTmux({
+    inputSessionRef,
     openTabs: tabsState.openTabs,
     activeSession: tabsState.activeSession,
     activeEpoch: tabsState.activeEpoch,
     sidebarCollapsed: layout.sidebarCollapsed,
     onAttachedMobile: handleAttachedMobile,
+    onReconnect: handleReconnect,
     allowWheelInAlternateBuffer: true,
     suppressBrowserContextMenu: true,
   })
 
   // ---- Forwarding ref for refreshSessions (resolves circular dependency) ----
-  const refreshSessionsRef = useRef<() => Promise<void>>(async () => {})
-  const refreshSessionsViaRef = useCallback(async () => {
-    await refreshSessionsRef.current()
+  const refreshSessionsRef = useRef<(onLive?: (data: SessionsResponse) => void) => Promise<void>>(
+    async () => {},
+  )
+  const refreshSessionsViaRef = useCallback(async (onLive?: (data: SessionsResponse) => void) => {
+    await refreshSessionsRef.current(onLive)
   }, [])
 
   // ---- Inspector hook ----
   const inspector = useInspector({
+    inputSessionRef,
     api,
     tabsStateRef,
     sessionsRef,
@@ -347,6 +357,14 @@ function TmuxPage() {
     resetTerminal,
   })
 
+  useLayoutEffect(() => {
+    reconnectRef.current = (session) => {
+      if (session !== tabsStateRef.current.activeSession) return
+      inspector.pauseInput()
+      void inspector.refreshLiveInspector(session, { force: true })
+    }
+  }, [inspector])
+
   // ---- Session CRUD hook ----
   const sessionCRUD = useSessionCRUD({
     api,
@@ -359,13 +377,11 @@ function TmuxPage() {
     closeCurrentSocket,
     resetTerminal,
     setConnection,
-    connectionState,
-    refreshInspector: inspector.refreshInspector,
+    refreshInspector: inspector.refreshLiveInspector,
     clearPendingInspectorSessionState: inspector.clearPendingInspectorSessionState,
     pushErrorToast,
     pushSuccessToast,
     pendingCreateSessionsRef: inspector.pendingCreateSessionsRef,
-    pendingKillSessionsRef: inspector.pendingKillSessionsRef,
     refreshSessionPresets,
   })
 
@@ -375,9 +391,10 @@ function TmuxPage() {
   }, [sessionCRUD.refreshSessions])
 
   const clearSessionTarget = useCallback(() => {
-    appliedDeepLinkRef.current = ''
+    // The router can still render the old query until replace completes.
+    appliedDeepLinkRef.current = search.session ?? ''
     void navigate({ search: {}, replace: true })
-  }, [navigate])
+  }, [navigate, search.session])
 
   const activateSelectedSession = useCallback(
     (session: string) => {
@@ -388,13 +405,16 @@ function TmuxPage() {
   )
 
   useEffect(() => {
-    if (!sessionCRUD.sessionsLoaded || !search.session) return
+    if (!search.session) {
+      appliedDeepLinkRef.current = ''
+      return
+    }
+    if (!sessionCRUD.sessionsLoaded || appliedDeepLinkRef.current === search.session) return
     const target = sessions.find((session) => session.name === search.session)
     if (!target) {
       clearSessionTarget()
       return
     }
-    if (appliedDeepLinkRef.current === target.name) return
     appliedDeepLinkRef.current = target.name
     sessionCRUD.activateSession(target.name, target.icon)
   }, [clearSessionTarget, search.session, sessionCRUD, sessions])
@@ -498,16 +518,16 @@ function TmuxPage() {
         return
       }
 
+      const ownsFocus = sessionCRUD.beginOpen()
       try {
         const data = await api<LaunchSessionPresetResponse>(
           `/api/tmux/session-presets/${encodeURIComponent(name)}/launch`,
           {
             method: 'POST',
+            signal: AbortSignal.timeout(10_000),
           },
         )
-        sessionCRUD.activateSession(data.name, preset.icon)
-        setConnection('connecting', `opening ${data.name}`)
-        void inspector.refreshInspector(data.name)
+        if (ownsFocus()) sessionCRUD.activateSession(data.name, preset.icon)
         void sessionCRUD.refreshSessions()
         void refreshSessionPresets({ quiet: true })
         pushSuccessToast(
@@ -515,20 +535,12 @@ function TmuxPage() {
           data.created ? `session "${data.name}" created` : `session "${data.name}" opened`,
         )
       } catch (error) {
+        void sessionCRUD.refreshSessions()
         const message = error instanceof Error ? error.message : 'failed to launch pinned session'
         pushErrorToast('Pinned Sessions', message)
       }
     },
-    [
-      api,
-      inspector,
-      pushErrorToast,
-      pushSuccessToast,
-      refreshSessionPresets,
-      sessionCRUD,
-      sessionPresets,
-      setConnection,
-    ],
+    [api, pushErrorToast, pushSuccessToast, refreshSessionPresets, sessionCRUD, sessionPresets],
   )
 
   const saveSessionLauncher = useCallback(
@@ -595,34 +607,26 @@ function TmuxPage() {
         return
       }
 
+      const ownsFocus = sessionCRUD.beginOpen()
       try {
         const data = await api<LaunchSessionLauncherResponse>(
           `/api/tmux/session-launchers/${encodeURIComponent(id)}/launch`,
           {
             method: 'POST',
+            signal: AbortSignal.timeout(10_000),
           },
         )
-        sessionCRUD.activateSession(data.name, launcher.icon)
-        setConnection('connecting', `opening ${data.name}`)
-        void inspector.refreshInspector(data.name)
+        if (ownsFocus()) sessionCRUD.activateSession(data.name, launcher.icon)
         void sessionCRUD.refreshSessions()
         void refreshSessionLaunchers({ quiet: true })
         pushSuccessToast('Session Launchers', `session "${data.name}" created`)
       } catch (error) {
+        void sessionCRUD.refreshSessions()
         const message = error instanceof Error ? error.message : 'failed to launch session launcher'
         pushErrorToast('Session Launchers', message)
       }
     },
-    [
-      api,
-      inspector,
-      pushErrorToast,
-      pushSuccessToast,
-      refreshSessionLaunchers,
-      sessionCRUD,
-      sessionLaunchers,
-      setConnection,
-    ],
+    [api, pushErrorToast, pushSuccessToast, refreshSessionLaunchers, sessionCRUD, sessionLaunchers],
   )
 
   const saveLauncher = useCallback(
@@ -730,27 +734,37 @@ function TmuxPage() {
         return
       }
 
+      const epoch = tabsStateRef.current.activeEpoch
       const launcher = launchers.find((item) => item.id === launcherID)
       if (!launcher) {
         pushErrorToast('Launchers', 'launcher not found')
         return
       }
 
+      const command = createTmuxOperationId('launcher')
+      if (!inspector.beginCommand(activeSession, command)) return
       try {
         const data = await api<LaunchTmuxLauncherResponse>(
           `/api/tmux/sessions/${encodeURIComponent(activeSession)}/launchers/${encodeURIComponent(launcherID)}/launch`,
-          { method: 'POST' },
+          {
+            method: 'POST',
+            signal: AbortSignal.timeout(10000),
+            body: JSON.stringify({
+              sessionIdentity: inspector.windows[0]?.sessionIdentity,
+              operationId: command,
+            }),
+          },
         )
+        if (tabsStateRef.current.activeEpoch !== epoch) return
         inspector.setActiveWindowIndexOverride(data.windowIndex)
         inspector.setActivePaneIDOverride(data.paneId)
-        void inspector.refreshInspector(activeSession, { background: true })
-        void sessionCRUD.refreshSessions()
         void refreshLaunchers({ quiet: true })
         pushSuccessToast('Launchers', `launcher "${launcher.name}" opened as "${data.windowName}"`)
       } catch (error) {
         const message = error instanceof Error ? error.message : 'failed to launch window'
         pushErrorToast('Launchers', message)
-        void inspector.refreshInspector(activeSession, { background: true })
+      } finally {
+        void inspector.finishCommand(activeSession, command)
         void sessionCRUD.refreshSessions()
       }
     },
@@ -784,7 +798,8 @@ function TmuxPage() {
     api,
     sendEvent,
     isEventSocketOpen,
-    activeSession: tabsState.activeSession,
+    activeSession:
+      inspector.inputReady && connectionState === 'connected' ? tabsState.activeSession : '',
     activeWindowIndex,
     activePaneID,
     applySessionActivityPatches: inspector.applySessionActivityPatches,
@@ -797,8 +812,8 @@ function TmuxPage() {
     sendEvent,
     isEventSocketOpen,
     tabsStateRef,
-    activeWindowIndex,
-    activePaneID,
+    activeWindowIndex: inspector.inputReady ? activeWindowIndex : null,
+    activePaneID: inspector.inputReady ? activePaneID : null,
     activeSession: tabsState.activeSession,
   })
 
@@ -813,7 +828,8 @@ function TmuxPage() {
     lastSessionsRefreshAtRef: sessionCRUD.lastSessionsRefreshAtRef,
     sendPresenceOverWS: presence.sendPresenceOverWS,
     refreshSessions: sessionCRUD.refreshSessions,
-    refreshInspector: inspector.refreshInspector,
+    pauseInput: inspector.pauseInput,
+    refreshInspector: inspector.refreshLiveInspector,
     applySessionActivityPatches: inspector.applySessionActivityPatches,
     applyInspectorProjectionPatches: inspector.applyInspectorProjectionPatches,
     settlePendingSeenAcks: seen.settlePendingSeenAcks,
@@ -826,7 +842,7 @@ function TmuxPage() {
   const handleResync = useCallback(() => {
     const active = tabsState.activeSession.trim()
     if (active === '') return
-    inspector.clearPendingInspectorSessionState(active)
+    inspector.pauseInput()
     void sessionCRUD.refreshSessions()
     void inspector.refreshInspector(active)
     void syncActivityDelta({ reason: 'manual-resync', force: true })
@@ -1023,6 +1039,7 @@ function TmuxPage() {
       <TmuxTerminalPanel
         hostname={hostname}
         connectionState={connectionState}
+        targetPending={!inspector.inputReady}
         statusDetail={statusDetail}
         sidebarCollapsed={layout.sidebarCollapsed}
         allSessions={sessionNames}

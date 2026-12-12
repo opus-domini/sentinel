@@ -51,6 +51,7 @@ func TestSessionRegistryEnforcesPolicyOnWriteAndRead(t *testing.T) {
 	})
 	reg.Load(context.Background(), map[string]string{
 		"preset": "postgres",
+		"api":    "postgres",
 		"denied": "root",
 	})
 

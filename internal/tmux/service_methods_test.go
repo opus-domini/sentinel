@@ -30,25 +30,51 @@ func serviceMethodCalls() []serviceMethodCall {
 		{"CapturePane", func(ctx context.Context, s Service) error { _, e := s.CapturePane(ctx, "dev"); return e }},
 		{"CreateSession", func(ctx context.Context, s Service) error { return s.CreateSession(ctx, "dev", "") }},
 		{"CreateSessionWithID", func(ctx context.Context, s Service) error { _, e := s.CreateSessionWithID(ctx, "dev", ""); return e }},
-		{"RenameSession", func(ctx context.Context, s Service) error { return s.RenameSession(ctx, "dev", "prod") }},
-		{"RenameWindow", func(ctx context.Context, s Service) error { return s.RenameWindow(ctx, "dev", 1, "logs") }},
-		{"RenamePane", func(ctx context.Context, s Service) error { return s.RenamePane(ctx, "%1", "title") }},
-		{"KillSession", func(ctx context.Context, s Service) error { return s.KillSession(ctx, "dev") }},
+		{"RenameSession", func(ctx context.Context, s Service) error {
+			return s.RenameSession(ctx, Session{Name: "dev", ID: "$1", Runtime: "1/1/$1"}, "prod")
+		}},
+		{"RenameWindow", func(ctx context.Context, s Service) error {
+			return s.RenameWindow(ctx, Window{ID: "@1", Runtime: "1/1/$1"}, "logs")
+		}},
+		{"RenamePane", func(ctx context.Context, s Service) error {
+			return s.RenamePane(ctx, Pane{WindowID: "@1", Runtime: "1/1/$1", PaneID: "%1"}, "title")
+		}},
+		{"KillSession", func(ctx context.Context, s Service) error {
+			return s.KillSession(ctx, Session{Name: "dev", ID: "$1", Runtime: "1/1/$1"})
+		}},
 		{"KillSessionByID", func(ctx context.Context, s Service) error { return s.KillSessionByID(ctx, "$1") }},
 		{"ListWindows", func(ctx context.Context, s Service) error { _, e := s.ListWindows(ctx, "dev"); return e }},
 		{"ListPanes", func(ctx context.Context, s Service) error { _, e := s.ListPanes(ctx, "dev"); return e }},
-		{"ReorderWindows", func(ctx context.Context, s Service) error { return s.ReorderWindows(ctx, "dev", []string{"@1"}) }},
-		{"SelectWindow", func(ctx context.Context, s Service) error { return s.SelectWindow(ctx, "dev", 0) }},
-		{"SelectPane", func(ctx context.Context, s Service) error { return s.SelectPane(ctx, "%1") }},
-		{"NewWindow", func(ctx context.Context, s Service) error { _, e := s.NewWindow(ctx, "dev"); return e }},
-		{"NewWindowWithOptions", func(ctx context.Context, s Service) error {
-			_, e := s.NewWindowWithOptions(ctx, "dev", "w", "/tmp")
+		{"ReorderWindows", func(ctx context.Context, s Service) error {
+			return s.ReorderWindows(ctx, Session{Name: "dev", ID: "$1", Runtime: "1/1/$1"}, []string{"@1"})
+		}},
+		{"SelectWindow", func(ctx context.Context, s Service) error {
+			return s.SelectWindow(ctx, Window{ID: "@0", Runtime: "1/1/$1"})
+		}},
+		{"SelectPane", func(ctx context.Context, s Service) error {
+			return s.SelectPane(ctx, Pane{WindowID: "@1", Runtime: "1/1/$1", PaneID: "%1"})
+		}},
+		{"NewWindow", func(ctx context.Context, s Service) error {
+			_, e := s.NewWindow(ctx, Session{Name: "dev", ID: "$1", Runtime: "1/1/$1"})
 			return e
 		}},
-		{"KillWindow", func(ctx context.Context, s Service) error { return s.KillWindow(ctx, "dev", 1) }},
-		{"KillPane", func(ctx context.Context, s Service) error { return s.KillPane(ctx, "%1") }},
-		{"SplitPane", func(ctx context.Context, s Service) error { _, e := s.SplitPane(ctx, "%1", dirVertical); return e }},
-		{"SendKeys", func(ctx context.Context, s Service) error { return s.SendKeys(ctx, "%1", "ls", true) }},
+		{"NewWindowWithOptions", func(ctx context.Context, s Service) error {
+			_, e := s.NewWindowWithOptions(ctx, Session{Name: "dev", ID: "$1", Runtime: "1/1/$1"}, "w", "/tmp")
+			return e
+		}},
+		{"KillWindow", func(ctx context.Context, s Service) error {
+			return s.KillWindow(ctx, Window{ID: "@1", Runtime: "1/1/$1"})
+		}},
+		{"KillPane", func(ctx context.Context, s Service) error {
+			return s.KillPane(ctx, Pane{WindowID: "@1", Runtime: "1/1/$1", PaneID: "%1"})
+		}},
+		{"SplitPane", func(ctx context.Context, s Service) error {
+			_, e := s.SplitPane(ctx, Pane{WindowID: "@1", Runtime: "1/1/$1", PaneID: "%1"}, dirVertical)
+			return e
+		}},
+		{"SendKeys", func(ctx context.Context, s Service) error {
+			return s.SendKeys(ctx, Pane{PaneID: "%1", Runtime: "1/1/$1", WindowID: "@1"}, "ls", true)
+		}},
 		{"CapturePaneLines", func(ctx context.Context, s Service) error { _, e := s.CapturePaneLines(ctx, "dev", 10); return e }},
 		{"SetSessionMouse", func(ctx context.Context, s Service) error { return s.SetSessionMouse(ctx, "dev", true) }},
 		{"SetSessionStatus", func(ctx context.Context, s Service) error { return s.SetSessionStatus(ctx, "dev", false) }},

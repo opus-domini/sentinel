@@ -181,7 +181,7 @@ func TestTmuxLauncherErrorPaths(t *testing.T) {
 			t.Fatalf("CreateTmuxLauncher() error = %v", err)
 		}
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/launchers/"+launcher.ID+"/launch", nil)
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/launchers/"+launcher.ID+"/launch", strings.NewReader(`{"sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`"}`))
 		r.SetPathValue("session", "dev")
 		r.SetPathValue("launcher", launcher.ID)
 		h.launchTmuxLauncher(w, r)
@@ -210,7 +210,7 @@ func TestTmuxLauncherErrorPaths(t *testing.T) {
 			t.Fatalf("CreateTmuxLauncher() error = %v", err)
 		}
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/launchers/"+launcher.ID+"/launch", nil)
+		r := httptest.NewRequest(http.MethodPost, "/api/tmux/sessions/dev/launchers/"+launcher.ID+"/launch", strings.NewReader(`{"sessionIdentity":"`+tmux.SessionIdentity("", "1/1/$1")+`"}`))
 		r.SetPathValue("session", "dev")
 		r.SetPathValue("launcher", launcher.ID)
 		h.launchTmuxLauncher(w, r)
@@ -226,7 +226,7 @@ func TestResolveTmuxLauncherCwd(t *testing.T) {
 	t.Run("session mode returns empty", func(t *testing.T) {
 		t.Parallel()
 		h, _ := newTestHandler(t, &mockTmux{})
-		cwd, err := h.resolveTmuxLauncherCwd(context.Background(), "dev", store.TmuxLauncher{
+		cwd, err := h.resolveTmuxLauncherCwd(context.Background(), tmux.Session{Name: "dev", Runtime: "1/1/$1"}, store.TmuxLauncher{
 			CwdMode: store.TmuxLauncherCwdModeSession,
 		})
 		if err != nil || cwd != "" {
@@ -237,7 +237,7 @@ func TestResolveTmuxLauncherCwd(t *testing.T) {
 	t.Run("fixed mode returns configured value", func(t *testing.T) {
 		t.Parallel()
 		h, _ := newTestHandler(t, &mockTmux{})
-		cwd, err := h.resolveTmuxLauncherCwd(context.Background(), "dev", store.TmuxLauncher{
+		cwd, err := h.resolveTmuxLauncherCwd(context.Background(), tmux.Session{Name: "dev", Runtime: "1/1/$1"}, store.TmuxLauncher{
 			CwdMode:  store.TmuxLauncherCwdModeFixed,
 			CwdValue: "/srv/api",
 		})
@@ -249,29 +249,28 @@ func TestResolveTmuxLauncherCwd(t *testing.T) {
 	t.Run("invalid mode returns error", func(t *testing.T) {
 		t.Parallel()
 		h, _ := newTestHandler(t, &mockTmux{})
-		if _, err := h.resolveTmuxLauncherCwd(context.Background(), "dev", store.TmuxLauncher{
+		if _, err := h.resolveTmuxLauncherCwd(context.Background(), tmux.Session{Name: "dev", Runtime: "1/1/$1"}, store.TmuxLauncher{
 			CwdMode: "bogus",
 		}); err == nil {
 			t.Fatal("expected error for invalid cwd mode")
 		}
 	})
 
-	t.Run("active-pane falls back to non-active pane path", func(t *testing.T) {
+	t.Run("active-pane follows the selected window and session", func(t *testing.T) {
 		t.Parallel()
 		tm := &mockTmux{
 			listPanesFn: func(context.Context, string) ([]tmux.Pane, error) {
 				return []tmux.Pane{
-					{Active: true, CurrentPath: ""},
-					{Active: false, CurrentPath: "/srv/fallback"},
+					{Active: true, Runtime: "1/1/$1", CurrentPath: "/wrong-window"}, {Active: true, WindowActive: true, Runtime: "1/1/$2", CurrentPath: "/wrong-session"}, {Active: true, WindowActive: true, Runtime: "1/1/$1", CurrentPath: "/srv/selected"},
 				}, nil
 			},
 		}
 		h, _ := newTestHandler(t, tm)
-		cwd, err := h.resolveTmuxLauncherCwd(context.Background(), "dev", store.TmuxLauncher{
+		cwd, err := h.resolveTmuxLauncherCwd(context.Background(), tmux.Session{Name: "dev", Runtime: "1/1/$1"}, store.TmuxLauncher{
 			CwdMode: store.TmuxLauncherCwdModeActivePane,
 		})
-		if err != nil || cwd != "/srv/fallback" {
-			t.Fatalf("got (%q, %v), want (/srv/fallback, nil)", cwd, err)
+		if err != nil || cwd != "/srv/selected" {
+			t.Fatalf("got (%q, %v), want (/srv/selected, nil)", cwd, err)
 		}
 	})
 }
@@ -957,49 +956,17 @@ func TestSameProjectedWindowSet(t *testing.T) {
 	})
 }
 
-func TestManagedTmuxWindowForIndex(t *testing.T) {
+func TestManagedTmuxWindowForID(t *testing.T) {
 	t.Parallel()
-
-	t.Run("surfaces list-windows failure", func(t *testing.T) {
-		t.Parallel()
-		tm := &mockTmux{
-			listWindowsFn: func(context.Context, string) ([]tmux.Window, error) {
-				return nil, &tmux.Error{Kind: tmux.ErrKindCommandFailed}
-			},
-		}
-		h, _ := newTestHandler(t, tm)
-		if _, _, err := h.managedTmuxWindowForIndex(context.Background(), "dev", 0); err == nil {
-			t.Fatal("expected error from list windows failure")
-		}
-	})
-
-	t.Run("returns false when index not found", func(t *testing.T) {
-		t.Parallel()
-		tm := &mockTmux{
-			listWindowsFn: func(context.Context, string) ([]tmux.Window, error) {
-				return []tmux.Window{{Index: 0, ID: "@1"}}, nil
-			},
-		}
-		h, _ := newTestHandler(t, tm)
-		_, ok, err := h.managedTmuxWindowForIndex(context.Background(), "dev", 9)
-		if err != nil || ok {
-			t.Fatalf("got (ok=%v, err=%v), want (false, nil)", ok, err)
-		}
-	})
-
-	t.Run("returns unmanaged window when no managed row", func(t *testing.T) {
-		t.Parallel()
-		tm := &mockTmux{
-			listWindowsFn: func(context.Context, string) ([]tmux.Window, error) {
-				return []tmux.Window{{Index: 0, ID: "@1"}}, nil
-			},
-		}
-		h, _ := newTestHandler(t, tm)
-		_, ok, err := h.managedTmuxWindowForIndex(context.Background(), "dev", 0)
-		if err != nil || ok {
-			t.Fatalf("got (ok=%v, err=%v), want (false, nil)", ok, err)
-		}
-	})
+	h, _ := newTestHandler(t, &mockTmux{})
+	if _, ok, err := h.managedTmuxWindowForID(context.Background(), "dev", "@9"); ok || err != nil {
+		t.Fatalf("unmanaged window returned ok=%v err=%v", ok, err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, _, err := h.managedTmuxWindowForID(ctx, "dev", "@9"); err == nil {
+		t.Fatal("expected cancelled lookup to fail")
+	}
 }
 
 func TestReconcileManagedTmuxWindowsNoRows(t *testing.T) {

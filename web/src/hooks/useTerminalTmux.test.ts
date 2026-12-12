@@ -94,8 +94,9 @@ vi.mock('@xterm/addon-unicode-graphemes', () => ({
   },
 }))
 
+const pushToast = vi.fn()
 vi.mock('@/contexts/ToastContext', () => ({
-  useToastContext: () => ({ pushToast: vi.fn() }),
+  useToastContext: () => ({ pushToast }),
 }))
 vi.mock('@/contexts/ViewportContext', () => ({
   useViewport: () => {
@@ -178,9 +179,19 @@ class MockWebSocket {
 
   send = vi.fn()
 
-  emitOpen() {
+  emitOpen(attach = true) {
     this.readyState = MockWebSocket.OPEN
     this.onopen?.(new Event('open'))
+    if (attach)
+      this.onmessage?.(
+        new MessageEvent('message', {
+          data: JSON.stringify({
+            type: 'status',
+            state: 'attached',
+            session: new URL(this.url, location.href).searchParams.get('session'),
+          }),
+        }),
+      )
   }
 
   emitClose() {
@@ -295,6 +306,7 @@ function terminalInstances(): Array<MockTerminalInstance> {
 }
 
 type TerminalHookProps = {
+  inputSessionRef: { current: string }
   openTabs: Array<string>
   activeSession: string
   activeEpoch: number
@@ -304,6 +316,9 @@ type TerminalHookProps = {
 
 function renderTerminalHook(overrides: Partial<TerminalHookProps> = {}) {
   let props: TerminalHookProps = {
+    inputSessionRef: overrides.inputSessionRef ?? {
+      current: overrides.activeSession ?? 'test-session',
+    },
     openTabs: overrides.openTabs ?? ['test-session'],
     activeSession: overrides.activeSession ?? 'test-session',
     activeEpoch: overrides.activeEpoch ?? 0,
@@ -313,6 +328,7 @@ function renderTerminalHook(overrides: Partial<TerminalHookProps> = {}) {
   const hook = renderHook(
     (nextProps: TerminalHookProps) =>
       useTerminalTmux({
+        inputSessionRef: nextProps.inputSessionRef,
         openTabs: nextProps.openTabs,
         activeSession: nextProps.activeSession,
         activeEpoch: nextProps.activeEpoch,
@@ -344,11 +360,90 @@ function connectSession() {
 
 describe('useTerminalTmux – shared input boundary', () => {
   beforeEach(() => {
+    pushToast.mockClear()
     setupEnvironment()
   })
 
   afterEach(() => {
     globalThis.WebSocket = originalWebSocket
+  })
+
+  it('silently drops automatic xterm reports while paused and forwards them when ready', () => {
+    const inputSessionRef = { current: '' }
+    renderTerminalHook({ inputSessionRef })
+    const socket = connectSession()
+    const reports = [
+      '\x1b[I',
+      '\x1b[O',
+      '\x1b[?1;2c',
+      '\x1b[>0;276;0c',
+      '\x1b[?2026;2$y',
+      '\x1b]10;rgb:dddd/eeee/ffff\x1b\\',
+      '\x1b]11;rgb:0000/0000/0000\x1b\\',
+    ]
+    const terminal = latestTerminal()
+    if (!terminal) throw new Error('Missing terminal')
+    act(() => reports.forEach((report) => terminal.emitData(report)))
+    expect(pushToast).not.toHaveBeenCalled()
+    inputSessionRef.current = 'test-session'
+    expect(socket.send).not.toHaveBeenCalled()
+    act(() => reports.forEach((report) => terminal.emitData(report)))
+    expect(socket.send.mock.calls.map(([data]) => new TextDecoder().decode(data))).toEqual(reports)
+  })
+
+  it.each(['x', '\x1b', '\x1b[A', '\x1b[1;2R', '\x1b[200~paste\x1b[201~'])(
+    'warns immediately for blocked user input %j after an automatic focus report',
+    (key) => {
+      renderTerminalHook({ inputSessionRef: { current: '' } })
+      const socket = connectSession()
+      const terminal = latestTerminal()
+      if (!terminal) throw new Error('Missing terminal')
+      act(() => terminal.emitData('\x1b[I'))
+      expect(pushToast).not.toHaveBeenCalled()
+      act(() => {
+        terminal.emitData(key)
+        terminal.emitData(key)
+      })
+      expect(pushToast).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ title: 'Input paused' }),
+      )
+      expect(socket.send).not.toHaveBeenCalled()
+    },
+  )
+
+  it('still warns for an explicit send even when its bytes resemble a focus report', () => {
+    const { result } = renderTerminalHook({ inputSessionRef: { current: '' } })
+    const socket = connectSession()
+    expect(result.current.sendKey('\x1b[I')).toBe(false)
+    expect(pushToast).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ title: 'Input paused' }),
+    )
+    expect(socket.send).not.toHaveBeenCalled()
+  })
+
+  it('waits for the matching attachment and drops blocked input without replay', () => {
+    const inputSessionRef = { current: 'test-session' }
+    const { result } = renderTerminalHook({ inputSessionRef })
+    const socket = latestWS()
+    act(() => socket.emitOpen(false))
+    expect(result.current.connectionState).toBe('connecting')
+    expect(result.current.sendKey('x')).toBe(false)
+    act(() =>
+      socket.onmessage?.(
+        new MessageEvent('message', {
+          data: JSON.stringify({ type: 'status', state: 'attached', session: 'other' }),
+        }),
+      ),
+    )
+    expect(result.current.sendKey('y')).toBe(false)
+    act(() => socket.emitOpen())
+    inputSessionRef.current = ''
+    act(() => latestTerminal()?.emitData('discarded'))
+    expect(result.current.sendKey('z')).toBe(false)
+    inputSessionRef.current = 'test-session'
+    expect(socket.send).not.toHaveBeenCalled()
+    expect(result.current.sendKey('a')).toBe(true)
+    expect(socket.send).toHaveBeenCalledTimes(1)
   })
 
   it('consumes sticky modifiers only after an accepted special-key send', () => {
@@ -424,6 +519,74 @@ describe('useTerminalTmux – shared input boundary', () => {
 
     expect(new TextDecoder().decode(socket.send.mock.calls[0][0] as Uint8Array)).toBe('A')
     expect(result.current.modifiers.shift).toBe('locked')
+  })
+
+  it.each([true, false])(
+    'discards a blocked composition even when input resumes before compositionend = %s',
+    async (early) => {
+      const inputSessionRef = { current: '' }
+      const { result } = renderTerminalHook({ inputSessionRef })
+      const socket = connectSession()
+      const host = document.createElement('div')
+      document.body.append(host)
+      await act(async () => {
+        result.current.getTerminalHostRef('test-session')(host)
+        await Promise.resolve()
+      })
+      const ta = latestTerminal()?.textarea
+      if (!ta) throw Error('no textarea')
+      socket.send.mockClear()
+      const late = vi.fn()
+      ta.addEventListener('compositionend', late)
+      act(() => {
+        ta.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+        ta.value = 'x'
+        ta.dispatchEvent(new CompositionEvent('compositionupdate', { data: 'x', bubbles: true }))
+        ta.dispatchEvent(
+          new InputEvent('input', { bubbles: true, inputType: 'insertCompositionText', data: 'x' }),
+        )
+        if (early) inputSessionRef.current = 'test-session'
+        ta.dispatchEvent(new CompositionEvent('compositionend', { data: 'x', bubbles: true }))
+        inputSessionRef.current = 'test-session'
+      })
+      expect(late).not.toHaveBeenCalled()
+      expect(ta.value).toBe('')
+      expect(socket.send).not.toHaveBeenCalled()
+      act(() => {
+        ta.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+        ta.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }))
+      })
+      expect(late).toHaveBeenCalledTimes(1)
+      host.remove()
+    },
+  )
+
+  it('invalidates an open composition when the entire transition occurs between IME events', async () => {
+    const inputSessionRef = { current: 'test-session', generation: 1 }
+    const { result } = renderTerminalHook({ inputSessionRef })
+    const socket = connectSession()
+    const host = document.createElement('div')
+    document.body.append(host)
+    await act(async () => {
+      result.current.getTerminalHostRef('test-session')(host)
+      await Promise.resolve()
+    })
+    const ta = latestTerminal()?.textarea
+    if (!ta) throw Error('no textarea')
+    socket.send.mockClear()
+    let valueAtEnd = 'unchanged'
+    ta.addEventListener('compositionend', () => {
+      valueAtEnd = ta.value
+    })
+    act(() => {
+      ta.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+      ta.value = 'z'
+      inputSessionRef.generation++
+      ta.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: 'z' }))
+    })
+    expect(valueAtEnd).toBe('')
+    expect(socket.send).not.toHaveBeenCalled()
+    host.remove()
   })
 
   it('sends a sticky Ctrl chord immediately from mobile composition input', async () => {
@@ -733,6 +896,18 @@ describe('useTerminalTmux – auto-reconnect', () => {
   afterEach(() => {
     vi.useRealTimers()
     globalThis.WebSocket = originalWebSocket
+  })
+
+  it('cancels backoff on switch even with no socket left', () => {
+    const { rerender } = renderTerminalHook({ openTabs: ['test-session', 'other'] })
+    const first = connectSession()
+    act(() => first.emitClose())
+    rerender({ activeSession: 'other', activeEpoch: 1 })
+    connectSession()
+    act(() => {
+      vi.advanceTimersByTime(12000)
+    })
+    expect(MockWebSocket.instances).toHaveLength(2)
   })
 
   it('schedules reconnect on unexpected socket close', () => {

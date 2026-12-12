@@ -1,15 +1,16 @@
+import { createTmuxOperationId } from '@/lib/tmuxOperationId'
 import { useCallback, useState } from 'react'
-import type { ConnectionState, PaneInfo, WindowInfo } from '@/types'
+import type { PaneInfo, WindowInfo } from '@/types'
 import type { ApiFunction } from './tmuxTypes'
 import { sanitizeTmuxPaneTitle, sanitizeTmuxWindowName } from '@/lib/tmuxName'
 import { isPendingSplitPaneID } from '@/lib/tmuxInspectorOptimistic'
 
 type UseInspectorRenameOptions = {
+  isCurrent: (target: string) => boolean
   api: ApiFunction
   setWindows: React.Dispatch<React.SetStateAction<Array<WindowInfo>>>
   setPanes: React.Dispatch<React.SetStateAction<Array<PaneInfo>>>
   setInspectorError: React.Dispatch<React.SetStateAction<string>>
-  setConnection: (state: ConnectionState, detail: string, session?: string) => void
   pushErrorToast: (title: string, message: string) => void
   pushSuccessToast: (title: string, message: string) => void
   refreshInspector: (
@@ -20,27 +21,21 @@ type UseInspectorRenameOptions = {
 
 export function useInspectorRename(options: UseInspectorRenameOptions) {
   const {
+    isCurrent,
     api,
     setWindows,
     setPanes,
     setInspectorError,
-    setConnection,
     pushErrorToast,
     pushSuccessToast,
     refreshInspector,
   } = options
 
   const [renameWindowDialogOpen, setRenameWindowDialogOpen] = useState(false)
-  const [renameWindowTarget, setRenameWindowTarget] = useState<{
-    session: string
-    index: number
-  } | null>(null)
+  const [renameWindowTarget, setRenameWindowTarget] = useState<WindowInfo | null>(null)
   const [renameWindowValue, setRenameWindowValue] = useState('')
   const [renamePaneDialogOpen, setRenamePaneDialogOpen] = useState(false)
-  const [renamePaneTarget, setRenamePaneTarget] = useState<{
-    session: string
-    paneID: string
-  } | null>(null)
+  const [renamePaneTarget, setRenamePaneTarget] = useState<PaneInfo | null>(null)
   const [renamePaneValue, setRenamePaneValue] = useState('')
 
   const resetRenameDialogs = () => {
@@ -53,11 +48,11 @@ export function useInspectorRename(options: UseInspectorRenameOptions) {
   }
 
   const renameWindow = useCallback(
-    async (session: string, index: number, newName: string) => {
+    async ({ session, index, tmuxWindowId, sessionIdentity }: WindowInfo, newName: string) => {
+      if (!tmuxWindowId || !sessionIdentity || !isCurrent(session)) return
       const active = session.trim()
       if (!active) {
         const msg = 'no active session'
-        setConnection('error', msg)
         pushErrorToast('Rename Window', msg)
         throw new Error(msg)
       }
@@ -69,40 +64,49 @@ export function useInspectorRename(options: UseInspectorRenameOptions) {
       }
       setWindows((prev) =>
         prev.map((w) =>
-          w.index === index ? { ...w, name: sanitized, displayName: sanitized } : w,
+          w.tmuxWindowId === tmuxWindowId && w.sessionIdentity === sessionIdentity
+            ? { ...w, name: sanitized, displayName: sanitized }
+            : w,
         ),
       )
       try {
         await api<void>(`/api/tmux/sessions/${encodeURIComponent(active)}/rename-window`, {
           method: 'POST',
-          body: JSON.stringify({ index, name: sanitized }),
+          signal: AbortSignal.timeout(10_000),
+          body: JSON.stringify({
+            tmuxWindowId,
+            sessionIdentity,
+            name: sanitized,
+            operationId: createTmuxOperationId('rename-window'),
+          }),
         })
         pushSuccessToast('Rename Window', `window #${index} -> "${sanitized}"`)
+        if (!isCurrent(active)) return
         void refreshInspector(active, { background: true })
       } catch (error) {
         const msg = error instanceof Error ? error.message : 'failed to rename window'
+        if (!isCurrent(active)) return
         setInspectorError(msg)
         pushErrorToast('Rename Window', msg)
+        if (!isCurrent(active)) return
         void refreshInspector(active, { background: true })
         throw new Error(msg)
       }
     },
     [
+      isCurrent,
       api,
       pushErrorToast,
       pushSuccessToast,
       refreshInspector,
-      setConnection,
       setInspectorError,
       setWindows,
     ],
   )
 
   const handleOpenRenameWindow = useCallback((windowInfo: WindowInfo) => {
-    setRenameWindowTarget({
-      session: windowInfo.session,
-      index: windowInfo.index,
-    })
+    if (!windowInfo.tmuxWindowId || !windowInfo.sessionIdentity) return
+    setRenameWindowTarget(windowInfo)
     setRenameWindowValue(sanitizeTmuxWindowName(windowInfo.displayName))
     setRenameWindowDialogOpen(true)
   }, [])
@@ -110,16 +114,16 @@ export function useInspectorRename(options: UseInspectorRenameOptions) {
   const handleSubmitRenameWindow = useCallback(async () => {
     const target = renameWindowTarget
     if (target === null) throw new Error('no window selected')
-    await renameWindow(target.session, target.index, renameWindowValue)
-    setRenameWindowTarget(null)
+    await renameWindow(target, renameWindowValue)
+    setRenameWindowTarget((prev) => (prev === target ? null : prev))
   }, [renameWindow, renameWindowTarget, renameWindowValue])
 
   const renamePane = useCallback(
-    async (session: string, paneID: string, title: string) => {
+    async (pane: PaneInfo, title: string) => {
+      const { session, paneId: paneID, sessionIdentity, tmuxWindowId } = pane
       const active = session.trim()
       if (!active) {
         const msg = 'no active session'
-        setConnection('error', msg)
         pushErrorToast('Rename Pane', msg)
         throw new Error(msg)
       }
@@ -138,24 +142,34 @@ export function useInspectorRename(options: UseInspectorRenameOptions) {
       try {
         await api<void>(`/api/tmux/sessions/${encodeURIComponent(active)}/rename-pane`, {
           method: 'POST',
-          body: JSON.stringify({ paneId: paneID, title: sanitized }),
+          signal: AbortSignal.timeout(10_000),
+          body: JSON.stringify({
+            paneId: paneID,
+            sessionIdentity,
+            tmuxWindowId,
+            title: sanitized,
+            operationId: createTmuxOperationId('rename-pane'),
+          }),
         })
         pushSuccessToast('Rename Pane', `pane ${paneID} renamed`)
+        if (!isCurrent(active)) return
         void refreshInspector(active, { background: true })
       } catch (error) {
         const msg = error instanceof Error ? error.message : 'failed to rename pane'
+        if (!isCurrent(active)) return
         setInspectorError(msg)
         pushErrorToast('Rename Pane', msg)
+        if (!isCurrent(active)) return
         void refreshInspector(active, { background: true })
         throw new Error(msg)
       }
     },
     [
+      isCurrent,
       api,
       pushErrorToast,
       pushSuccessToast,
       refreshInspector,
-      setConnection,
       setInspectorError,
       setPanes,
     ],
@@ -163,10 +177,7 @@ export function useInspectorRename(options: UseInspectorRenameOptions) {
 
   const handleOpenRenamePane = useCallback((paneInfo: PaneInfo) => {
     const initialTitle = paneInfo.title.trim() !== '' ? paneInfo.title : paneInfo.paneId
-    setRenamePaneTarget({
-      session: paneInfo.session,
-      paneID: paneInfo.paneId,
-    })
+    setRenamePaneTarget(paneInfo)
     setRenamePaneValue(sanitizeTmuxPaneTitle(initialTitle))
     setRenamePaneDialogOpen(true)
   }, [])
@@ -174,8 +185,8 @@ export function useInspectorRename(options: UseInspectorRenameOptions) {
   const handleSubmitRenamePane = useCallback(async () => {
     const target = renamePaneTarget
     if (target === null) throw new Error('no pane selected')
-    await renamePane(target.session, target.paneID, renamePaneValue)
-    setRenamePaneTarget(null)
+    await renamePane(target, renamePaneValue)
+    setRenamePaneTarget((prev) => (prev === target ? null : prev))
   }, [renamePane, renamePaneTarget, renamePaneValue])
 
   return {

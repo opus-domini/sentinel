@@ -1,5 +1,5 @@
 import { ArrowLeftRight, ArrowUpDown, Plus, X } from 'lucide-react'
-import { useEffect, useMemo, useRef } from 'react'
+import { useCallback, useMemo, useRef } from 'react'
 import type { PaneInfo } from '@/types'
 import { Button } from '@/components/ui/button'
 import {
@@ -12,6 +12,7 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { TooltipHelper } from '@/components/TooltipHelper'
 import { isPendingSplitPaneID } from '@/lib/tmuxInspectorOptimistic'
 import { cn } from '@/lib/utils'
+import { useTabStrip } from '@/hooks/useTabStrip'
 import { useViewport } from '@/contexts/ViewportContext'
 import {
   DropdownMenu,
@@ -21,6 +22,8 @@ import {
 } from '@/components/ui/dropdown-menu'
 
 type PaneStripProps = {
+  targetPending?: boolean
+  windowsLocked: boolean
   hasActiveSession: boolean
   inspectorLoading: boolean
   inspectorError: string
@@ -76,6 +79,8 @@ function findTouchByID(touches: TouchList, id: number): Touch | null {
 }
 
 export default function PaneStrip({
+  targetPending = false,
+  windowsLocked,
   hasActiveSession,
   inspectorLoading,
   inspectorError,
@@ -89,7 +94,7 @@ export default function PaneStrip({
   onSplitPaneHorizontal,
 }: PaneStripProps) {
   const { touchOptimized: isMobile } = useViewport()
-  const stripRef = useRef<HTMLDivElement | null>(null)
+
   const touchStateRef = useRef<PaneStripTouchState | null>(null)
   const sortedPanes = useMemo(
     () =>
@@ -121,92 +126,104 @@ export default function PaneStrip({
   const stripClass =
     'no-scrollbar flex min-h-[24px] items-center gap-1.5 overflow-x-auto overflow-y-hidden'
   const hasRenderablePanes = visiblePanes.length > 0
+  const closeAllowed =
+    !windowsLocked || visiblePanes.filter((p) => !isPendingSplitPaneID(asText(p.paneId))).length > 1
 
-  useEffect(() => {
-    const strip = stripRef.current
-    if (!strip) {
-      return
-    }
-
-    const onTouchStart = (event: TouchEvent) => {
-      if (event.touches.length !== 1) {
-        touchStateRef.current = null
+  const reveal = useTabStrip(activePaneID, visiblePanes.map((p) => p.paneId).join(','))
+  const stripRef = useCallback(
+    (strip: HTMLDivElement | null) => {
+      const cleanup = reveal(strip)
+      if (!strip) {
         return
       }
 
-      const touch = event.touches[0]
-      touchStateRef.current = {
-        id: touch.identifier,
-        startX: touch.clientX,
-        startY: touch.clientY,
-        startScrollLeft: strip.scrollLeft,
-        axis: 'unknown',
-      }
-    }
-
-    const onTouchMove = (event: TouchEvent) => {
-      const state = touchStateRef.current
-      if (!state) return
-
-      const touch = findTouchByID(event.touches, state.id)
-      if (!touch) return
-
-      const dx = touch.clientX - state.startX
-      const dy = touch.clientY - state.startY
-      if (state.axis === 'unknown') {
-        if (Math.abs(dx) < 3 && Math.abs(dy) < 3) {
+      const onTouchStart = (event: TouchEvent) => {
+        if (event.touches.length !== 1) {
+          touchStateRef.current = null
           return
         }
-        state.axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y'
+
+        const touch = event.touches[0]
+        touchStateRef.current = {
+          id: touch.identifier,
+          startX: touch.clientX,
+          startY: touch.clientY,
+          startScrollLeft: strip.scrollLeft,
+          axis: 'unknown',
+        }
       }
 
-      // Never let vertical gestures on pane strip bubble into terminal/page scroll.
-      if (state.axis === 'y') {
+      const onTouchMove = (event: TouchEvent) => {
+        if (event.touches.length !== 1) {
+          touchStateRef.current = null
+          return
+        }
+        const state = touchStateRef.current
+        if (!state) return
+
+        const touch = findTouchByID(event.touches, state.id)
+        if (!touch) return
+
+        const dx = touch.clientX - state.startX
+        const dy = touch.clientY - state.startY
+        if (state.axis === 'unknown') {
+          if (Math.abs(dx) < 3 && Math.abs(dy) < 3) {
+            return
+          }
+          state.axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y'
+        }
+
+        // Never let vertical gestures on pane strip bubble into terminal/page scroll.
+        if (state.axis === 'y') {
+          event.preventDefault()
+          event.stopPropagation()
+          return
+        }
+
         event.preventDefault()
-        event.stopPropagation()
-        return
+        strip.scrollLeft = state.startScrollLeft - dx
       }
 
-      event.preventDefault()
-      strip.scrollLeft = state.startScrollLeft - dx
-    }
+      const onTouchEnd = (event: TouchEvent) => {
+        const state = touchStateRef.current
+        if (!state) return
+        if (findTouchByID(event.touches, state.id) === null) {
+          touchStateRef.current = null
+        }
+      }
 
-    const onTouchEnd = (event: TouchEvent) => {
-      const state = touchStateRef.current
-      if (!state) return
-      if (findTouchByID(event.touches, state.id) === null) {
+      const onTouchCancel = () => {
         touchStateRef.current = null
       }
-    }
 
-    const onTouchCancel = () => {
-      touchStateRef.current = null
-    }
+      strip.addEventListener('touchstart', onTouchStart, {
+        passive: true,
+        capture: true,
+      })
+      strip.addEventListener('touchmove', onTouchMove, {
+        passive: false,
+        capture: true,
+      })
+      strip.addEventListener('touchend', onTouchEnd, {
+        passive: true,
+        capture: true,
+      })
+      strip.addEventListener('touchcancel', onTouchCancel, {
+        passive: true,
+        capture: true,
+      })
 
-    strip.addEventListener('touchstart', onTouchStart, {
-      passive: true,
-      capture: true,
-    })
-    strip.addEventListener('touchmove', onTouchMove, {
-      passive: false,
-      capture: true,
-    })
-    strip.addEventListener('touchend', onTouchEnd, {
-      passive: true,
-      capture: true,
-    })
-    strip.addEventListener('touchcancel', onTouchCancel, {
-      passive: true,
-      capture: true,
-    })
-
-    return () => {
-      strip.removeEventListener('touchstart', onTouchStart, true)
-      strip.removeEventListener('touchmove', onTouchMove, true)
-      strip.removeEventListener('touchend', onTouchEnd, true)
-      strip.removeEventListener('touchcancel', onTouchCancel, true)
-    }
-  }, [])
+      return () => {
+        cleanup?.()
+        touchStateRef.current = null
+        strip.removeEventListener('touchstart', onTouchStart, true)
+        strip.removeEventListener('touchmove', onTouchMove, true)
+        strip.removeEventListener('touchend', onTouchEnd, true)
+        strip.removeEventListener('touchcancel', onTouchCancel, true)
+      }
+    },
+    [reveal],
+  )
 
   if (!hasActiveSession) {
     return (
@@ -239,8 +256,9 @@ export default function PaneStrip({
       ref={stripRef}
       className={stripClass}
       data-sentinel-touch-lock
+      data-sentinel-pane-strip-scroll="true"
       style={{
-        touchAction: 'none',
+        touchAction: 'pinch-zoom',
         overscrollBehaviorX: 'contain',
         overscrollBehaviorY: 'none',
       }}
@@ -253,7 +271,7 @@ export default function PaneStrip({
               size="xs"
               className="h-5 shrink-0 px-1.5"
               aria-label="Create pane"
-              disabled={visiblePanes.length === 0}
+              disabled={targetPending || visiblePanes.length === 0}
             >
               <Plus className="size-3" />
             </Button>
@@ -277,7 +295,7 @@ export default function PaneStrip({
               size="icon-xs"
               onClick={onSplitPaneVertical}
               aria-label="Split vertical"
-              disabled={visiblePanes.length === 0}
+              disabled={targetPending || visiblePanes.length === 0}
             >
               <ArrowLeftRight className="h-3.5 w-3.5" />
             </Button>
@@ -288,7 +306,7 @@ export default function PaneStrip({
               size="icon-xs"
               onClick={onSplitPaneHorizontal}
               aria-label="Split horizontal"
-              disabled={visiblePanes.length === 0}
+              disabled={targetPending || visiblePanes.length === 0}
             >
               <ArrowUpDown className="h-3.5 w-3.5" />
             </Button>
@@ -312,6 +330,7 @@ export default function PaneStrip({
         const hasUnread = paneInfo.hasUnread ?? false
         const isPending = paneID.trim() !== '' && isPendingSplitPaneID(paneID)
         const canInteract = !isPending && paneID.trim() !== ''
+        const canClose = canInteract && closeAllowed
         const paneLabel =
           paneTitle.trim() !== ''
             ? paneTitle
@@ -322,6 +341,8 @@ export default function PaneStrip({
           <ContextMenu key={paneKey}>
             <ContextMenuTrigger asChild>
               <div
+                data-active-tab={isActive}
+                data-pane-id={isPending ? undefined : paneID}
                 className={cn(
                   'inline-flex shrink-0 items-center overflow-hidden rounded border text-[11px] text-secondary-foreground',
                   isActive
@@ -335,25 +356,31 @@ export default function PaneStrip({
               >
                 <button
                   className={cn(
-                    'inline-flex items-center gap-1 px-1.5 py-0.5 whitespace-nowrap',
+                    'inline-flex max-w-[16rem] items-center gap-1 px-1.5 py-0.5 whitespace-nowrap',
                     canInteract
                       ? 'cursor-pointer hover:text-foreground'
                       : 'cursor-default opacity-80',
                   )}
                   type="button"
                   disabled={!canInteract}
-                  aria-label={`Select pane ${paneLabel}`}
+                  aria-current={isActive}
+                  aria-busy={isPending}
+                  aria-label={`Select pane #${paneInfo.paneIndex} ${paneLabel}`}
                   onClick={() => {
                     if (!canInteract) return
                     onSelectPane(paneID)
                   }}
                 >
-                  {isMobile ? paneInfo.paneIndex : paneLabel}
+                  {isMobile ? paneInfo.paneIndex : <span className="truncate">{paneLabel}</span>}
                 </button>
-                {!isMobile && canInteract && (
+                {!isMobile && canClose && (
                   <button
                     className="grid h-5 w-5 cursor-pointer place-items-center border-l border-border-subtle text-secondary-foreground hover:bg-surface-close-hover hover:text-destructive-foreground"
                     type="button"
+                    onKeyDown={(event) => {
+                      if (event.repeat) event.preventDefault()
+                    }}
+                    disabled={targetPending}
                     onClick={() => onClosePane(paneID)}
                     aria-label={`Close pane ${paneID}`}
                   >
@@ -364,7 +391,7 @@ export default function PaneStrip({
             </ContextMenuTrigger>
             <ContextMenuContent className="w-44">
               <ContextMenuItem
-                disabled={!canInteract}
+                disabled={!canInteract || targetPending}
                 onSelect={() => {
                   if (!canInteract) return
                   onRenamePane(paneInfo)
@@ -373,10 +400,10 @@ export default function PaneStrip({
                 Rename pane
               </ContextMenuItem>
               <ContextMenuItem
-                disabled={!canInteract}
+                disabled={!canClose || targetPending}
                 className="text-destructive-foreground focus:text-destructive-foreground"
                 onSelect={() => {
-                  if (!canInteract) return
+                  if (!canClose) return
                   onClosePane(paneID)
                 }}
               >

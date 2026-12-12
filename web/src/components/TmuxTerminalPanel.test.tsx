@@ -262,13 +262,24 @@ describe('TmuxTerminalPanel', () => {
       <TmuxTerminalPanel
         {...baseProps}
         activeWindowIndex={2}
+        windows={[
+          {
+            index: 2,
+            tmuxWindowId: '@20',
+            session: 'dev',
+            name: 'main',
+            displayName: 'main',
+            active: true,
+            panes: 1,
+          },
+        ]}
         onCloseWindow={onCloseWindow}
         onFocusTerminal={onFocusTerminal}
       />,
     )
 
     expect(fireEvent.keyDown(document, { key: 'w', ctrlKey: true })).toBe(false)
-    expect(onCloseWindow).toHaveBeenCalledWith(2)
+    expect(onCloseWindow).toHaveBeenCalledWith(expect.objectContaining({ tmuxWindowId: '@20' }))
     expect(onFocusTerminal).toHaveBeenCalled()
   })
 
@@ -279,6 +290,7 @@ describe('TmuxTerminalPanel', () => {
       {
         session: 'dev',
         index: 1,
+        tmuxWindowId: '@1',
         name: 'left',
         displayName: 'left',
         active: false,
@@ -287,6 +299,7 @@ describe('TmuxTerminalPanel', () => {
       {
         session: 'dev',
         index: 5,
+        tmuxWindowId: '@5',
         name: 'current',
         displayName: 'current',
         active: true,
@@ -295,6 +308,7 @@ describe('TmuxTerminalPanel', () => {
       {
         session: 'dev',
         index: 8,
+        tmuxWindowId: '@8',
         name: 'right',
         displayName: 'right',
         active: false,
@@ -313,7 +327,7 @@ describe('TmuxTerminalPanel', () => {
     )
 
     expect(fireEvent.keyDown(document, { key: 'PageUp', ctrlKey: true })).toBe(false)
-    expect(onSelectWindow).toHaveBeenLastCalledWith(1)
+    expect(onSelectWindow).toHaveBeenLastCalledWith(expect.objectContaining({ tmuxWindowId: '@1' }))
 
     rerender(
       <TmuxTerminalPanel
@@ -326,7 +340,7 @@ describe('TmuxTerminalPanel', () => {
     )
 
     expect(fireEvent.keyDown(document, { key: 'PageDown', ctrlKey: true })).toBe(false)
-    expect(onSelectWindow).toHaveBeenLastCalledWith(8)
+    expect(onSelectWindow).toHaveBeenLastCalledWith(expect.objectContaining({ tmuxWindowId: '@8' }))
     expect(onFocusTerminal).toHaveBeenCalled()
   })
 

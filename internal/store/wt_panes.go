@@ -293,7 +293,7 @@ func purgeWatchtowerPanesForUser(ctx context.Context, ex sqlExecer, user, sessio
 }
 
 // MarkWatchtowerPaneSeen marks watchtower pane seen.
-func (s *Store) MarkWatchtowerPaneSeen(ctx context.Context, sessionName, paneID string) (bool, error) {
+func (s *Store) MarkWatchtowerPaneSeen(ctx context.Context, user, sessionName, paneID string) (bool, error) {
 	sessionName = strings.TrimSpace(sessionName)
 	paneID = strings.TrimSpace(paneID)
 	if sessionName == "" {
@@ -303,20 +303,20 @@ func (s *Store) MarkWatchtowerPaneSeen(ctx context.Context, sessionName, paneID 
 		return false, errors.New("pane id is required")
 	}
 	return s.markWatchtowerSeen(ctx,
-		sessionName,
+		sessionName, user,
 		`UPDATE wt_panes
 		    SET seen_revision = revision,
 		        updated_at = datetime('now')
-		  WHERE session_name = ?
+		  WHERE session_name = ? AND substr(pane_id, 1, max(instr(pane_id, ':')-1, 0)) = ?
 		    AND pane_id = ?
 		    AND revision > seen_revision`,
-		sessionName,
+		sessionName, user,
 		paneID,
 	)
 }
 
 // MarkWatchtowerWindowSeen marks watchtower window seen.
-func (s *Store) MarkWatchtowerWindowSeen(ctx context.Context, sessionName string, windowIndex int) (bool, error) {
+func (s *Store) MarkWatchtowerWindowSeen(ctx context.Context, user, sessionName string, windowIndex int) (bool, error) {
 	sessionName = strings.TrimSpace(sessionName)
 	if sessionName == "" {
 		return false, errors.New("session name is required")
@@ -325,36 +325,36 @@ func (s *Store) MarkWatchtowerWindowSeen(ctx context.Context, sessionName string
 		return false, errors.New("window index must be >= 0")
 	}
 	return s.markWatchtowerSeen(ctx,
-		sessionName,
+		sessionName, user,
 		`UPDATE wt_panes
 		    SET seen_revision = revision,
 		        updated_at = datetime('now')
-		  WHERE session_name = ?
+		  WHERE session_name = ? AND substr(pane_id, 1, max(instr(pane_id, ':')-1, 0)) = ?
 		    AND window_index = ?
 		    AND revision > seen_revision`,
-		sessionName,
+		sessionName, user,
 		windowIndex,
 	)
 }
 
 // MarkWatchtowerSessionSeen marks watchtower session seen.
-func (s *Store) MarkWatchtowerSessionSeen(ctx context.Context, sessionName string) (bool, error) {
+func (s *Store) MarkWatchtowerSessionSeen(ctx context.Context, user, sessionName string) (bool, error) {
 	sessionName = strings.TrimSpace(sessionName)
 	if sessionName == "" {
 		return false, errors.New("session name is required")
 	}
 	return s.markWatchtowerSeen(ctx,
-		sessionName,
+		sessionName, user,
 		`UPDATE wt_panes
 		    SET seen_revision = revision,
 		        updated_at = datetime('now')
-		  WHERE session_name = ?
+		  WHERE session_name = ? AND substr(pane_id, 1, max(instr(pane_id, ':')-1, 0)) = ?
 		    AND revision > seen_revision`,
-		sessionName,
+		sessionName, user,
 	)
 }
 
-func (s *Store) markWatchtowerSeen(ctx context.Context, sessionName, updateQuery string, args ...any) (bool, error) {
+func (s *Store) markWatchtowerSeen(ctx context.Context, sessionName, user, updateQuery string, args ...any) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
@@ -365,7 +365,7 @@ func (s *Store) markWatchtowerSeen(ctx context.Context, sessionName, updateQuery
 	if err != nil {
 		return false, err
 	}
-	if err := recomputeWatchtowerUnreadTx(ctx, tx, sessionName); err != nil {
+	if err := recomputeWatchtowerUnreadTx(ctx, tx, sessionName, user); err != nil {
 		return false, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -378,7 +378,7 @@ func (s *Store) markWatchtowerSeen(ctx context.Context, sessionName, updateQuery
 	return rows > 0, nil
 }
 
-func recomputeWatchtowerUnreadTx(ctx context.Context, tx *sql.Tx, sessionName string) error {
+func recomputeWatchtowerUnreadTx(ctx context.Context, tx *sql.Tx, sessionName, user string) error {
 	sessionName = strings.TrimSpace(sessionName)
 	if sessionName == "" {
 		return nil
@@ -388,10 +388,10 @@ func recomputeWatchtowerUnreadTx(ctx context.Context, tx *sql.Tx, sessionName st
 	rows, err := tx.QueryContext(ctx,
 		`SELECT window_index, COUNT(*)
 		   FROM wt_panes
-		  WHERE session_name = ?
+		  WHERE session_name = ? AND substr(pane_id,1,max(instr(pane_id,':')-1,0)) = ?
 		    AND revision > seen_revision
 		  GROUP BY window_index`,
-		sessionName,
+		sessionName, user,
 	)
 	if err != nil {
 		return err
@@ -418,8 +418,8 @@ func recomputeWatchtowerUnreadTx(ctx context.Context, tx *sql.Tx, sessionName st
 	wRows, err := tx.QueryContext(ctx,
 		`SELECT window_index, unread_panes, has_unread
 		   FROM wt_windows
-		  WHERE session_name = ?`,
-		sessionName,
+		  WHERE session_name = ? AND user = ?`,
+		sessionName, user,
 	)
 	if err != nil {
 		return err
@@ -457,11 +457,11 @@ func recomputeWatchtowerUnreadTx(ctx context.Context, tx *sql.Tx, sessionName st
 				        has_unread = ?,
 				        rev = rev + 1,
 				        updated_at = datetime('now')
-				  WHERE session_name = ?
+				  WHERE session_name = ? AND user = ?
 				    AND window_index = ?`,
 				nextUnread,
 				nextHasUnread,
-				sessionName,
+				sessionName, user,
 				w.idx,
 			); err != nil {
 				return err
@@ -478,12 +478,12 @@ func recomputeWatchtowerUnreadTx(ctx context.Context, tx *sql.Tx, sessionName st
 		              ELSE rev
 		            END,
 		        updated_at = datetime('now')
-		  WHERE session_name = ?`,
+		  WHERE session_name = ? AND user = ?`,
 		unreadPanes,
 		unreadWindows,
 		unreadPanes,
 		unreadWindows,
-		sessionName,
+		sessionName, user,
 	); err != nil {
 		return err
 	}

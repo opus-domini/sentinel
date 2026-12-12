@@ -47,6 +47,18 @@ export default function TmuxHelpDialog({ triggerClassName }: { triggerClassName?
         </p>
       </section>
       <section>
+        <h3 className="mb-1 font-medium text-foreground">Workspace tabs</h3>
+        <p>
+          Enter selects a tab. On draggable tabs, press Space, move with the arrow keys and press
+          Space again to drop. Escape cancels.
+        </p>
+        <p>
+          Ctrl + Page Up or Page Down switches windows. Add Shift to move one. Ctrl + T creates a
+          window and Ctrl + W closes it when the browser passes the shortcut through. Locking
+          windows keeps navigation available and disables changes to the window list in Sentinel.
+        </p>
+      </section>
+      <section>
         <h3 className="mb-1 font-medium text-foreground">Terminal</h3>
         <p>
           The terminal is rendered with xterm.js and connected to the host via a WebSocket PTY.

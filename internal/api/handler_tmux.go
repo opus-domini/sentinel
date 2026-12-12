@@ -28,20 +28,6 @@ func sessionParam(w http.ResponseWriter, r *http.Request) (string, bool) {
 	return session, true
 }
 
-// requirePaneInSession checks that paneID belongs to the live session. It writes
-// the response itself, so callers only branch on the boolean.
-func (h *Handler) requirePaneInSession(ctx context.Context, w http.ResponseWriter, session, paneID string) bool {
-	if err := h.ensureSessionPane(ctx, session, paneID); err != nil {
-		if tmux.IsKind(err, tmux.ErrKindSessionNotFound) {
-			writeTmuxError(w, err)
-			return false
-		}
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "paneId does not belong to session", nil)
-		return false
-	}
-	return true
-}
-
 func (h *Handler) createSession(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name        string `json:"name"`
@@ -83,13 +69,14 @@ func (h *Handler) createSession(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 
-	tmuxSvc := h.tmuxForUser(req.User)
-	finalName, err := createSessionWithAvailableName(ctx, tmuxSvc, req.Name, req.Cwd)
+	h.sessionNames.Lock()
+	defer h.sessionNames.Unlock()
+
+	finalName, err := h.createSessionWithAvailableName(ctx, req.User, req.Name, req.Cwd)
 	if err != nil {
 		writeTmuxError(w, err)
 		return
 	}
-	h.sessions.Register(ctx, finalName, req.User)
 	if req.User != "" {
 		slog.Warn("multi-user session created",
 			keyAction, actionSessionCreate,
@@ -111,13 +98,36 @@ func (h *Handler) createSession(w http.ResponseWriter, r *http.Request) {
 	writeData(w, http.StatusCreated, map[string]any{keyName: finalName})
 }
 
-func createSessionWithAvailableName(ctx context.Context, tmuxSvc tmuxService, seed, cwd string) (string, error) {
+func (h *Handler) otherSessionNames(ctx context.Context, user string) (map[string]bool, error) {
+	return h.sessions.OtherSessionNames(ctx, user, func(ctx context.Context, other string) ([]tmux.Session, error) {
+		return h.tmuxForUser(other).ListSessions(ctx)
+	})
+}
+
+func (h *Handler) checkSessionDestination(ctx context.Context, user, name string) error {
+	names, err := h.otherSessionNames(ctx, user)
+	if err != nil {
+		return err
+	}
+	if names[name] {
+		return &tmux.Error{Kind: tmux.ErrKindSessionExists, Msg: "session name already in use"}
+	}
+	return nil
+}
+
+func (h *Handler) createSessionWithAvailableName(ctx context.Context, user, seed, cwd string) (string, error) {
+	names, err := h.otherSessionNames(ctx, user)
+	if err != nil {
+		return "", err
+	}
+	tmuxSvc := h.tmuxForUser(user)
 	for i := 0; i <= maxSessionNameVariants; i++ {
 		candidate := sessionNameVariant(seed, i)
-		if !validate.SessionName(candidate) {
+		if !validate.SessionName(candidate) || names[candidate] {
 			continue
 		}
 		if err := tmuxSvc.CreateSession(ctx, candidate, cwd); err == nil {
+			h.sessions.Register(ctx, candidate, user)
 			return candidate, nil
 		} else if !tmux.IsKind(err, tmux.ErrKindSessionExists) {
 			return "", err
@@ -151,6 +161,10 @@ func (h *Handler) tmuxForUser(user string) tmuxService {
 	if user == "" {
 		return h.tmux
 	}
+	return h.tmuxAsUser(user)
+}
+
+func tmuxServiceAsUser(user string) tmuxService {
 	return tmux.Service{User: user}
 }
 
@@ -161,15 +175,15 @@ func (h *Handler) tmuxForUser(user string) tmuxService {
 // tmux servers as a fallback (the registry can be lost on restart).
 func (h *Handler) tmuxForSession(ctx context.Context, session string) tmuxService {
 	if user := h.sessions.User(session); user != "" {
-		return tmux.Service{User: user}
+		return h.tmuxForUser(user)
 	}
 
 	// Fallback: probe known users' tmux servers for this session. Use the
 	// request context so the probe honors the request timeout/cancellation
 	// instead of running unbounded on every mutating handler.
 	for _, user := range h.sessions.KnownUsers() {
-		svc := tmux.Service{User: user}
-		if svc.HasSession(ctx, session) {
+		svc := h.tmuxForUser(user)
+		if _, err := svc.GetSession(ctx, session); err == nil {
 			h.sessions.Register(ctx, session, user)
 			return svc
 		}
@@ -185,6 +199,7 @@ func (h *Handler) renameSession(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
+		sessionTargetRequest
 		NewName string `json:"newName"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
@@ -200,15 +215,20 @@ func (h *Handler) renameSession(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 
-	svc := h.tmuxForSession(ctx, session)
+	h.sessionNames.Lock()
+	defer h.sessionNames.Unlock()
+
+	svc, current, ok := h.resolveSessionTarget(ctx, w, session, req.SessionIdentity)
+	if !ok {
+		return
+	}
 	user := h.sessions.User(session)
-	current, err := svc.GetSession(ctx, session)
-	if err != nil {
+	if err := h.checkSessionDestination(ctx, user, req.NewName); err != nil {
 		writeTmuxError(w, err)
 		return
 	}
-	if err := svc.RenameSession(ctx, session, req.NewName); err != nil {
-		writeTmuxError(w, err)
+	if err := svc.RenameSession(ctx, current, req.NewName); err != nil {
+		writeWindowTargetError(w, err)
 		return
 	}
 	if h.lifecycle != nil {
@@ -219,14 +239,14 @@ func (h *Handler) renameSession(w http.ResponseWriter, r *http.Request) {
 	// Migrate the in-memory registry entry; store.Rename updates session_users
 	// atomically alongside all other session-scoped tables.
 	h.sessions.RenameInMemory(session, req.NewName)
-	if err := h.repo.Rename(ctx, session, req.NewName); err != nil {
+	if err := h.repo.Rename(ctx, user, session, req.NewName); err != nil {
 		slog.Warn("store.Rename failed", "from", session, "to", req.NewName, "err", err)
 	}
-	h.renameSessionPresetBestEffort(ctx, session, req.NewName)
 	h.emit(events.TypeTmuxSessions, map[string]any{
-		keySession: session,
-		"newName":  req.NewName,
-		keyAction:  "rename",
+		keySession:     session,
+		"newName":      req.NewName,
+		keyAction:      "rename",
+		keyOperationID: req.OperationID,
 	})
 	writeData(w, http.StatusOK, map[string]any{keyName: req.NewName})
 }
@@ -273,18 +293,21 @@ func (h *Handler) deleteSession(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 
-	svc := h.tmuxForSession(ctx, session)
-	user := h.sessions.User(session)
-	current, lookupErr := svc.GetSession(ctx, session)
-	if lookupErr != nil && !tmux.IsKind(lookupErr, tmux.ErrKindSessionNotFound) &&
-		!tmux.IsKind(lookupErr, tmux.ErrKindServerNotRunning) {
-		writeTmuxError(w, lookupErr)
+	var req sessionTargetRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)
 		return
 	}
-	if err := svc.KillSession(ctx, session); err != nil &&
-		!tmux.IsKind(err, tmux.ErrKindSessionNotFound) &&
-		!tmux.IsKind(err, tmux.ErrKindServerNotRunning) {
-		writeTmuxError(w, err)
+	h.sessionNames.Lock()
+	defer h.sessionNames.Unlock()
+
+	svc, current, ok := h.resolveSessionTarget(ctx, w, session, req.SessionIdentity)
+	if !ok {
+		return
+	}
+	user := h.sessions.User(session)
+	if err := svc.KillSession(ctx, current); err != nil {
+		writeWindowTargetError(w, err)
 		return
 	}
 	if h.lifecycle != nil && current.ID != "" {
@@ -294,12 +317,14 @@ func (h *Handler) deleteSession(w http.ResponseWriter, r *http.Request) {
 	}
 	h.sessions.DeleteInMemory(session)
 	if h.repo != nil {
-		if err := h.repo.DeleteTmuxSessionRuntimeState(ctx, session); err != nil {
+		if err := h.repo.DeleteTmuxSessionRuntimeState(ctx, user, session); err != nil {
 			slog.Warn("failed to clean tmux runtime state after human delete", keySession, session, "err", err)
 		}
-		_ = h.repo.DeleteSessionPreset(ctx, session)
+		if err := h.repo.DeleteSessionPresetForUser(ctx, user, session); err != nil {
+			slog.Warn("failed to remove session preset", keySession, session, "err", err)
+		}
 	}
-	h.emit(events.TypeTmuxSessions, map[string]any{keySession: session, keyAction: "delete"})
+	h.emit(events.TypeTmuxSessions, map[string]any{keySession: session, keyAction: "delete", keyOperationID: req.OperationID})
 	w.WriteHeader(http.StatusNoContent)
 }
 

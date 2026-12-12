@@ -4,6 +4,7 @@ package api
 
 import (
 	"context"
+	"github.com/opus-domini/sentinel/internal/tmux"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -51,8 +52,8 @@ func contractRoutes() []contractRoute {
 		{name: "tmux-launcher-update", method: http.MethodPatch, path: "/api/tmux/launchers/launcher-1", body: `{"name":"Codex","icon":"code","command":"codex","cwdMode":"session","windowName":"codex"}`},
 		{name: "tmux-launcher-delete", method: http.MethodDelete, path: "/api/tmux/launchers/launcher-1"},
 		{name: "tmux-launcher-launch", method: http.MethodPost, path: "/api/tmux/sessions/dev/launchers/launcher-1/launch"},
-		{name: "tmux-rename", method: http.MethodPatch, path: "/api/tmux/sessions/dev", body: `{"newName":"dev2"}`},
-		{name: "tmux-delete", method: http.MethodDelete, path: "/api/tmux/sessions/dev"},
+		{name: "tmux-rename", method: http.MethodPatch, path: "/api/tmux/sessions/dev", body: `{"sessionIdentity":"` + tmux.SessionIdentity("", "1/1/$1") + `","newName":"dev2"}`},
+		{name: "tmux-delete", method: http.MethodDelete, path: "/api/tmux/sessions/dev", body: `{"sessionIdentity":"` + tmux.SessionIdentity("", "1/1/$1") + `"}`},
 		{name: "tmux-windows", method: http.MethodGet, path: "/api/tmux/sessions/dev/windows"},
 		{name: "tmux-panes", method: http.MethodGet, path: "/api/tmux/sessions/dev/panes"},
 		{name: "tmux-activity-delta", method: http.MethodGet, path: "/api/tmux/activity/delta"},

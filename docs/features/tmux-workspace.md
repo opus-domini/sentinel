@@ -53,15 +53,47 @@ otherwise unmanaged by the MCP lifecycle.
 
 ## Optimistic UX
 
-Frontend actions assume success first and reconcile with backend events.
+The strips show pending changes immediately. The inspector caches confirmed
+windows and panes together for the session. Switching tabs invalidates outstanding
+reads for the previous view, including after a switch back to the same name.
 
-Examples:
+Seen receipts and activity projections update matching unread and preview fields.
+Only a live read can replace the list or confirm a selection. A pending split is
+excluded from seen and presence targets. Closing a session tab detaches that
+view and leaves the tmux session running.
 
-- Session create/kill updates UI immediately.
-- Window create/kill/select is optimistic.
-- Pane split/select/kill is optimistic.
+### When typing is safe
 
-If backend rejects the action, UI is corrected by subsequent API/event reconciliation.
+Creating a session opens the final name returned by the server. A later manual
+choice keeps focus. While switching, the highlight can move immediately.
+Input stays paused until the terminal reports attachment and the inspector
+confirms a live target. Blocked keystrokes are discarded and a notice appears.
+Automatic focus and terminal negotiation reports are dropped silently while
+the target is pending. You can leave tmux `focus-events` enabled.
+Closing the selected window or pane waits for tmux to choose its successor.
+The session tab survives when another window remains.
+
+If you select several targets quickly, the last selection wins. The previous
+command finishes before Sentinel sends the next one. Keystrokes and ongoing
+keyboard compositions cannot carry over to another target. Input resumes
+after a fresh check on reconnect. If a live check fails, use Resync to refresh
+the view. A delayed command can have succeeded even when its response times
+out, so check the live tabs before repeating an action.
+
+### Navigating the strips
+
+Enter activates a focused tab. On draggable session and window tabs, Space
+starts a move, the arrow keys choose a position, Space drops and Escape cancels.
+Ctrl + Page Up and Ctrl + Page Down select adjacent windows. Add Shift to move
+the current window. Ctrl + T creates a window and Ctrl + W closes one when
+the browser forwards the shortcut. Holding those keys does not repeat the action.
+
+The window lock covers Sentinel's create, window launcher, close and reorder
+controls, including closing the last pane. It leaves navigation and renaming
+available. It does not prevent direct tmux commands from other clients.
+The active chip scrolls into view on selection, reorder and resize. Activity
+updates preserve manual scrolling. On touch screens use an explicit terminal
+or keyboard gesture to type.
 
 ## Default Naming Rules
 
@@ -123,3 +155,35 @@ The sidebar adapts to 3 tiers based on available width:
 - Full (>300px): content preview visible.
 
 Sidebar header actions use compact icon controls for add, help, and auth so the same pattern fits tmux and the operational sidebars on narrow layouts.
+
+## Verifying tab behavior locally
+
+Run the following from the repository root with Go, Node, the web dependencies,
+tmux, Bash and `agent-browser` available. Use the first command for a short
+two-client check. The larger runs are separate from normal CI.
+
+```bash
+./scripts/tmux-tab-smoke.sh --samples 1
+./scripts/tmux-tab-smoke.sh --samples 100
+./scripts/tmux-tab-smoke.sh --duration 8h
+make smoke-frontend-terminal
+make smoke-frontend-terminal-soak
+```
+
+The tab runner builds a private executable, binds loopback and starts a
+disposable tmux server, data directory and named browser clients. It checks
+the socket and fixture membership before changing tmux. It writes aggregate
+JSON lines under `.work/tmp/` and removes the temporary runtime on exit.
+Avoid running `make clean` during a measurement.
+
+The short check covers delayed and rejected commands, concurrent reorder,
+input recipients, external removal, reconnect and resume. The 100-sample run
+checks the first animation frame, stable identities and selection, attachment,
+rendered shell markers and the number of requests over two collection intervals.
+Timing arrays contain the median, 95th percentile and maximum in milliseconds.
+Request counts use mutation, windows, panes and sessions in that order.
+
+The eight-hour run alternates input, output and idle time across twelve tabs.
+It returns to four tabs hourly, checks socket, terminal and queue counts, and
+compares the final hour with the first at matched load. A shorter duration
+only verifies the exercise itself. Keep captured terminal content out of reports.

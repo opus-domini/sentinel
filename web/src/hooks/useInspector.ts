@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
 import { isTmuxBinaryMissingMessage, samePaneProjection, sameWindowProjection } from './tmuxTypes'
 import { useInspectorMutations } from './useInspectorMutations'
 import type {
@@ -11,6 +11,7 @@ import type {
   ConnectionState,
   PaneInfo,
   PanesResponse,
+  SessionsResponse,
   Session,
   WindowInfo,
   WindowsResponse,
@@ -36,20 +37,21 @@ import {
   parseSortedPaneProjections,
   parseSortedWindowProjections,
   stabilizeWindows,
+  liveInspectorSnapshot,
+  mergePaneActivity,
+  mergeWindowActivity,
 } from '@/lib/tmuxInspectorProjection'
 import {
-  clearPendingPaneClosesForSession,
-  clearPendingWindowClosesForSession,
   clearPendingWindowCreatesForSession,
   clearPendingWindowPaneFloor,
   clearPendingWindowPaneFloorsForSession,
   mergePendingInspectorSnapshot,
-  removePendingPaneClose,
-  removePendingWindowClose,
+  isPendingSplitPaneID,
   removePendingWindowCreate,
 } from '@/lib/tmuxInspectorOptimistic'
 
 type UseInspectorOptions = {
+  inputSessionRef: React.MutableRefObject<string> & { generation?: number }
   api: ApiFunction
   tabsStateRef: TabsStateRef
   sessionsRef: React.MutableRefObject<Array<Session>>
@@ -57,7 +59,7 @@ type UseInspectorOptions = {
   activeSession: string
   setTmuxUnavailable: (unavailable: boolean) => void
   setSessions: React.Dispatch<React.SetStateAction<Array<Session>>>
-  refreshSessions: () => Promise<void>
+  refreshSessions: (onLive?: (data: SessionsResponse) => void) => Promise<void>
   pushErrorToast: (title: string, message: string) => void
   pushSuccessToast: (title: string, message: string) => void
   setConnection: (state: ConnectionState, detail: string, session?: string) => void
@@ -70,6 +72,7 @@ const inspectorCreateConvergenceTimeoutMs = 4_000
 
 export function useInspector(options: UseInspectorOptions) {
   const {
+    inputSessionRef,
     api,
     tabsStateRef,
     sessionsRef,
@@ -87,17 +90,51 @@ export function useInspector(options: UseInspectorOptions) {
   } = options
 
   const queryClient = useQueryClient()
+  // Keep the active confirmed snapshot alive even through a long idle period.
+  useQuery({
+    queryKey: tmuxInspectorQueryKey(activeSession),
+    queryFn: skipToken,
+    notifyOnChangeProps: [],
+  })
+  const owner = useMemo(() => ({ session: activeSession.trim() }), [activeSession])
+  const currentOwner = useRef<typeof owner | null>(null)
+  const isCurrent = useCallback(
+    (target: string) => currentOwner.current === owner && target === owner.session,
+    [owner],
+  )
   const inspectorGenerationRef = useRef(0)
   const pendingCreateSessionsRef = useRef(new Map<string, string>())
-  const pendingKillSessionsRef = useRef(new Set<string>())
   const pendingCreateWindowsRef = useRef(new Map<string, Set<number>>())
-  const pendingCloseWindowsRef = useRef(new Map<string, Set<number>>())
-  const pendingClosePanesRef = useRef(new Map<string, Set<string>>())
   const pendingWindowPaneFloorsRef = useRef(new Map<string, Map<number, number>>())
   const pendingWindowCreateOpsRef = useRef(new Map<string, PendingInspectorOperation>())
   const pendingPaneSplitOpsRef = useRef(new Map<string, PendingInspectorOperation>())
-  const pendingSelectMutationKindRef = useRef<'window' | 'pane' | null>(null)
+  const commandSessions = useRef(new Map<string, string>())
+  useEffect(() => {
+    const metrics = runtimeMetricsRef.current
+    const pending = [
+      commandSessions,
+      pendingCreateSessionsRef,
+      pendingCreateWindowsRef,
+      pendingWindowPaneFloorsRef,
+      pendingWindowCreateOpsRef,
+      pendingPaneSplitOpsRef,
+    ].map((ref) => ref.current)
+    Object.defineProperty(metrics, 'pendingOperations', {
+      configurable: true,
+      enumerable: true,
+      get: () => pending.reduce((sum, items) => sum + items.size, 0),
+    })
+    return () => {
+      Reflect.deleteProperty(metrics, 'pendingOperations')
+    }
+  }, [runtimeMetricsRef])
+  const [confirmedSession, setConfirmedSession] = useState('')
   const inspectorAbortRef = useRef<AbortController | null>(null)
+  const reading = useRef<{
+    generation: number
+    again: boolean
+    hint?: { capturedUs: number; matches: (pair: TmuxInspectorSnapshot) => boolean }
+  } | null>(null)
   const refreshInspectorFnRef = useRef<
     (target: string, params?: { background?: boolean; force?: boolean }) => Promise<void>
   >(async () => {})
@@ -127,10 +164,28 @@ export function useInspector(options: UseInspectorOptions) {
   const inspectorLoadingRef = useRef(false)
   const activeWindowOverrideRef = useRef<number | null>(null)
   const activePaneOverrideRef = useRef<string | null>(null)
-  // Tracks in-flight selectWindow / selectPane API calls. While > 0, the
-  // server state may be stale relative to the optimistic override.
-  const selectInFlightRef = useRef(0)
-
+  const pauseInput = useCallback(() => {
+    inputSessionRef.current = ''
+    inputSessionRef.generation = (inputSessionRef.generation ?? 0) + 1
+    setConfirmedSession('')
+    inspectorGenerationRef.current++
+    inspectorLoadingRef.current = false
+    setInspectorLoading(false)
+  }, [inputSessionRef])
+  const beginCommand = useCallback(
+    (session: string, operationId: string, replaceSelection = false) => {
+      if (
+        !isCurrent(session) ||
+        commandSessions.current.has(session) ||
+        (!replaceSelection && inputSessionRef.current !== session)
+      )
+        return false
+      pauseInput()
+      commandSessions.current.set(session, operationId)
+      return true
+    },
+    [isCurrent, inputSessionRef, pauseInput],
+  )
   const refreshInspectorViaRef = useCallback(
     (target: string, params?: { background?: boolean; force?: boolean }) =>
       refreshInspectorFnRef.current(target, params),
@@ -138,11 +193,11 @@ export function useInspector(options: UseInspectorOptions) {
   )
 
   const rename = useInspectorRename({
+    isCurrent,
     api,
     setWindows,
     setPanes,
     setInspectorError,
-    setConnection,
     pushErrorToast,
     pushSuccessToast,
     refreshInspector: refreshInspectorViaRef,
@@ -151,7 +206,10 @@ export function useInspector(options: UseInspectorOptions) {
   const normalizedActiveSession = activeSession.trim()
   if (normalizedActiveSession !== inspectorSession) {
     setInspectorSession(normalizedActiveSession)
+    setConfirmedSession('')
     rename.resetRenameDialogs()
+    setInspectorError('')
+    setInspectorLoading(false)
     setActiveWindowIndexOverride(null)
     setActivePaneIDOverride(null)
     if (normalizedActiveSession === '') {
@@ -199,44 +257,68 @@ export function useInspector(options: UseInspectorOptions) {
     inspectorAbortRef.current = null
   }, [])
 
-  useEffect(() => abortInFlightInspectorRefresh, [abortInFlightInspectorRefresh])
+  useLayoutEffect(() => {
+    currentOwner.current = owner
+    const commands = commandSessions.current
+    inspectorLoadingRef.current = false
+    inputSessionRef.current = ''
+    inputSessionRef.generation = (inputSessionRef.generation ?? 0) + 1
+    return () => {
+      currentOwner.current = null
+      if (commands.has(owner.session)) {
+        queryClient.removeQueries({ queryKey: tmuxInspectorQueryKey(owner.session), exact: true })
+      }
+      inspectorGenerationRef.current += 1
+      abortInFlightInspectorRefresh()
+    }
+  }, [abortInFlightInspectorRefresh, owner, inputSessionRef, queryClient])
 
-  // Cache inspector snapshot
-  useEffect(() => {
-    const active = activeSession.trim()
-    if (!shouldCacheActiveInspectorSnapshot(active, windows, panes)) {
-      return
-    }
-    queryClient.setQueryData<TmuxInspectorSnapshot>(tmuxInspectorQueryKey(active), {
-      windows,
-      panes,
-    })
-  }, [panes, queryClient, activeSession, windows])
+  const restoreConfirmed = useCallback(
+    (session: string) => {
+      if (currentOwner.current?.session !== session) return
+      const snapshot = queryClient.getQueryData<TmuxInspectorSnapshot>(
+        tmuxInspectorQueryKey(session),
+      )
+      setWindows(snapshot?.windows ?? [])
+      setPanes(snapshot?.panes ?? [])
+      setActiveWindowIndexOverride(null)
+      setActivePaneIDOverride(null)
+    },
+    [queryClient],
+  )
 
-  const clearPendingInspectorSessionState = useCallback((session: string) => {
-    clearPendingWindowCreatesForSession(pendingCreateWindowsRef.current, session)
-    clearPendingWindowClosesForSession(pendingCloseWindowsRef.current, session)
-    clearPendingPaneClosesForSession(pendingClosePanesRef.current, session)
-    clearPendingWindowPaneFloorsForSession(pendingWindowPaneFloorsRef.current, session)
-    for (const [operationId, operation] of pendingWindowCreateOpsRef.current) {
-      if (operation.sessionName !== session) {
-        continue
+  const clearPendingInspectorSessionState = useCallback(
+    (session: string) => {
+      commandSessions.current.delete(session)
+      queryClient.removeQueries({ queryKey: tmuxInspectorQueryKey(session), exact: true })
+      if (currentOwner.current?.session === session) {
+        pauseInput()
+        abortInFlightInspectorRefresh()
+        restoreConfirmed(session)
       }
-      if (operation.timeoutId !== null) {
-        window.clearTimeout(operation.timeoutId)
+      clearPendingWindowCreatesForSession(pendingCreateWindowsRef.current, session)
+      clearPendingWindowPaneFloorsForSession(pendingWindowPaneFloorsRef.current, session)
+      for (const [operationId, operation] of pendingWindowCreateOpsRef.current) {
+        if (operation.sessionName !== session) {
+          continue
+        }
+        if (operation.timeoutId !== null) {
+          window.clearTimeout(operation.timeoutId)
+        }
+        pendingWindowCreateOpsRef.current.delete(operationId)
       }
-      pendingWindowCreateOpsRef.current.delete(operationId)
-    }
-    for (const [operationId, operation] of pendingPaneSplitOpsRef.current) {
-      if (operation.sessionName !== session) {
-        continue
+      for (const [operationId, operation] of pendingPaneSplitOpsRef.current) {
+        if (operation.sessionName !== session) {
+          continue
+        }
+        if (operation.timeoutId !== null) {
+          window.clearTimeout(operation.timeoutId)
+        }
+        pendingPaneSplitOpsRef.current.delete(operationId)
       }
-      if (operation.timeoutId !== null) {
-        window.clearTimeout(operation.timeoutId)
-      }
-      pendingPaneSplitOpsRef.current.delete(operationId)
-    }
-  }, [])
+    },
+    [queryClient, pauseInput, abortInFlightInspectorRefresh, restoreConfirmed],
+  )
 
   const clearInspectorCreateTimeout = useCallback(
     (operations: Map<string, PendingInspectorOperation>, operationId: string) => {
@@ -253,7 +335,7 @@ export function useInspector(options: UseInspectorOptions) {
   const settlePendingInspectorOperation = useCallback(
     (operations: Map<string, PendingInspectorOperation>, operationId: string) => {
       const operation = operations.get(operationId)
-      if (!operation || !operation.eventSeen || !operation.converged) {
+      if (!operation || !operation.converged) {
         return
       }
       clearInspectorCreateTimeout(operations, operationId)
@@ -305,6 +387,14 @@ export function useInspector(options: UseInspectorOptions) {
         operation.sessionName,
         operation.windowIndex,
       )
+      const token = commandSessions.current.get(operation.sessionName)
+      if (token && token !== operationId) return
+      commandSessions.current.delete(operation.sessionName)
+      restoreConfirmed(operation.sessionName)
+      if (operation.owner !== currentOwner.current) {
+        void refreshInspectorFnRef.current(operation.sessionName, { background: true })
+        return
+      }
       setInspectorError(message)
       pushErrorToast(descriptor.toastTitle, message)
       void refreshInspectorFnRef.current(operation.sessionName, {
@@ -312,7 +402,7 @@ export function useInspector(options: UseInspectorOptions) {
       })
       void refreshSessions()
     },
-    [clearInspectorCreateTimeout, pushErrorToast, refreshSessions],
+    [clearInspectorCreateTimeout, pushErrorToast, refreshSessions, restoreConfirmed],
   )
 
   const armPendingInspectorTimeout = useCallback(
@@ -373,25 +463,25 @@ export function useInspector(options: UseInspectorOptions) {
 
   const mergeInspectorSnapshotWithPending = useCallback(
     (session: string, sourceWindows: Array<WindowInfo>, sourcePanes: Array<PaneInfo>) => {
+      for (const op of pendingWindowCreateOpsRef.current.values()) {
+        if (op.sessionName !== session || !op.createdId) continue
+        const created = sourcePanes.find((p) => p.paneId === op.createdId)
+        if (created && created.windowIndex !== op.windowIndex) {
+          removePendingWindowCreate(pendingCreateWindowsRef.current, session, op.windowIndex)
+          clearPendingWindowPaneFloor(pendingWindowPaneFloorsRef.current, session, op.windowIndex)
+          markPendingInspectorOperationConverged(
+            pendingWindowCreateOpsRef.current,
+            session,
+            op.windowIndex,
+          )
+        }
+      }
       const merged = mergePendingInspectorSnapshot(session, sourceWindows, sourcePanes, {
         pendingWindowCreates: pendingCreateWindowsRef.current,
-        pendingWindowCloses: pendingCloseWindowsRef.current,
-        pendingPaneCloses: pendingClosePanesRef.current,
         pendingWindowPaneFloors: pendingWindowPaneFloorsRef.current,
-        optimisticVisibleWindowBaseline: Math.max(
-          0,
-          sourceWindows.filter((windowInfo) => windowInfo.session === session).length -
-            (pendingCreateWindowsRef.current.get(session)?.size ?? 0),
-        ),
       })
       for (const index of merged.confirmedWindowCreates) {
         removePendingWindowCreate(pendingCreateWindowsRef.current, session, index)
-      }
-      for (const index of merged.confirmedWindowCloses) {
-        removePendingWindowClose(pendingCloseWindowsRef.current, session, index)
-      }
-      for (const paneID of merged.confirmedPaneCloses) {
-        removePendingPaneClose(pendingClosePanesRef.current, session, paneID)
       }
       for (const index of merged.confirmedWindowPaneFloors) {
         clearPendingWindowPaneFloor(pendingWindowPaneFloorsRef.current, session, index)
@@ -404,7 +494,10 @@ export function useInspector(options: UseInspectorOptions) {
   )
 
   const applySessionActivityPatches = useCallback(
-    (rawPatches: Array<SessionActivityPatch> | undefined): SessionPatchApplyResult => {
+    (
+      rawPatches: Array<SessionActivityPatch> | undefined,
+      checkOnly = false,
+    ): SessionPatchApplyResult => {
       const knownSessions = new Set(sessionsRef.current.map((item) => item.name.trim()))
       const trackedSessions = new Set<string>()
       const activeSessionName = tabsStateRef.current.activeSession.trim()
@@ -435,14 +528,27 @@ export function useInspector(options: UseInspectorOptions) {
         return { hasInputPatches, applied: false, hasUnknownSession }
       }
 
-      setSessions((prev) => applySessionActivityPatchesToList(prev, patchesByName))
-      return { hasInputPatches, applied: true, hasUnknownSession }
+      if (!checkOnly) setSessions((prev) => applySessionActivityPatchesToList(prev, patchesByName))
+      const structureChanged = sessionsRef.current.some((s) => {
+        const patch = patchesByName.get(s.name)
+        return (
+          !!patch &&
+          !(patch.capturedUs && s.readStartedUs && patch.capturedUs < s.readStartedUs) &&
+          (patch.user ?? '') === (s.user ?? '') &&
+          ((patch.windows !== undefined && patch.windows !== s.windows) ||
+            (patch.panes !== undefined && patch.panes !== s.panes))
+        )
+      })
+      return { hasInputPatches, applied: true, hasUnknownSession, structureChanged }
     },
     [sessionsRef, setSessions, tabsStateRef],
   )
 
   const applyInspectorProjectionPatches = useCallback(
-    (rawPatches: Array<InspectorSessionPatch> | undefined): boolean => {
+    (
+      rawPatches: Array<InspectorSessionPatch> | undefined,
+      source?: 'activity' | 'check',
+    ): boolean => {
       if (!Array.isArray(rawPatches) || rawPatches.length === 0) {
         return false
       }
@@ -455,73 +561,95 @@ export function useInspector(options: UseInspectorOptions) {
       const targetPatch = rawPatches.find(
         (patch) => (patch.session?.trim() ?? '') === activeSessionName,
       )
-      if (!targetPatch) {
+      const account = sessionsRef.current.find((s) => s.name === activeSessionName)?.user ?? ''
+      if (!targetPatch || (targetPatch.user ?? '') !== account) {
         return false
       }
 
-      const nextWindows = Array.isArray(targetPatch.windows)
-        ? stabilizeWindows(
-            windowsRef.current,
-            parseSortedWindowProjections(targetPatch.windows, activeSessionName),
-          )
-        : null
-      const nextPanes = Array.isArray(targetPatch.panes)
-        ? parseSortedPaneProjections(targetPatch.panes, activeSessionName)
-        : null
+      const key = tmuxInspectorQueryKey(activeSessionName)
+      const snapshot = queryClient.getQueryData<TmuxInspectorSnapshot>(key)
+      const windowPatch = parseSortedWindowProjections(targetPatch.windows ?? [], activeSessionName)
+      const panePatch = parseSortedPaneProjections(targetPatch.panes ?? [], activeSessionName)
+      const targetChanged = (pair: TmuxInspectorSnapshot) =>
+        Boolean(
+          (targetPatch.windows &&
+            (windowPatch.length !== pair.windows.length ||
+              windowPatch.some((w, i) => {
+                const live = pair.windows[i]
+                return (
+                  live.index !== w.index ||
+                  live.tmuxWindowId !== w.tmuxWindowId ||
+                  live.active !== w.active
+                )
+              }))) ||
+          (targetPatch.panes &&
+            (panePatch.length !== pair.panes.length ||
+              panePatch.some((p, i) => {
+                const live = pair.panes[i]
+                return (
+                  live.paneId !== p.paneId ||
+                  live.active !== p.active ||
+                  live.windowIndex !== p.windowIndex
+                )
+              }))),
+        )
 
-      if (nextWindows === null && nextPanes === null) {
-        return false
+      const current = reading.current
+      const capturedUs = targetPatch.capturedUs ?? 0
+      if (
+        source === 'activity' &&
+        current?.generation === inspectorGenerationRef.current &&
+        (current.hint?.capturedUs ?? 0) <= capturedUs
+      ) {
+        current.hint = { capturedUs, matches: (pair) => !targetChanged(pair) }
       }
-
-      const merged = mergeInspectorSnapshotWithPending(
-        activeSessionName,
-        nextWindows ?? windowsRef.current,
-        nextPanes ?? panesRef.current,
+      if (!snapshot) return false
+      const updateWindows = (items: Array<WindowInfo>) => {
+        const next = mergeWindowActivity(items, windowPatch)
+        return sameWindowProjection(items, next) ? items : next
+      }
+      const updatePanes = (items: Array<PaneInfo>) => {
+        const next = mergePaneActivity(items, panePatch)
+        return samePaneProjection(items, next) ? items : next
+      }
+      const updatedWindows = updateWindows(snapshot.windows)
+      const updatedPanes = updatePanes(snapshot.panes)
+      if (
+        source !== 'check' &&
+        (updatedWindows !== snapshot.windows || updatedPanes !== snapshot.panes)
+      ) {
+        queryClient.setQueryData(key, { ...snapshot, windows: updatedWindows, panes: updatedPanes })
+        if (currentOwner.current?.session === activeSessionName) {
+          setWindows(updateWindows)
+          setPanes(updatePanes)
+        }
+      }
+      if (
+        commandSessions.current.has(activeSessionName) ||
+        (targetPatch.capturedUs &&
+          snapshot.readStartedUs &&
+          targetPatch.capturedUs < snapshot.readStartedUs)
       )
-      const stableWindows = stabilizeWindows(windowsRef.current, merged.windows)
-      queryClient.setQueryData<TmuxInspectorSnapshot>(tmuxInspectorQueryKey(activeSessionName), {
-        windows: stableWindows,
-        panes: merged.panes,
-      })
-
-      setWindows((prev) => {
-        if (tabsStateRef.current.activeSession.trim() !== activeSessionName) return prev
-        return sameWindowProjection(prev, stableWindows) ? prev : stableWindows
-      })
-      setPanes((prev) => {
-        if (tabsStateRef.current.activeSession.trim() !== activeSessionName) return prev
-        return samePaneProjection(prev, merged.panes) ? prev : merged.panes
-      })
-
-      if (tabsStateRef.current.activeSession.trim() !== activeSessionName) {
         return false
-      }
-
-      const windowOverride = activeWindowOverrideRef.current
-      if (
-        windowOverride !== null &&
-        !stableWindows.some((windowInfo) => windowInfo.index === windowOverride)
-      ) {
-        setActiveWindowIndexOverride(null)
-      }
-
-      const paneOverride = activePaneOverrideRef.current
-      if (
-        paneOverride !== null &&
-        !merged.panes.some((paneInfo) => paneInfo.paneId === paneOverride)
-      ) {
-        setActivePaneIDOverride(null)
-      }
-
-      return true
+      // Pause before the debounce interval. Title and unread changes alone
+      // leave the confirmed input destination intact.
+      const changedTarget = targetChanged(snapshot)
+      if (source === 'activity' && changedTarget && inputSessionRef.current === activeSessionName)
+        pauseInput()
+      return (
+        changedTarget ||
+        windowPatch.some((w, i) => snapshot.windows[i]?.name !== w.name) ||
+        panePatch.some((p, i) => snapshot.panes[i]?.title !== p.title)
+      )
     },
-    [mergeInspectorSnapshotWithPending, queryClient, tabsStateRef],
+    [queryClient, tabsStateRef, sessionsRef, inputSessionRef, pauseInput],
   )
 
   const refreshInspector = useCallback(
     async (target: string, params?: { background?: boolean; force?: boolean }) => {
-      runtimeMetricsRef.current.inspectorRefreshCount += 1
       const session = target.trim()
+      if (!isCurrent(session) || commandSessions.current.has(session)) return
+      runtimeMetricsRef.current.inspectorRefreshCount += 1
       const bg = params?.background === true
       const force = params?.force === true
       const hasRenderableState = hasRenderableInspectorState(
@@ -547,10 +675,15 @@ export function useInspector(options: UseInspectorOptions) {
         abortInFlightInspectorRefresh()
         return
       }
+      if (!force && reading.current?.generation === inspectorGenerationRef.current) {
+        reading.current.again = true
+        return
+      }
       if (shouldSkipInspectorRefresh(bg, inspectorLoadingRef.current)) {
         return
       }
       const gen = ++inspectorGenerationRef.current
+      reading.current = { generation: gen, again: false }
       abortInFlightInspectorRefresh()
       const abortController = new AbortController()
       inspectorAbortRef.current = abortController
@@ -559,65 +692,70 @@ export function useInspector(options: UseInspectorOptions) {
         setInspectorLoading(true)
       }
       try {
-        const windowsResponse = await api<WindowsResponse>(
-          `/api/tmux/sessions/${encodeURIComponent(session)}/windows`,
-          { signal: abortController.signal },
-        )
-        if (gen !== inspectorGenerationRef.current) {
+        const base = `/api/tmux/sessions/${encodeURIComponent(session)}`
+        const read = async () => {
+          const signal = AbortSignal.any([abortController.signal, AbortSignal.timeout(10000)])
+          const [w, p] = await Promise.all([
+            api<WindowsResponse>(`${base}/windows`, { signal }),
+            api<PanesResponse>(`${base}/panes`, { signal }),
+          ])
+          return liveInspectorSnapshot(session, w, p)
+        }
+        let pair
+        try {
+          pair = await read()
+        } catch (error) {
+          if (
+            inputSessionRef.current === session ||
+            isAbortError(error) ||
+            gen !== inspectorGenerationRef.current ||
+            !isLikelyTransientInspectorError(error instanceof Error ? error.message : '')
+          )
+            throw error
+          pair = await read()
+        }
+        if (gen !== inspectorGenerationRef.current || reading.current?.again) return
+        if (!pair) pair = await read()
+        if (gen !== inspectorGenerationRef.current || reading.current?.again) return
+        if (!pair) {
+          inputSessionRef.current = ''
+          inputSessionRef.generation = (inputSessionRef.generation ?? 0) + 1
+          setConfirmedSession('')
+          throw new Error('Live session details unavailable. Refresh to retry.')
+        }
+        const hint = reading.current?.hint
+        if (hint && hint.capturedUs >= (pair.readStartedUs ?? 0) && !hint.matches(pair)) {
+          reading.current!.again = true
           return
         }
-        const panesResponse = await api<PanesResponse>(
-          `/api/tmux/sessions/${encodeURIComponent(session)}/panes`,
-          { signal: abortController.signal },
+        const { windows: parsedWindows, panes: parsedPanes } = pair
+        const key = tmuxInspectorQueryKey(session)
+        const confirmed = stabilizeWindows(
+          queryClient.getQueryData<TmuxInspectorSnapshot>(key)?.windows ?? [],
+          parsedWindows,
         )
-        if (gen !== inspectorGenerationRef.current) {
-          return
+        if (shouldCacheActiveInspectorSnapshot(session, confirmed, parsedPanes)) {
+          queryClient.setQueryData<TmuxInspectorSnapshot>(key, {
+            readStartedUs: pair.readStartedUs,
+            windows: confirmed,
+            panes: parsedPanes,
+          })
         }
-        const parsedWindows = Array.isArray(windowsResponse.windows)
-          ? parseSortedWindowProjections(windowsResponse.windows, session)
-          : []
-        const parsedPanes = Array.isArray(panesResponse.panes)
-          ? parseSortedPaneProjections(panesResponse.panes, session)
-          : []
-        const merged = mergeInspectorSnapshotWithPending(session, parsedWindows, parsedPanes)
+        const merged = mergeInspectorSnapshotWithPending(session, confirmed, parsedPanes)
         const stableWindows = stabilizeWindows(windowsRef.current, merged.windows)
-        queryClient.setQueryData<TmuxInspectorSnapshot>(tmuxInspectorQueryKey(session), {
-          windows: stableWindows,
-          panes: merged.panes,
-        })
         setInspectorError('')
         setWindows((prev) => (sameWindowProjection(prev, stableWindows) ? prev : stableWindows))
         setPanes((prev) => (samePaneProjection(prev, merged.panes) ? prev : merged.panes))
 
-        const windowOverride = activeWindowOverrideRef.current
-        const paneOverride = activePaneOverrideRef.current
-        const fetchedActiveWindow =
-          stableWindows.find((windowInfo) => windowInfo.active)?.index ?? null
-        const fetchedActivePane = merged.panes.find((paneInfo) => paneInfo.active)?.paneId ?? null
-
-        const keepWindowOverride =
-          windowOverride !== null &&
-          selectInFlightRef.current > 0 &&
-          fetchedActiveWindow !== windowOverride &&
-          stableWindows.some((windowInfo) => windowInfo.index === windowOverride)
-        const keepPaneOverride =
-          pendingSelectMutationKindRef.current === 'pane' &&
-          paneOverride !== null &&
-          selectInFlightRef.current > 0 &&
-          fetchedActivePane !== paneOverride &&
-          merged.panes.some((paneInfo) => paneInfo.paneId === paneOverride)
-
-        if (!keepWindowOverride) {
+        const pending = merged.panes.some((p) => isPendingSplitPaneID(p.paneId))
+        const selected = stableWindows.find((w) => w.active)
+        if (!pending) {
           setActiveWindowIndexOverride(null)
-        }
-        if (!keepPaneOverride) {
           setActivePaneIDOverride(null)
-        }
-        if (!keepWindowOverride && !keepPaneOverride) {
-          pendingSelectMutationKindRef.current = null
-          if (selectInFlightRef.current > 0) {
-            selectInFlightRef.current = 0
-          }
+          const ready =
+            selected && merged.panes.some((p) => p.windowIndex === selected.index && p.active)
+          inputSessionRef.current = ready ? session : ''
+          setConfirmedSession(inputSessionRef.current)
         }
       } catch (error) {
         if (isAbortError(error)) return
@@ -634,7 +772,7 @@ export function useInspector(options: UseInspectorOptions) {
           hasRenderableInspectorState(session, windowsRef.current, panesRef.current) &&
           !unavailable &&
           isLikelyTransientInspectorError(message)
-        if (shouldPreserveSnapshot) {
+        if (shouldPreserveSnapshot && inputSessionRef.current === session) {
           return
         }
         setInspectorError(formatInspectorErrorMessage(message))
@@ -646,12 +784,20 @@ export function useInspector(options: UseInspectorOptions) {
           inspectorLoadingRef.current = false
           setInspectorLoading(false)
         }
+        if (reading.current?.generation === gen) {
+          const again = reading.current.again
+          reading.current = null
+          if (again && gen === inspectorGenerationRef.current)
+            await refreshInspectorFnRef.current(session, { background: true, force: true })
+        }
       }
     },
     [
       abortInFlightInspectorRefresh,
       api,
+      isCurrent,
       mergeInspectorSnapshotWithPending,
+      inputSessionRef,
       queryClient,
       runtimeMetricsRef,
       setTmuxUnavailable,
@@ -678,21 +824,20 @@ export function useInspector(options: UseInspectorOptions) {
   const mutations = useInspectorMutations({
     api,
     queryClient,
+    owner,
+    isCurrent,
     tabsStateRef,
-    windows,
+    sessionsRef,
     panes,
     windowsRef,
     panesRef,
-    inspectorGenerationRef,
-    inspectorLoadingRef,
+    commandSessions,
+    restoreConfirmed,
+    beginCommand,
     activeWindowOverrideRef,
     activePaneOverrideRef,
-    selectInFlightRef,
-    pendingSelectMutationKindRef,
-    pendingKillSessionsRef,
+
     pendingCreateWindowsRef,
-    pendingCloseWindowsRef,
-    pendingClosePanesRef,
     pendingWindowPaneFloorsRef,
     pendingWindowCreateOpsRef,
     pendingPaneSplitOpsRef,
@@ -700,7 +845,6 @@ export function useInspector(options: UseInspectorOptions) {
     setSessions,
     setWindows,
     setPanes,
-    setInspectorLoading,
     setInspectorError,
     setActiveWindowIndexOverride,
     setActivePaneIDOverride,
@@ -708,7 +852,6 @@ export function useInspector(options: UseInspectorOptions) {
     refreshSessions,
     clearPendingInspectorSessionState,
     armPendingInspectorTimeout,
-    settlePendingInspectorOperation,
     rollbackPendingInspectorOperation,
     pushErrorToast,
     setConnection,
@@ -719,6 +862,10 @@ export function useInspector(options: UseInspectorOptions) {
 
   return {
     // State
+    pauseInput,
+    inputReady: !!activeSession && confirmedSession === activeSession,
+    beginCommand,
+    finishCommand: mutations.finishCommand,
     windows,
     panes,
     activeWindowIndexOverride,
@@ -731,9 +878,9 @@ export function useInspector(options: UseInspectorOptions) {
     renamePaneValue: rename.renamePaneValue,
     // Refs (needed by other hooks)
     pendingCreateSessionsRef,
-    pendingKillSessionsRef,
     // Actions
     refreshInspector,
+    refreshLiveInspector: refreshInspectorViaRef,
     reorderWindows: mutations.reorderWindows,
     selectWindow: mutations.selectWindow,
     selectPane: mutations.selectPane,

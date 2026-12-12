@@ -1,6 +1,6 @@
-import { useCallback } from 'react'
+import { useCallback, useRef } from 'react'
 import type { QueryClient } from '@tanstack/react-query'
-import type { ConnectionState, PaneInfo, Session, WindowInfo } from '@/types'
+import type { ConnectionState, PaneInfo, Session, SessionsResponse, WindowInfo } from '@/types'
 import type {
   ApiFunction,
   DispatchTabs,
@@ -9,29 +9,24 @@ import type {
 } from './tmuxTypes'
 import { tmuxInspectorQueryKey } from '@/lib/tmuxQueryCache'
 import { moveSidebarItem } from '@/lib/sessionSidebarOrder'
-import { createTmuxOperationId } from '@/lib/tmuxOperationId'
+import { createTmuxOperationId, isLocalTmuxOperation } from '@/lib/tmuxOperationId'
 import { deriveTmuxCloseTransition } from '@/lib/tmuxCloseTransition'
 import {
-  addPendingPaneClose,
-  addPendingWindowClose,
   addPendingWindowCreate,
   buildPendingSplitPaneID,
-  clearPendingWindowPaneFloor,
   isPendingSplitPaneID,
-  removePendingPaneClose,
-  removePendingWindowClose,
-  removePendingWindowCreate,
   setPendingWindowPaneFloor,
 } from '@/lib/tmuxInspectorOptimistic'
 
 // Window creation and pane splitting run the same optimistic protocol: record
-// the operation, arm a timeout, mark convergence, settle once both the HTTP
-// reply and the correlated event have landed, or roll back.
+// a provisional target, wait for the HTTP response and confirm through live
+// reads. A correlated event supplies an optional ID hint.
 export type PendingInspectorOperation = {
+  owner: object
   operationId: string
   sessionName: string
   windowIndex: number
-  eventSeen: boolean
+  createdId?: string
   converged: boolean
   timeoutId: number | null
 }
@@ -58,23 +53,21 @@ const paneSplitOperation: InspectorOperationDescriptor = {
 }
 
 type UseInspectorMutationsOptions = {
+  owner: object
+  isCurrent: (target: string) => boolean
   api: ApiFunction
   queryClient: QueryClient
   tabsStateRef: TabsStateRef
-  windows: Array<WindowInfo>
+  sessionsRef: React.MutableRefObject<Array<Session>>
   panes: Array<PaneInfo>
   windowsRef: React.MutableRefObject<Array<WindowInfo>>
   panesRef: React.MutableRefObject<Array<PaneInfo>>
-  inspectorGenerationRef: React.MutableRefObject<number>
-  inspectorLoadingRef: React.MutableRefObject<boolean>
+  commandSessions: React.MutableRefObject<Map<string, string>>
+  restoreConfirmed: (session: string) => void
+  beginCommand: (session: string, operationId: string, replaceSelection?: boolean) => boolean
   activeWindowOverrideRef: React.MutableRefObject<number | null>
   activePaneOverrideRef: React.MutableRefObject<string | null>
-  selectInFlightRef: React.MutableRefObject<number>
-  pendingSelectMutationKindRef: React.MutableRefObject<'window' | 'pane' | null>
-  pendingKillSessionsRef: React.MutableRefObject<Set<string>>
   pendingCreateWindowsRef: React.MutableRefObject<Map<string, Set<number>>>
-  pendingCloseWindowsRef: React.MutableRefObject<Map<string, Set<number>>>
-  pendingClosePanesRef: React.MutableRefObject<Map<string, Set<string>>>
   pendingWindowPaneFloorsRef: React.MutableRefObject<Map<string, Map<number, number>>>
   pendingWindowCreateOpsRef: React.MutableRefObject<Map<string, PendingInspectorOperation>>
   pendingPaneSplitOpsRef: React.MutableRefObject<Map<string, PendingInspectorOperation>>
@@ -84,7 +77,6 @@ type UseInspectorMutationsOptions = {
   setSessions: React.Dispatch<React.SetStateAction<Array<Session>>>
   setWindows: React.Dispatch<React.SetStateAction<Array<WindowInfo>>>
   setPanes: React.Dispatch<React.SetStateAction<Array<PaneInfo>>>
-  setInspectorLoading: React.Dispatch<React.SetStateAction<boolean>>
   setInspectorError: React.Dispatch<React.SetStateAction<string>>
   setActiveWindowIndexOverride: React.Dispatch<React.SetStateAction<number | null>>
   setActivePaneIDOverride: React.Dispatch<React.SetStateAction<string | null>>
@@ -92,15 +84,11 @@ type UseInspectorMutationsOptions = {
     target: string,
     params?: { background?: boolean; force?: boolean },
   ) => Promise<void>
-  refreshSessions: () => Promise<void>
+  refreshSessions: (onLive?: (data: SessionsResponse) => void) => Promise<void>
   clearPendingInspectorSessionState: (session: string) => void
   armPendingInspectorTimeout: (
     operations: Map<string, PendingInspectorOperation>,
     descriptor: InspectorOperationDescriptor,
-    operationId: string,
-  ) => void
-  settlePendingInspectorOperation: (
-    operations: Map<string, PendingInspectorOperation>,
     operationId: string,
   ) => void
   rollbackPendingInspectorOperation: (
@@ -120,21 +108,20 @@ export function useInspectorMutations(options: UseInspectorMutationsOptions) {
   const {
     api,
     queryClient,
+    owner,
+    isCurrent,
     tabsStateRef,
-    windows,
+    sessionsRef,
     panes,
     windowsRef,
     panesRef,
-    inspectorGenerationRef,
-    inspectorLoadingRef,
+    commandSessions,
+    restoreConfirmed,
+    beginCommand,
     activeWindowOverrideRef,
     activePaneOverrideRef,
-    selectInFlightRef,
-    pendingSelectMutationKindRef,
-    pendingKillSessionsRef,
+
     pendingCreateWindowsRef,
-    pendingCloseWindowsRef,
-    pendingClosePanesRef,
     pendingWindowPaneFloorsRef,
     pendingWindowCreateOpsRef,
     pendingPaneSplitOpsRef,
@@ -142,7 +129,6 @@ export function useInspectorMutations(options: UseInspectorMutationsOptions) {
     setSessions,
     setWindows,
     setPanes,
-    setInspectorLoading,
     setInspectorError,
     setActiveWindowIndexOverride,
     setActivePaneIDOverride,
@@ -150,7 +136,6 @@ export function useInspectorMutations(options: UseInspectorMutationsOptions) {
     refreshSessions,
     clearPendingInspectorSessionState,
     armPendingInspectorTimeout,
-    settlePendingInspectorOperation,
     rollbackPendingInspectorOperation,
     pushErrorToast,
     setConnection,
@@ -185,147 +170,130 @@ export function useInspectorMutations(options: UseInspectorMutationsOptions) {
       setInspectorError('')
       void api<void>(`/api/tmux/sessions/${encodeURIComponent(active)}/windows/order`, {
         method: 'PATCH',
-        body: JSON.stringify({ windowIds: nextOrder }),
+        signal: AbortSignal.timeout(10_000),
+        body: JSON.stringify({
+          windowIds: nextOrder,
+          sessionIdentity: orderedWindows[0].sessionIdentity,
+        }),
       })
         .then(() => {
           void refreshInspector(active, { background: true })
         })
         .catch((error) => {
           const msg = error instanceof Error ? error.message : 'failed to reorder windows'
-          setInspectorError(msg)
+          if (isCurrent(active)) setInspectorError(msg)
           pushErrorToast('Reorder Windows', msg)
           void refreshInspector(active, { background: true })
         })
     },
-    [api, pushErrorToast, refreshInspector, setInspectorError, tabsStateRef, windowsRef],
+    [isCurrent, api, pushErrorToast, refreshInspector, setInspectorError, tabsStateRef, windowsRef],
   )
 
-  const selectWindow = useCallback(
-    (windowIndex: number) => {
-      const active = tabsStateRef.current.activeSession
-      if (!active) return
-      if (activeWindowOverrideRef.current === windowIndex) return
+  // A fresh read starts only after the last command in a burst. Never
+  // replay user input or retry the mutation when its response is missing.
+  const finishCommand = useCallback(
+    async (session: string, operationId: string) => {
+      if (commandSessions.current.get(session) !== operationId) return
+      commandSessions.current.delete(session)
+      return refreshInspectorFnRef.current(session, { background: true, force: true })
+    },
+    [commandSessions, refreshInspectorFnRef],
+  )
+
+  type Selection = { target: WindowInfo; paneID?: string }
+  type Queue = { latest: Selection | null; id: string; confirming: boolean }
+  const selections = useRef(new Map<string, Queue>())
+  const select = useCallback(
+    async (target: WindowInfo, paneID?: string) => {
+      const { session, sessionIdentity, tmuxWindowId, index } = target
+      if (
+        !isCurrent(session) ||
+        !sessionIdentity ||
+        !tmuxWindowId ||
+        (paneID && isPendingSplitPaneID(paneID))
+      )
+        return
+      const previous = selections.current.get(sessionIdentity)
+      const queued = previous && commandSessions.current.get(session) === previous.id
+      const id = createTmuxOperationId('selection')
+      if (!queued && !beginCommand(session, id, previous?.confirming)) return
       setInspectorError('')
-      // Bump generation to invalidate any in-flight refreshInspector that
-      // might carry stale data from before the user's click.
-      inspectorGenerationRef.current += 1
-      // If a foreground refresh was in-flight, its finally block will skip
-      // the loading clear (gen mismatch).  Reset loading here to prevent
-      // the WindowStrip from being stuck on skeleton loaders.
-      if (inspectorLoadingRef.current) {
-        inspectorLoadingRef.current = false
-        setInspectorLoading(false)
+      setActiveWindowIndexOverride(index)
+      const inWindow = panes.filter((p) => p.windowIndex === index)
+      setActivePaneIDOverride(
+        paneID ?? inWindow.find((p) => p.active)?.paneId ?? inWindow.at(0)?.paneId ?? null,
+      )
+      const intent = { target, paneID }
+      if (queued) {
+        previous.latest = intent
+        return
       }
-      pendingSelectMutationKindRef.current = 'window'
-      selectInFlightRef.current += 1
-      setActiveWindowIndexOverride(windowIndex)
-      const preferredPaneID =
-        panes.find((p) => p.windowIndex === windowIndex && p.active)?.paneId ??
-        panes.find((p) => p.windowIndex === windowIndex)?.paneId ??
-        null
-      setActivePaneIDOverride(preferredPaneID)
-      setWindows((prev) => prev.map((w) => ({ ...w, active: w.index === windowIndex })))
-      if (preferredPaneID !== null)
-        setPanes((prev) => prev.map((p) => ({ ...p, active: p.paneId === preferredPaneID })))
-      const gen = selectInFlightRef.current
-      void api<void>(`/api/tmux/sessions/${encodeURIComponent(active)}/select-window`, {
-        method: 'POST',
-        body: JSON.stringify({ index: windowIndex }),
-      })
-        .then(() => {
-          // Prompt refresh so the override is confirmed without waiting for
-          // the next watchtower event.  selectInFlightRef stays > 0 until
-          // refreshInspector sees the server has caught up.
-          void refreshInspector(active, { background: true })
-        })
-        .catch((error) => {
-          if (selectInFlightRef.current === gen) selectInFlightRef.current = 0
-          pendingSelectMutationKindRef.current = null
-          const msg = error instanceof Error ? error.message : 'failed to switch window'
-          setInspectorError(msg)
-          pushErrorToast('Switch Window', msg)
-          setActiveWindowIndexOverride(null)
-          setActivePaneIDOverride(null)
-          void refreshInspector(active, { background: true })
-        })
+      const queue: Queue = { latest: intent, id, confirming: false }
+      selections.current.set(sessionIdentity, queue)
+      try {
+        while (queue.latest && commandSessions.current.get(session) === id) {
+          const next: Selection = queue.latest
+          queue.latest = null
+          const isPane = !!next.paneID
+          const action = isPane ? 'select-pane' : 'select-window'
+          const operationId = createTmuxOperationId(action)
+          const body = isPane
+            ? {
+                paneId: next.paneID,
+                operationId,
+                tmuxWindowId: next.target.tmuxWindowId,
+                sessionIdentity,
+              }
+            : { tmuxWindowId: next.target.tmuxWindowId, sessionIdentity, operationId }
+          try {
+            await api<void>(`/api/tmux/sessions/${encodeURIComponent(session)}/${action}`, {
+              method: 'POST',
+              signal: AbortSignal.timeout(10_000),
+              body: JSON.stringify(body),
+            })
+          } catch (error) {
+            if (queue.latest || !isCurrent(session) || commandSessions.current.get(session) !== id)
+              continue
+            const msg = error instanceof Error ? error.message : 'Failed to switch target'
+            setInspectorError(msg)
+            pushErrorToast(isPane ? 'Switch Pane' : 'Switch Window', msg)
+            setActiveWindowIndexOverride(null)
+            setActivePaneIDOverride(null)
+          }
+        }
+      } finally {
+        queue.confirming = true
+        await finishCommand(session, id)
+        if (selections.current.get(sessionIdentity) === queue)
+          selections.current.delete(sessionIdentity)
+      }
     },
     [
-      activeWindowOverrideRef,
       api,
-      inspectorGenerationRef,
-      inspectorLoadingRef,
+      beginCommand,
+      finishCommand,
+      isCurrent,
+      commandSessions,
       panes,
-      pendingSelectMutationKindRef,
       pushErrorToast,
-      refreshInspector,
-      selectInFlightRef,
       setActivePaneIDOverride,
       setActiveWindowIndexOverride,
       setInspectorError,
-      setInspectorLoading,
-      setPanes,
-      setWindows,
-      tabsStateRef,
     ],
   )
-
+  const selectWindow = useCallback(
+    (target: WindowInfo) => {
+      void select(target)
+    },
+    [select],
+  )
   const selectPane = useCallback(
     (paneID: string) => {
-      const active = tabsStateRef.current.activeSession
-      if (!active || !paneID.trim()) return
-      if (isPendingSplitPaneID(paneID)) return
-      if (activePaneOverrideRef.current === paneID) return
-      const paneInfo = panes.find((p) => p.paneId === paneID)
-      setInspectorError('')
-      inspectorGenerationRef.current += 1
-      if (inspectorLoadingRef.current) {
-        inspectorLoadingRef.current = false
-        setInspectorLoading(false)
-      }
-      pendingSelectMutationKindRef.current = 'pane'
-      selectInFlightRef.current += 1
-      setActivePaneIDOverride(paneID)
-      if (paneInfo) setActiveWindowIndexOverride(paneInfo.windowIndex)
-      setPanes((prev) => prev.map((p) => ({ ...p, active: p.paneId === paneID })))
-      if (paneInfo)
-        setWindows((prev) => prev.map((w) => ({ ...w, active: w.index === paneInfo.windowIndex })))
-      const gen = selectInFlightRef.current
-      void api<void>(`/api/tmux/sessions/${encodeURIComponent(active)}/select-pane`, {
-        method: 'POST',
-        body: JSON.stringify({ paneId: paneID }),
-      })
-        .then(() => {
-          void refreshInspector(active, { background: true })
-        })
-        .catch((error) => {
-          if (selectInFlightRef.current === gen) selectInFlightRef.current = 0
-          pendingSelectMutationKindRef.current = null
-          const msg = error instanceof Error ? error.message : 'failed to switch pane'
-          setInspectorError(msg)
-          pushErrorToast('Switch Pane', msg)
-          setActiveWindowIndexOverride(null)
-          setActivePaneIDOverride(null)
-          void refreshInspector(active, { background: true })
-        })
+      const pane = panesRef.current.find((p) => p.paneId === paneID)
+      const target = windowsRef.current.find((w) => w.index === pane?.windowIndex)
+      if (target) void select(target, paneID)
     },
-    [
-      activePaneOverrideRef,
-      api,
-      inspectorGenerationRef,
-      inspectorLoadingRef,
-      panes,
-      pendingSelectMutationKindRef,
-      pushErrorToast,
-      refreshInspector,
-      selectInFlightRef,
-      setActivePaneIDOverride,
-      setActiveWindowIndexOverride,
-      setInspectorError,
-      setInspectorLoading,
-      setPanes,
-      setWindows,
-      tabsStateRef,
-    ],
+    [panesRef, select, windowsRef],
   )
 
   const createWindow = useCallback(async () => {
@@ -340,15 +308,16 @@ export function useInspectorMutations(options: UseInspectorMutationsOptions) {
       }, -1) + 1
     const pendingPaneID = buildPendingSplitPaneID(active, nextIdx, 0)
     const operationId = createTmuxOperationId('window-create')
+    if (!beginCommand(active, operationId)) return
 
-    removePendingWindowClose(pendingCloseWindowsRef.current, active, nextIdx)
     addPendingWindowCreate(pendingCreateWindowsRef.current, active, nextIdx)
     setPendingWindowPaneFloor(pendingWindowPaneFloorsRef.current, active, nextIdx, 1)
     pendingWindowCreateOpsRef.current.set(operationId, {
       operationId,
       sessionName: active,
+      owner,
       windowIndex: nextIdx,
-      eventSeen: false,
+
       converged: false,
       timeoutId: null,
     })
@@ -381,9 +350,7 @@ export function useInspectorMutations(options: UseInspectorMutationsOptions) {
       },
     ])
     setPanes((prev) => [
-      ...prev
-        .filter((paneInfo) => paneInfo.paneId !== pendingPaneID)
-        .map((paneInfo) => ({ ...paneInfo, active: false })),
+      ...prev.filter((paneInfo) => paneInfo.paneId !== pendingPaneID),
       {
         session: active,
         windowIndex: nextIdx,
@@ -401,14 +368,16 @@ export function useInspectorMutations(options: UseInspectorMutationsOptions) {
     try {
       await api<void>(`/api/tmux/sessions/${encodeURIComponent(active)}/new-window`, {
         method: 'POST',
-        body: JSON.stringify({ operationId }),
+        signal: AbortSignal.timeout(10_000),
+        body: JSON.stringify({ operationId, sessionIdentity: currentWindows[0]?.sessionIdentity }),
       })
       armPendingInspectorTimeout(
         pendingWindowCreateOpsRef.current,
         windowCreateOperation,
         operationId,
       )
-      settlePendingInspectorOperation(pendingWindowCreateOpsRef.current, operationId)
+      void refreshSessions()
+      await finishCommand(active, operationId)
     } catch (error) {
       const message = error instanceof Error ? error.message : 'failed to create window'
       rollbackPendingInspectorOperation(
@@ -420,8 +389,8 @@ export function useInspectorMutations(options: UseInspectorMutationsOptions) {
     }
   }, [
     api,
+    owner,
     armPendingInspectorTimeout,
-    pendingCloseWindowsRef,
     pendingCreateWindowsRef,
     pendingWindowCreateOpsRef,
     pendingWindowPaneFloorsRef,
@@ -431,7 +400,9 @@ export function useInspectorMutations(options: UseInspectorMutationsOptions) {
     setInspectorError,
     setPanes,
     setSessions,
-    settlePendingInspectorOperation,
+    beginCommand,
+    finishCommand,
+    refreshSessions,
     setWindows,
     tabsStateRef,
     windowsRef,
@@ -439,29 +410,28 @@ export function useInspectorMutations(options: UseInspectorMutationsOptions) {
 
   const finalizeEndedSession = useCallback(
     (session: string, reason: string) => {
-      pendingKillSessionsRef.current.add(session)
       clearPendingInspectorSessionState(session)
       queryClient.removeQueries({ queryKey: tmuxInspectorQueryKey(session), exact: true })
       setSessions((prev) => prev.filter((item) => item.name !== session))
-      setWindows([])
-      setPanes([])
-      setActiveWindowIndexOverride(null)
-      setActivePaneIDOverride(null)
+      if (isCurrent(session)) {
+        setWindows([])
+        setPanes([])
+        setActiveWindowIndexOverride(null)
+        setActivePaneIDOverride(null)
+      }
       // Reached after an await, so the session that ended may no longer be the
       // active one — name it explicitly instead of tearing down whatever is.
       closeCurrentSocket(reason, session)
       resetTerminal(session)
       dispatchTabs({ type: 'close', session })
       setConnection('disconnected', reason, session)
-      void refreshSessions()
     },
     [
+      isCurrent,
       clearPendingInspectorSessionState,
       closeCurrentSocket,
       dispatchTabs,
-      pendingKillSessionsRef,
       queryClient,
-      refreshSessions,
       resetTerminal,
       setActivePaneIDOverride,
       setActiveWindowIndexOverride,
@@ -472,214 +442,122 @@ export function useInspectorMutations(options: UseInspectorMutationsOptions) {
     ],
   )
 
-  const closeWindow = useCallback(
-    (windowIndex: number) => {
-      const active = tabsStateRef.current.activeSession
-      if (!active) return
-      const currentWindows = windowsRef.current.filter(
-        (windowInfo) => windowInfo.session === active,
+  const closing = useRef(new Set<string>())
+  const closeTarget = useCallback(
+    async (windowInfo: WindowInfo, paneID?: string) => {
+      const { session, sessionIdentity, tmuxWindowId, index } = windowInfo
+      if (
+        !isCurrent(session) ||
+        !sessionIdentity ||
+        !tmuxWindowId ||
+        (paneID && isPendingSplitPaneID(paneID))
       )
-      const currentPanes = panesRef.current.filter((paneInfo) => paneInfo.session === active)
-      const changedAt = new Date().toISOString()
+        return
+      const key = `${sessionIdentity}:${paneID ?? tmuxWindowId}`
+      if (closing.current.has(key)) return
       const transition = deriveTmuxCloseTransition(
-        currentWindows,
-        currentPanes,
+        windowsRef.current,
+        panesRef.current,
         activeWindowOverrideRef.current,
         activePaneOverrideRef.current,
-        { type: 'window', windowIndex },
+        paneID ? { type: 'pane', paneID } : { type: 'window', windowIndex: index },
       )
       if (!transition.removed) return
-
-      const killWindow = () => {
-        return api<void>(`/api/tmux/sessions/${encodeURIComponent(active)}/kill-window`, {
-          method: 'POST',
-          body: JSON.stringify({ index: windowIndex }),
-        })
-      }
-
-      const refreshAfterFailure = () => {
-        void refreshInspector(active, { background: true })
-        void refreshSessions()
-      }
-
-      const handleLastWindowCloseError = (error: unknown) => {
-        const msg = error instanceof Error ? error.message : 'failed to close window'
-        setInspectorError(msg)
-        pushErrorToast('Kill Window', msg)
-        refreshAfterFailure()
-      }
-
+      const action = paneID ? 'kill-pane' : 'kill-window'
+      const operationId = createTmuxOperationId(action)
+      if (!beginCommand(session, operationId)) return
+      closing.current.add(key)
+      const user = sessionsRef.current.find((s) => s.name === session)?.user ?? ''
       setInspectorError('')
-      if (transition.sessionEnded) {
-        void killWindow()
-          .then(() => finalizeEndedSession(active, 'last window closed'))
-          .catch(handleLastWindowCloseError)
-        return
+      if (!transition.sessionEnded) {
+        setWindows(transition.windows)
+        setPanes(transition.panes)
+        setActiveWindowIndexOverride(transition.activeWindowIndex)
+        setActivePaneIDOverride(transition.activePaneID)
       }
-      removePendingWindowCreate(pendingCreateWindowsRef.current, active, windowIndex)
-      addPendingWindowClose(pendingCloseWindowsRef.current, active, windowIndex)
-      clearPendingWindowPaneFloor(pendingWindowPaneFloorsRef.current, active, windowIndex)
-      setSessions((prev) =>
-        prev.map((item) =>
-          item.name === active
-            ? {
-                ...item,
-                windows: Math.max(0, item.windows - 1),
-                panes: Math.max(0, item.panes - Math.max(1, transition.removedPaneCount)),
-                activityAt: changedAt,
-              }
-            : item,
-        ),
-      )
-      setWindows(transition.windows)
-      setPanes(transition.panes)
-      setActiveWindowIndexOverride(transition.activeWindowIndex)
-      setActivePaneIDOverride(transition.activePaneID)
-      void killWindow()
-        .then(() => {
-          removePendingWindowClose(pendingCloseWindowsRef.current, active, windowIndex)
-          void refreshInspector(active, { background: true })
-          void refreshSessions()
+      try {
+        await api<void>(`/api/tmux/sessions/${encodeURIComponent(session)}/${action}`, {
+          method: 'POST',
+          signal: AbortSignal.timeout(10_000),
+          body: JSON.stringify({
+            paneId: paneID,
+            tmuxWindowId,
+            sessionIdentity,
+            operationId,
+          }),
         })
-        .catch((error) => {
-          removePendingWindowClose(pendingCloseWindowsRef.current, active, windowIndex)
-          const msg = error instanceof Error ? error.message : 'failed to close window'
-          setInspectorError(msg)
-          pushErrorToast('Kill Window', msg)
-          void refreshInspector(active, { background: true })
-          void refreshSessions()
+        if (commandSessions.current.get(session) !== operationId) return
+        queryClient.removeQueries({ queryKey: tmuxInspectorQueryKey(session), exact: true })
+        let confirmed = false
+        let surviving = false
+        await refreshSessions((data) => {
+          if (commandSessions.current.get(session) !== operationId) return
+          const live = data.sessions.find((s) => s.name === session)
+          if (live?.degraded || data.unavailableUsers?.includes(user)) return
+          confirmed = true
+          if (live) {
+            surviving = live.sessionIdentity === sessionIdentity
+          } else {
+            finalizeEndedSession(session, paneID ? 'last pane closed' : 'last window closed')
+          }
         })
+        if (
+          !confirmed &&
+          isCurrent(session) &&
+          commandSessions.current.get(session) === operationId
+        )
+          setInspectorError('Session status unknown. Refresh to retry.')
+        if (surviving) await finishCommand(session, operationId)
+      } catch (error) {
+        if (commandSessions.current.get(session) !== operationId) return
+        restoreConfirmed(session)
+        const message = error instanceof Error ? error.message : 'Close failed'
+        if (isCurrent(session)) setInspectorError(message)
+        pushErrorToast(paneID ? 'Kill Pane' : 'Kill Window', message)
+        void refreshSessions()
+        void finishCommand(session, operationId)
+      } finally {
+        if (commandSessions.current.get(session) === operationId)
+          commandSessions.current.delete(session)
+        closing.current.delete(key)
+      }
     },
     [
       activePaneOverrideRef,
       activeWindowOverrideRef,
       api,
       finalizeEndedSession,
+      queryClient,
+      restoreConfirmed,
+      beginCommand,
+      finishCommand,
+      commandSessions,
+      isCurrent,
       panesRef,
-      pendingCloseWindowsRef,
-      pendingCreateWindowsRef,
-      pendingWindowPaneFloorsRef,
       pushErrorToast,
-      refreshInspector,
       refreshSessions,
+      sessionsRef,
       setActivePaneIDOverride,
       setActiveWindowIndexOverride,
       setInspectorError,
       setPanes,
-      setSessions,
       setWindows,
-      tabsStateRef,
       windowsRef,
     ],
   )
-
-  const closePane = useCallback(
-    (paneID: string) => {
-      const active = tabsStateRef.current.activeSession
-      if (!active || !paneID.trim()) return
-      if (isPendingSplitPaneID(paneID)) return
-      const changedAt = new Date().toISOString()
-      addPendingPaneClose(pendingClosePanesRef.current, active, paneID)
-      const transition = deriveTmuxCloseTransition(
-        windows,
-        panes,
-        activeWindowOverrideRef.current,
-        activePaneOverrideRef.current,
-        { type: 'pane', paneID },
-      )
-      if (!transition.removed) {
-        removePendingPaneClose(pendingClosePanesRef.current, active, paneID)
-        return
-      }
-      const removedWindowIndex = transition.removedWindowIndex
-      if (removedWindowIndex !== null) {
-        removePendingWindowCreate(pendingCreateWindowsRef.current, active, removedWindowIndex)
-        addPendingWindowClose(pendingCloseWindowsRef.current, active, removedWindowIndex)
-        clearPendingWindowPaneFloor(pendingWindowPaneFloorsRef.current, active, removedWindowIndex)
-      }
-      setInspectorError('')
-      const killPane = () =>
-        api<void>(`/api/tmux/sessions/${encodeURIComponent(active)}/kill-pane`, {
-          method: 'POST',
-          body: JSON.stringify({ paneId: paneID }),
-        })
-
-      if (transition.sessionEnded) {
-        void killPane()
-          .then(() => finalizeEndedSession(active, 'last pane closed'))
-          .catch((error) => {
-            removePendingPaneClose(pendingClosePanesRef.current, active, paneID)
-            if (removedWindowIndex !== null) {
-              removePendingWindowClose(pendingCloseWindowsRef.current, active, removedWindowIndex)
-            }
-            const msg = error instanceof Error ? error.message : 'failed to close pane'
-            setInspectorError(msg)
-            pushErrorToast('Kill Pane', msg)
-            void refreshInspector(active, { background: true })
-            void refreshSessions()
-          })
-        return
-      }
-
-      setSessions((prev) =>
-        prev.map((item) =>
-          item.name === active
-            ? {
-                ...item,
-                panes: Math.max(0, item.panes - 1),
-                windows: removedWindowIndex !== null ? Math.max(0, item.windows - 1) : item.windows,
-                activityAt: changedAt,
-              }
-            : item,
-        ),
-      )
-      setWindows(transition.windows)
-      setPanes(transition.panes)
-      setActiveWindowIndexOverride(transition.activeWindowIndex)
-      setActivePaneIDOverride(transition.activePaneID)
-      void killPane()
-        .then(() => {
-          removePendingPaneClose(pendingClosePanesRef.current, active, paneID)
-          if (removedWindowIndex !== null) {
-            removePendingWindowClose(pendingCloseWindowsRef.current, active, removedWindowIndex)
-          }
-          void refreshInspector(active, { background: true })
-          void refreshSessions()
-        })
-        .catch((error) => {
-          removePendingPaneClose(pendingClosePanesRef.current, active, paneID)
-          if (removedWindowIndex !== null) {
-            removePendingWindowClose(pendingCloseWindowsRef.current, active, removedWindowIndex)
-          }
-          const msg = error instanceof Error ? error.message : 'failed to close pane'
-          setInspectorError(msg)
-          pushErrorToast('Kill Pane', msg)
-          void refreshInspector(active, { background: true })
-          void refreshSessions()
-        })
+  const closeWindow = useCallback(
+    (w: WindowInfo) => {
+      void closeTarget(w)
     },
-    [
-      activePaneOverrideRef,
-      activeWindowOverrideRef,
-      api,
-      finalizeEndedSession,
-      panes,
-      pendingClosePanesRef,
-      pendingCloseWindowsRef,
-      pendingCreateWindowsRef,
-      pendingWindowPaneFloorsRef,
-      pushErrorToast,
-      refreshInspector,
-      refreshSessions,
-      setActivePaneIDOverride,
-      setActiveWindowIndexOverride,
-      setInspectorError,
-      setPanes,
-      setSessions,
-      setWindows,
-      tabsStateRef,
-      windows,
-    ],
+    [closeTarget],
+  )
+  const closePane = useCallback(
+    (id: string) => {
+      const pane = panesRef.current.find((p) => p.paneId === id)
+      const parent = windowsRef.current.find((w) => w.index === pane?.windowIndex)
+      if (parent) void closeTarget(parent, id)
+    },
+    [closeTarget, panesRef, windowsRef],
   )
 
   const splitPane = useCallback(
@@ -719,6 +597,7 @@ export function useInspectorMutations(options: UseInspectorMutationsOptions) {
           inWin.length) + 1
       const pendingPaneID = buildPendingSplitPaneID(active, target.windowIndex, inWin.length)
       const operationId = createTmuxOperationId('pane-split')
+      if (isPendingSplitPaneID(targetID) || !beginCommand(active, operationId)) return
       setPendingWindowPaneFloor(
         pendingWindowPaneFloorsRef.current,
         active,
@@ -728,8 +607,9 @@ export function useInspectorMutations(options: UseInspectorMutationsOptions) {
       pendingPaneSplitOpsRef.current.set(operationId, {
         operationId,
         sessionName: active,
+        owner,
         windowIndex: target.windowIndex,
-        eventSeen: false,
+
         converged: false,
         timeoutId: null,
       })
@@ -758,7 +638,9 @@ export function useInspectorMutations(options: UseInspectorMutationsOptions) {
           inWindow.reduce((highest, paneInfo) => Math.max(highest, paneInfo.paneIndex), -1) + 1
         const withoutPending = prev.filter((paneInfo) => paneInfo.paneId !== pendingPaneID)
         return [
-          ...withoutPending.map((p) => ({ ...p, active: false })),
+          ...withoutPending.map((p) =>
+            p.windowIndex === target.windowIndex ? { ...p, active: false } : p,
+          ),
           {
             session: active,
             windowIndex: target.windowIndex,
@@ -776,10 +658,18 @@ export function useInspectorMutations(options: UseInspectorMutationsOptions) {
       try {
         await api<void>(`/api/tmux/sessions/${encodeURIComponent(active)}/split-pane`, {
           method: 'POST',
-          body: JSON.stringify({ paneId: targetID, direction, operationId }),
+          signal: AbortSignal.timeout(10_000),
+          body: JSON.stringify({
+            paneId: targetID,
+            tmuxWindowId: target.tmuxWindowId,
+            sessionIdentity: target.sessionIdentity,
+            direction,
+            operationId,
+          }),
         })
         armPendingInspectorTimeout(pendingPaneSplitOpsRef.current, paneSplitOperation, operationId)
-        settlePendingInspectorOperation(pendingPaneSplitOpsRef.current, operationId)
+        void refreshSessions()
+        await finishCommand(active, operationId)
       } catch (error) {
         const message = error instanceof Error ? error.message : 'failed to split pane'
         rollbackPendingInspectorOperation(
@@ -794,6 +684,7 @@ export function useInspectorMutations(options: UseInspectorMutationsOptions) {
       activePaneOverrideRef,
       activeWindowOverrideRef,
       api,
+      owner,
       armPendingInspectorTimeout,
       panesRef,
       pendingPaneSplitOpsRef,
@@ -805,7 +696,9 @@ export function useInspectorMutations(options: UseInspectorMutationsOptions) {
       setInspectorError,
       setPanes,
       setSessions,
-      settlePendingInspectorOperation,
+      beginCommand,
+      finishCommand,
+      refreshSessions,
       setWindows,
       tabsStateRef,
       windowsRef,
@@ -814,55 +707,19 @@ export function useInspectorMutations(options: UseInspectorMutationsOptions) {
 
   const handleTmuxInspectorEvent = useCallback(
     (payload: TmuxInspectorUpdatedPayload | undefined) => {
-      const operationId = payload?.operationId?.trim() ?? ''
-      const action = payload?.action?.trim().toLowerCase() ?? ''
-      const session = payload?.session?.trim() ?? ''
-      if (operationId === '') {
-        return false
+      const id = payload?.operationId
+      if (!id || !isLocalTmuxOperation(id)) return false
+      const op = pendingWindowCreateOpsRef.current.get(id) ?? pendingPaneSplitOpsRef.current.get(id)
+      if (op && payload?.session === op.sessionName) {
+        op.createdId = payload.createdId ?? payload.paneId
       }
-
-      if (action === 'new-window') {
-        const operation = pendingWindowCreateOpsRef.current.get(operationId)
-        if (!operation) {
-          return false
-        }
-        operation.eventSeen = true
-        void refreshInspectorFnRef.current(session || operation.sessionName, {
-          background: true,
-          force: true,
-        })
-        void refreshSessions()
-        settlePendingInspectorOperation(pendingWindowCreateOpsRef.current, operationId)
-        return true
-      }
-
-      if (action === 'split-pane') {
-        const operation = pendingPaneSplitOpsRef.current.get(operationId)
-        if (!operation) {
-          return false
-        }
-        operation.eventSeen = true
-        void refreshInspectorFnRef.current(session || operation.sessionName, {
-          background: true,
-          force: true,
-        })
-        void refreshSessions()
-        settlePendingInspectorOperation(pendingPaneSplitOpsRef.current, operationId)
-        return true
-      }
-
-      return false
+      return true
     },
-    [
-      pendingPaneSplitOpsRef,
-      pendingWindowCreateOpsRef,
-      refreshInspectorFnRef,
-      refreshSessions,
-      settlePendingInspectorOperation,
-    ],
+    [pendingWindowCreateOpsRef, pendingPaneSplitOpsRef],
   )
 
   return {
+    finishCommand,
     reorderWindows,
     selectWindow,
     selectPane,

@@ -186,13 +186,22 @@ func (h *Handler) launchTmuxLauncher(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cwd, err := h.resolveTmuxLauncherCwd(ctx, session, launcher)
+	var req sessionTargetRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)
+		return
+	}
+	svc, target, ok := h.resolveSessionTarget(ctx, w, session, req.SessionIdentity)
+	if !ok {
+		return
+	}
+	cwd, err := h.resolveTmuxLauncherCwd(ctx, target, launcher)
 	if err != nil {
 		if errors.Is(err, errInvalidTmuxLauncherCwdMode) {
 			writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), nil)
 			return
 		}
-		writeTmuxError(w, err)
+		writeWindowTargetError(w, err)
 		return
 	}
 
@@ -201,15 +210,14 @@ func (h *Handler) launchTmuxLauncher(w http.ResponseWriter, r *http.Request) {
 		windowName = launcher.Name
 	}
 
-	svc := h.tmuxForSession(ctx, session)
-	createdWindow, err := svc.NewWindowWithOptions(ctx, session, windowName, cwd)
+	createdWindow, err := svc.NewWindowWithOptions(ctx, target, windowName, cwd)
 	if err != nil {
-		writeTmuxError(w, err)
+		writeWindowTargetError(w, err)
 		return
 	}
 	if strings.TrimSpace(launcherCommand) != "" {
-		if err := svc.SendKeys(ctx, createdWindow.PaneID, launcherCommand, true); err != nil {
-			writeTmuxError(w, err)
+		if err := svc.SendKeys(ctx, createdWindow.Pane(), launcherCommand, true); err != nil {
+			writeWindowTargetError(w, err)
 			return
 		}
 	}
@@ -241,12 +249,12 @@ func (h *Handler) launchTmuxLauncher(w http.ResponseWriter, r *http.Request) {
 
 	h.emit(events.TypeTmuxInspector, map[string]any{
 		keySession: session,
-		keyAction:  "launcher-window",
-		keyIndex:   createdWindow.Index,
-		keyPaneID:  createdWindow.PaneID,
-		keyName:    windowName,
+		keyAction:  "launcher-window", keyOperationID: req.OperationID,
+		keyIndex:  createdWindow.Index,
+		keyPaneID: createdWindow.PaneID,
+		keyName:   windowName,
 	})
-	h.emit(events.TypeTmuxSessions, map[string]any{keySession: session, keyAction: actionWindowCount})
+	h.emit(events.TypeTmuxSessions, map[string]any{keySession: session, keyAction: actionWindowCount, keyOperationID: req.OperationID})
 	writeData(w, http.StatusOK, map[string]any{
 		"launcherId":      launcher.ID,
 		"windowIndex":     createdWindow.Index,
@@ -283,28 +291,23 @@ func (h *Handler) tmuxLauncherCommand(session string, launcher store.TmuxLaunche
 	return userswitch.BuildShellCommand(method, targetUser, command)
 }
 
-func (h *Handler) resolveTmuxLauncherCwd(ctx context.Context, session string, launcher store.TmuxLauncher) (string, error) {
+func (h *Handler) resolveTmuxLauncherCwd(ctx context.Context, session tmux.Session, launcher store.TmuxLauncher) (string, error) {
 	switch launcher.CwdMode {
 	case store.TmuxLauncherCwdModeSession:
 		return "", nil
 	case store.TmuxLauncherCwdModeFixed:
 		return launcher.CwdValue, nil
 	case store.TmuxLauncherCwdModeActivePane:
-		panes, err := h.tmuxForSession(ctx, session).ListPanes(ctx, session)
+		panes, err := h.tmuxForSession(ctx, session.Name).ListPanes(ctx, session.Name)
 		if err != nil {
 			return "", err
 		}
 		for _, pane := range panes {
-			if pane.Active && strings.TrimSpace(pane.CurrentPath) != "" {
+			if pane.Runtime == session.Runtime && pane.WindowActive && pane.Active && strings.TrimSpace(pane.CurrentPath) != "" {
 				return pane.CurrentPath, nil
 			}
 		}
-		for _, pane := range panes {
-			if strings.TrimSpace(pane.CurrentPath) != "" {
-				return pane.CurrentPath, nil
-			}
-		}
-		return "", nil
+		return "", tmux.ErrWindowTargetStale
 	default:
 		return "", errInvalidTmuxLauncherCwdMode
 	}

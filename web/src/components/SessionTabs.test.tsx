@@ -167,10 +167,23 @@ describe('SessionTabs', () => {
     expect(props.onClose).not.toHaveBeenCalled()
   })
 
+  it('starts a keyboard drag without activating the session', () => {
+    const props = renderTabs()
+    const tab = screen.getByRole('tab', { name: 'worker' })
+    tab.focus()
+    expect(fireEvent.keyDown(tab, { key: ' ', code: 'Space' })).toBe(false)
+    expect(props.onSelect).not.toHaveBeenCalled()
+    fireEvent.keyDown(document, { key: 'Escape', code: 'Escape' })
+  })
+
   it('keeps the close button from selecting the tab underneath', () => {
     const props = renderTabs()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Close worker tab' }))
+    const close = screen.getByRole('button', { name: 'Close worker tab' })
+    fireEvent.keyDown(close, { key: 'Enter', code: 'Enter' })
+    fireEvent.keyDown(close, { key: ' ', code: 'Space' })
+    expect(fireEvent.keyDown(close, { key: 'Enter', repeat: true })).toBe(false)
+    fireEvent.click(close)
 
     expect(props.onClose).toHaveBeenCalledWith('worker')
     expect(props.onSelect).not.toHaveBeenCalled()

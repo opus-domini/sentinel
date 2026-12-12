@@ -1,4 +1,4 @@
-import type { PaneInfo, Session, WindowInfo } from '@/types'
+import type { PaneInfo, Session, WindowInfo, WindowsResponse, PanesResponse } from '@/types'
 import type { SessionActivityPatch } from '@/lib/tmuxSessionEvents'
 
 export type RawWindowProjection = Partial<WindowInfo> & Record<string, unknown>
@@ -134,6 +134,8 @@ export function parsePaneProjection(
   return {
     session,
     windowIndex: Math.trunc(windowIndex),
+    tmuxWindowId: asText(rawPane.tmuxWindowId) || undefined,
+    windowActive: rawPane.windowActive,
     paneIndex: Math.trunc(paneIndex),
     paneId,
     title: asText(rawPane.title),
@@ -223,7 +225,7 @@ export function stabilizeWindows(
       previous = previousByIndex.get(`${next.session}:${next.index}`)
     }
 
-    if (!previous) {
+    if (!previous || previous.sessionIdentity !== next.sessionIdentity) {
       return next
     }
 
@@ -275,7 +277,8 @@ export function applySessionActivityPatchesToList(
 ): Array<Session> {
   return prev.map((item) => {
     const patch = patchesByName.get(item.name)
-    if (!patch) return item
+    if (!patch || (patch.user ?? '') !== (item.user ?? '') || (patch.rev ?? 0) < (item.rev ?? 0))
+      return item
 
     const activityAt =
       typeof patch.activityAt === 'string' && patch.activityAt.trim() !== ''
@@ -284,9 +287,6 @@ export function applySessionActivityPatchesToList(
     const lastContent = typeof patch.lastContent === 'string' ? patch.lastContent : item.lastContent
     const next = {
       ...item,
-      attached: asNonNegativeInt(patch.attached, item.attached),
-      windows: asNonNegativeInt(patch.windows, item.windows),
-      panes: asNonNegativeInt(patch.panes, item.panes),
       activityAt,
       lastContent,
       unreadWindows: asNonNegativeInt(patch.unreadWindows, item.unreadWindows ?? 0),
@@ -294,9 +294,6 @@ export function applySessionActivityPatchesToList(
       rev: asNonNegativeInt(patch.rev, item.rev ?? 0),
     }
     if (
-      next.attached === item.attached &&
-      next.windows === item.windows &&
-      next.panes === item.panes &&
       next.activityAt === item.activityAt &&
       next.lastContent === item.lastContent &&
       next.unreadWindows === (item.unreadWindows ?? 0) &&
@@ -307,4 +304,98 @@ export function applySessionActivityPatchesToList(
     }
     return next
   })
+}
+
+// Activity projections can predate a successful command. They own only metadata.
+export function mergeWindowActivity(current: Array<WindowInfo>, patch: Array<WindowInfo>) {
+  const byId = new Map(patch.filter((w) => w.tmuxWindowId).map((w) => [w.tmuxWindowId, w]))
+  return current.map((w) => {
+    const p = byId.get(w.tmuxWindowId)
+    if (!p || p.session !== w.session || (p.rev ?? 0) < (w.rev ?? 0)) return w
+    return {
+      ...w,
+      rev: p.rev,
+      unreadPanes: p.unreadPanes,
+      hasUnread: p.hasUnread,
+      activityAt: p.activityAt,
+    }
+  })
+}
+
+export function mergePaneActivity(current: Array<PaneInfo>, patch: Array<PaneInfo>) {
+  const byId = new Map(patch.map((p) => [p.paneId, p]))
+  return current.map((p) => {
+    const next = byId.get(p.paneId)
+    if (!next || p.session !== next.session || (next.revision ?? 0) < (p.revision ?? 0)) return p
+    const seenRevision = Math.max(p.seenRevision ?? 0, next.seenRevision ?? 0)
+    return {
+      ...p,
+      revision: next.revision,
+      seenRevision,
+      hasUnread: (next.revision ?? 0) > seenRevision,
+      tailPreview: next.tailPreview ?? p.tailPreview,
+      changedAt: next.changedAt ?? p.changedAt,
+    }
+  })
+}
+
+// The two list commands can straddle a reorder, split or server restart.
+// A position and a count alone cannot establish parentage.
+export function liveInspectorSnapshot(session: string, w: WindowsResponse, p: PanesResponse) {
+  if (
+    !w.sessionIdentity ||
+    w.degraded ||
+    p.degraded ||
+    w.sessionIdentity !== p.sessionIdentity ||
+    !Array.isArray(w.windows) ||
+    !Array.isArray(p.panes) ||
+    w.windows.length === 0
+  )
+    return null
+  const windows = parseSortedWindowProjections(w.windows, session).map((item) => ({
+    ...item,
+    sessionIdentity: w.sessionIdentity,
+  }))
+  const panes = parseSortedPaneProjections(p.panes, session).map((item) => ({
+    ...item,
+    sessionIdentity: p.sessionIdentity,
+  }))
+  if (
+    windows.length !== w.windows.length ||
+    panes.length !== p.panes.length ||
+    windows.filter((x) => x.active).length !== 1
+  )
+    return null
+  const parents = new Map(windows.map((x) => [x.index, x]))
+  if (
+    parents.size !== windows.length ||
+    new Set(windows.map((x) => x.tmuxWindowId)).size !== windows.length
+  )
+    return null
+  const ids = new Set<string>()
+  const positions = new Set<string>()
+  const counts = new Map<number, number>()
+  const active = new Set<number>()
+  for (const pane of panes) {
+    const parent = parents.get(pane.windowIndex)
+    const position = `${pane.windowIndex}:${pane.paneIndex}`
+    if (
+      !parent?.tmuxWindowId ||
+      pane.tmuxWindowId !== parent.tmuxWindowId ||
+      pane.windowActive !== parent.active ||
+      !/^%[0-9]+$/.test(pane.paneId) ||
+      ids.has(pane.paneId) ||
+      positions.has(position)
+    )
+      return null
+    ids.add(pane.paneId)
+    positions.add(position)
+    counts.set(pane.windowIndex, (counts.get(pane.windowIndex) ?? 0) + 1)
+    if (pane.active) {
+      if (active.has(pane.windowIndex)) return null
+      active.add(pane.windowIndex)
+    }
+  }
+  if (!windows.every((x) => counts.get(x.index) === x.panes && active.has(x.index))) return null
+  return { windows, panes, readStartedUs: Math.min(w.readStartedUs ?? 0, p.readStartedUs ?? 0) }
 }

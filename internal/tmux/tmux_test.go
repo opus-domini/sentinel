@@ -422,7 +422,7 @@ func TestParseNewWindowOutput(t *testing.T) {
 
 	t.Run("valid output", func(t *testing.T) {
 		t.Parallel()
-		got, err := parseNewWindowOutput("@19\x1f3\x1f%19\n")
+		got, err := parseNewWindowOutput("@19\x1f3\x1f%19\x1f1/1/$1\n")
 		if err != nil {
 			t.Fatalf("parseNewWindowOutput error = %v", err)
 		}

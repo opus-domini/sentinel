@@ -1,4 +1,6 @@
 export type SessionActivityPatch = {
+  capturedUs?: number
+  user?: string
   name?: string
   attached?: number
   windows?: number
@@ -11,6 +13,7 @@ export type SessionActivityPatch = {
 }
 
 export type SessionPatchApplyResult = {
+  structureChanged?: boolean
   hasInputPatches: boolean
   applied: boolean
   hasUnknownSession: boolean
@@ -61,6 +64,11 @@ export function shouldRefreshSessionsFromEvent(
   const action = (actionRaw ?? '').trim().toLowerCase()
   const { hasInputPatches, applied, hasUnknownSession } = patchResult
 
+  if (
+    action === 'removed' ||
+    (action === 'activity' && (hasUnknownSession || patchResult.structureChanged))
+  )
+    return { refresh: true }
   if (action === 'activity' || action === 'seen') {
     if (applied && !hasUnknownSession) {
       return { refresh: false }
