@@ -31,6 +31,7 @@ import {
   ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
+import { useTabStrip } from '@/hooks/useTabStrip'
 import { useViewport } from '@/contexts/ViewportContext'
 import { cn } from '@/lib/utils'
 import { hapticFeedback } from '@/lib/device'
@@ -114,10 +115,16 @@ function SortableTab({
     transition: dragEnabled ? transition : undefined,
     opacity: dragEnabled && isDragging ? 0.5 : undefined,
     zIndex: dragEnabled && isDragging ? 10 : undefined,
-    touchAction: dragEnabled ? undefined : ('pan-x' as const),
+    touchAction: dragEnabled ? undefined : ('pan-x pinch-zoom' as const),
   }
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget || event.repeat) return
+    if (dragEnabled && event.code === 'Space') {
+      listeners?.onKeyDown?.(event)
+      return
+    }
+    if (isDragging) return
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
       onSelect()
@@ -153,6 +160,7 @@ function SortableTab({
       onKeyDown={handleKeyDown}
       role="tab"
       aria-selected={isActive}
+      data-active-tab={isActive}
       aria-label={`${tabName}${hasActivity ? ', unread activity' : ''}${lifecycleLabel}`}
       tabIndex={0}
     >
@@ -167,6 +175,11 @@ function SortableTab({
           onClick={(event) => {
             event.stopPropagation()
             onClose()
+          }}
+          onPointerDown={(event) => event.stopPropagation()}
+          onKeyDown={(event) => {
+            event.stopPropagation()
+            if (event.repeat) event.preventDefault()
           }}
           aria-label={`Close ${tabName} tab`}
         >
@@ -241,13 +254,15 @@ export default function SessionTabs({
   emptyLabel = 'No open sessions',
 }: SessionTabsProps) {
   const { compactLayout, touchOptimized } = useViewport()
-  const dragEnabled = !touchOptimized
+  const stripRef = useTabStrip(activeSession, JSON.stringify(openTabs))
+  const dragEnabled = !touchOptimized && !!onReorder && openTabs.length > 1
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: { distance: 8 },
     }),
     useSensor(KeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates,
+      keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space', 'Enter', 'Tab'] },
     }),
   )
   const closedSessions = useMemo(() => {
@@ -275,6 +290,7 @@ export default function SessionTabs({
       role="tablist"
       aria-label="Session tabs"
       className="no-scrollbar flex items-stretch overflow-x-auto overflow-y-hidden border-b border-border bg-surface-sunken"
+      ref={stripRef}
       data-sentinel-session-tabs-scroll="true"
       style={{
         overscrollBehaviorX: 'contain',

@@ -1,5 +1,5 @@
 import { Info, Loader2, Menu, Minus, Plus } from 'lucide-react'
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import AppSectionTitle from './layout/AppSectionTitle'
 import ConnectionBadge from './ConnectionBadge'
 import SessionTabs from './SessionTabs'
@@ -31,6 +31,7 @@ import type { ModifierName, TerminalInput, TerminalModifiers } from '@/lib/termi
 
 type TmuxTerminalPanelProps = {
   hostname?: string
+  targetPending?: boolean
   connectionState: ConnectionState
   statusDetail: string
   sidebarCollapsed: boolean
@@ -51,7 +52,7 @@ type TmuxTerminalPanelProps = {
   termRows: number
   getTerminalHostRef: (session: string) => RefCallback<HTMLDivElement>
   onToggleSidebarOpen: () => void
-  onSelectWindow: (windowIndex: number) => void
+  onSelectWindow: (windowInfo: WindowInfo) => void
   onSelectPane: (paneID: string) => void
   onRenameWindow: (windowInfo: WindowInfo) => void
   onRenamePane: (paneInfo: PaneInfo) => void
@@ -61,7 +62,7 @@ type TmuxTerminalPanelProps = {
   onLaunchLauncher: (launcherID: string) => void
   onOpenLaunchers?: () => void
   onReorderWindow?: (activeWindowID: string, overWindowID: string) => void
-  onCloseWindow: (windowIndex: number) => void
+  onCloseWindow: (windowInfo: WindowInfo) => void
   onSplitPaneVertical: () => void
   onSplitPaneHorizontal: () => void
   onClosePane: (paneID: string) => void
@@ -90,6 +91,7 @@ type TmuxTerminalPanelProps = {
 
 export default function TmuxTerminalPanel({
   hostname,
+  targetPending = false,
   connectionState,
   statusDetail,
   sidebarCollapsed,
@@ -184,42 +186,82 @@ export default function TmuxTerminalPanel({
     return tag === 'textarea' || tag === 'input' || el.isContentEditable
   }, [])
 
+  const [windowsLocked, setWindowsLocked] = useState(false)
+  const [focusIntent, setFocusIntent] = useState<{
+    session: string
+    source: Element | null
+  } | null>(null)
   const refocusTerminalAfterWindowAction = useCallback(() => {
-    if (!onFocusTerminal) return
-
-    onFocusTerminal()
-    const schedule =
-      typeof window.requestAnimationFrame === 'function'
-        ? window.requestAnimationFrame.bind(window)
-        : (callback: FrameRequestCallback) => {
-            window.setTimeout(callback, 0)
-          }
-
-    schedule(() => {
-      onFocusTerminal()
-    })
-  }, [onFocusTerminal])
+    if (!touchOptimized && onFocusTerminal)
+      setFocusIntent({ session: activeSession, source: document.activeElement })
+  }, [activeSession, onFocusTerminal, touchOptimized])
+  useEffect(() => {
+    if (!focusIntent) return
+    const cancel = () => setFocusIntent(null)
+    if (
+      focusIntent.session !== activeSession ||
+      touchOptimized ||
+      inspectorError ||
+      selectionMode ||
+      hasSelection
+    ) {
+      cancel()
+      return
+    }
+    if (targetPending) {
+      document.addEventListener('pointerdown', cancel, true)
+      document.addEventListener('keydown', cancel, true)
+      return () => {
+        document.removeEventListener('pointerdown', cancel, true)
+        document.removeEventListener('keydown', cancel, true)
+      }
+    }
+    cancel()
+    if (
+      connectionState !== 'connected' ||
+      document.querySelector('[role="dialog"]') ||
+      window.getSelection()?.toString()
+    )
+      return
+    const el = document.activeElement
+    if (el !== document.body && (el !== focusIntent.source || isEditableHotkeyTarget(el))) return
+    onFocusTerminal?.()
+  }, [
+    activeSession,
+    connectionState,
+    focusIntent,
+    hasSelection,
+    inspectorError,
+    onFocusTerminal,
+    selectionMode,
+    targetPending,
+    touchOptimized,
+  ])
 
   const handleCreateWindow = useCallback(() => {
+    if (windowsLocked || targetPending) return
     onCreateWindow()
     refocusTerminalAfterWindowAction()
-  }, [onCreateWindow, refocusTerminalAfterWindowAction])
+  }, [windowsLocked, targetPending, onCreateWindow, refocusTerminalAfterWindowAction])
 
   const handleLaunchLauncher = useCallback(
     (launcherID: string) => {
+      if (windowsLocked || targetPending) return
       onLaunchLauncher(launcherID)
       refocusTerminalAfterWindowAction()
     },
-    [onLaunchLauncher, refocusTerminalAfterWindowAction],
+    [windowsLocked, targetPending, onLaunchLauncher, refocusTerminalAfterWindowAction],
   )
 
   const handleCloseActiveWindow = useCallback(() => {
     if (activeWindowIndex === null) {
       return
     }
-    onCloseWindow(activeWindowIndex)
+    const target = windows.find((w) => w.index === activeWindowIndex)
+    if (!target?.tmuxWindowId) return
+    onCloseWindow(target)
     refocusTerminalAfterWindowAction()
-  }, [activeWindowIndex, onCloseWindow, refocusTerminalAfterWindowAction])
+  }, [windows, activeWindowIndex, onCloseWindow, refocusTerminalAfterWindowAction])
 
   const handleSelectAdjacentWindow = useCallback(
     (direction: 'left' | 'right') => {
@@ -241,7 +283,9 @@ export default function TmuxTerminalPanel({
         return
       }
 
-      onSelectWindow(nextWindowIndex)
+      const target = windows.find((w) => w.index === nextWindowIndex)
+      if (!target?.tmuxWindowId) return
+      onSelectWindow(target)
       refocusTerminalAfterWindowAction()
     },
     [activeWindowIndex, onSelectWindow, refocusTerminalAfterWindowAction, windows],
@@ -298,7 +342,9 @@ export default function TmuxTerminalPanel({
         shift: false,
         allowTerminalTarget: true,
         when: isPanelHotkey,
-        handler: handleCreateWindow,
+        handler: (event) => {
+          if (!windowsLocked && !targetPending && !event.repeat) handleCreateWindow()
+        },
       },
       {
         key: 'w',
@@ -308,7 +354,9 @@ export default function TmuxTerminalPanel({
         shift: false,
         allowTerminalTarget: true,
         when: isPanelHotkey,
-        handler: handleCloseActiveWindow,
+        handler: (event) => {
+          if (!windowsLocked && !targetPending && !event.repeat) handleCloseActiveWindow()
+        },
       },
       {
         key: 'PageUp',
@@ -328,7 +376,9 @@ export default function TmuxTerminalPanel({
         shift: true,
         allowTerminalTarget: true,
         when: isPanelHotkey,
-        handler: () => handleMoveActiveWindow('left'),
+        handler: (event) => {
+          if (!windowsLocked && !targetPending && !event.repeat) handleMoveActiveWindow('left')
+        },
       },
       {
         key: 'PageDown',
@@ -348,7 +398,9 @@ export default function TmuxTerminalPanel({
         shift: true,
         allowTerminalTarget: true,
         when: isPanelHotkey,
-        handler: () => handleMoveActiveWindow('right'),
+        handler: (event) => {
+          if (!windowsLocked && !targetPending && !event.repeat) handleMoveActiveWindow('right')
+        },
       },
     ],
     { enabled: hasActiveSession },
@@ -375,6 +427,7 @@ export default function TmuxTerminalPanel({
     }
 
     const onTouchMove = (event: TouchEvent) => {
+      if (event.touches?.length > 1) return
       for (const touch of Array.from(event.changedTouches)) {
         if (!lockedTouchIDs.has(touch.identifier)) {
           continue
@@ -419,6 +472,8 @@ export default function TmuxTerminalPanel({
   return (
     <main
       ref={panelRef}
+      data-tmux-session={activeSession}
+      data-target-ready={hasActiveSession && !targetPending && connectionState === 'connected'}
       className={cn(
         'grid min-h-0 min-w-0 grid-cols-1 overflow-hidden bg-background',
         showSessionTabs
@@ -443,6 +498,11 @@ export default function TmuxTerminalPanel({
           </Button>
           <AppSectionTitle hostname={hostname} section="tmux" />
         </div>
+        {targetPending && hasActiveSession && connectionState === 'connected' && (
+          <span role="status" className="text-xs text-muted-foreground">
+            {inspectorError || 'Switching · input paused'}
+          </span>
+        )}
         <ConnectionBadge state={connectionState} detail={statusDetail} onClick={onResync} />
       </header>
 
@@ -477,6 +537,9 @@ export default function TmuxTerminalPanel({
           <>
             <div className="flex min-w-0 items-center overflow-hidden border-b border-border-subtle bg-surface-overlay px-2.5">
               <WindowStrip
+                targetPending={targetPending}
+                windowsLocked={windowsLocked}
+                onToggleLock={() => setWindowsLocked((prev) => !prev)}
                 hasActiveSession={hasActiveSession}
                 inspectorLoading={inspectorLoading}
                 inspectorError={inspectorError}
@@ -486,14 +549,25 @@ export default function TmuxTerminalPanel({
                 recentLauncher={recentLauncher}
                 onSelectWindow={(idx) => {
                   onSelectWindow(idx)
-                  onFocusTerminal?.()
+                  refocusTerminalAfterWindowAction()
                 }}
-                onCloseWindow={onCloseWindow}
+                onCloseWindow={(target) => {
+                  if (windowsLocked || targetPending) return
+                  onCloseWindow(target)
+                  refocusTerminalAfterWindowAction()
+                }}
                 onRenameWindow={onRenameWindow}
                 onCreateWindow={handleCreateWindow}
                 onLaunchLauncher={handleLaunchLauncher}
                 onOpenLaunchers={() => onOpenLaunchers?.()}
-                onReorderWindow={onReorderWindow}
+                onReorderWindow={
+                  onReorderWindow &&
+                  ((a, b) => {
+                    if (windowsLocked || targetPending) return
+                    onReorderWindow(a, b)
+                    refocusTerminalAfterWindowAction()
+                  })
+                }
               />
             </div>
 
@@ -547,7 +621,7 @@ export default function TmuxTerminalPanel({
           onSendKey={onSendKey}
           onFlushComposition={onFlushComposition}
           onRefocus={onFocusTerminal}
-          inputEnabled={connectionState === 'connected'}
+          inputEnabled={connectionState === 'connected' && !targetPending}
           modifiers={modifiers}
           onToggleModifier={onToggleModifier}
           onLockModifier={onLockModifier}
@@ -563,10 +637,12 @@ export default function TmuxTerminalPanel({
       <footer
         className="relative z-20 flex items-center justify-between gap-2 overflow-hidden border-t border-border bg-card px-2.5 text-[12px] text-secondary-foreground"
         data-sentinel-touch-lock
-        style={{ touchAction: 'none', overscrollBehaviorY: 'none' }}
+        style={{ touchAction: 'pinch-zoom', overscrollBehaviorY: 'none' }}
       >
         <div className="min-w-0 flex-1 overflow-hidden text-[11px] text-secondary-foreground">
           <PaneStrip
+            targetPending={targetPending}
+            windowsLocked={windowsLocked}
             hasActiveSession={hasActiveSession}
             inspectorLoading={inspectorLoading}
             inspectorError={inspectorError}
@@ -575,12 +651,21 @@ export default function TmuxTerminalPanel({
             activePaneID={activePaneID}
             onSelectPane={(paneID) => {
               onSelectPane(paneID)
-              onFocusTerminal?.()
+              refocusTerminalAfterWindowAction()
             }}
-            onClosePane={onClosePane}
+            onClosePane={(target) => {
+              onClosePane(target)
+              refocusTerminalAfterWindowAction()
+            }}
             onRenamePane={onRenamePane}
-            onSplitPaneVertical={onSplitPaneVertical}
-            onSplitPaneHorizontal={onSplitPaneHorizontal}
+            onSplitPaneVertical={() => {
+              onSplitPaneVertical()
+              refocusTerminalAfterWindowAction()
+            }}
+            onSplitPaneHorizontal={() => {
+              onSplitPaneHorizontal()
+              refocusTerminalAfterWindowAction()
+            }}
           />
         </div>
         {hasActiveSession && (

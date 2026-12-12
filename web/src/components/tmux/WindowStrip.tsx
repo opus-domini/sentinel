@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo } from 'react'
 import {
   DndContext,
   KeyboardSensor,
@@ -21,7 +21,7 @@ import type {
   DraggableSyntheticListeners,
   Modifier,
 } from '@dnd-kit/core'
-import type { CSSProperties, WheelEvent as ReactWheelEvent } from 'react'
+import type { CSSProperties } from 'react'
 import type { Transform } from '@dnd-kit/utilities'
 import { ChevronDown, Lock, LockOpen, Plus, X } from 'lucide-react'
 import type { TmuxLauncher, WindowInfo } from '@/types'
@@ -45,6 +45,7 @@ import { hapticFeedback } from '@/lib/device'
 import { TmuxIcon } from '@/components/tmux/TmuxIcon'
 import { clampHorizontalDragTransform } from '@/lib/dnd'
 import { cn } from '@/lib/utils'
+import { useTabStrip } from '@/hooks/useTabStrip'
 import { useViewport } from '@/contexts/ViewportContext'
 
 function asText(value: unknown): string {
@@ -83,6 +84,9 @@ const restrictToWindowStripBounds: Modifier = ({
 }) => clampWindowStripTransform(transform, draggingNodeRect, scrollableAncestors)
 
 type WindowStripProps = {
+  targetPending?: boolean
+  windowsLocked: boolean
+  onToggleLock: () => void
   hasActiveSession: boolean
   inspectorLoading: boolean
   inspectorError: string
@@ -90,8 +94,8 @@ type WindowStripProps = {
   activeWindowIndex: number | null
   launchers: Array<TmuxLauncher>
   recentLauncher: TmuxLauncher | null
-  onSelectWindow: (windowIndex: number) => void
-  onCloseWindow: (windowIndex: number) => void
+  onSelectWindow: (windowInfo: WindowInfo) => void
+  onCloseWindow: (windowInfo: WindowInfo) => void
   onRenameWindow: (windowInfo: WindowInfo) => void
   onCreateWindow: () => void
   onLaunchLauncher: (launcherID: string) => void
@@ -103,8 +107,8 @@ type WindowChipProps = {
   windowInfo: WindowInfo
   isActive: boolean
   isMobile: boolean
-  onSelectWindow: (windowIndex: number) => void
-  onCloseWindow: (windowIndex: number) => void
+  onSelectWindow: (windowInfo: WindowInfo) => void
+  onCloseWindow: (windowInfo: WindowInfo) => void
   onRenameWindow: (windowInfo: WindowInfo) => void
   containerRef?: (node: HTMLDivElement | null) => void
   containerStyle?: CSSProperties
@@ -112,6 +116,7 @@ type WindowChipProps = {
   dragListeners?: DraggableSyntheticListeners
   isDragging?: boolean
   closeEnabled: boolean
+  targetPending: boolean
 }
 
 function WindowChip({
@@ -127,6 +132,7 @@ function WindowChip({
   dragListeners,
   isDragging = false,
   closeEnabled,
+  targetPending,
 }: WindowChipProps) {
   const unreadPanes = windowInfo.unreadPanes ?? 0
   const hasUnread = windowInfo.hasUnread ?? unreadPanes > 0
@@ -151,9 +157,12 @@ function WindowChip({
         : 'text-secondary-foreground',
   )
 
+  const pending = !windowInfo.tmuxWindowId
   const content = (
     <div
       ref={containerRef}
+      data-active-tab={isActive}
+      data-window-id={windowInfo.tmuxWindowId}
       style={containerStyle}
       className={cn(
         'inline-flex max-w-[16rem] shrink-0 items-center overflow-hidden rounded border text-[11px]/none text-secondary-foreground',
@@ -174,8 +183,11 @@ function WindowChip({
         onMouseDown={(event) => {
           event.preventDefault()
         }}
-        onClick={() => onSelectWindow(windowInfo.index)}
-        aria-label={isMobile ? `Select window ${displayName}` : undefined}
+        onClick={() => onSelectWindow(windowInfo)}
+        aria-current={isActive}
+        aria-busy={pending}
+        disabled={pending}
+        aria-label={`Select window #${windowInfo.index} ${displayName}`}
         {...(dragAttributes ?? {})}
         {...(dragListeners ?? {})}
       >
@@ -191,14 +203,18 @@ function WindowChip({
           </>
         )}
       </button>
-      {!isMobile && closeEnabled && (
+      {!isMobile && !pending && closeEnabled && (
         <button
           className="grid h-5 w-5 cursor-pointer place-items-center border-l border-border-subtle text-secondary-foreground hover:bg-surface-close-hover hover:text-destructive-foreground"
           type="button"
           onMouseDown={(event) => {
             event.preventDefault()
           }}
-          onClick={() => onCloseWindow(windowInfo.index)}
+          onKeyDown={(event) => {
+            if (event.repeat) event.preventDefault()
+          }}
+          disabled={targetPending}
+          onClick={() => onCloseWindow(windowInfo)}
           aria-label={`Close window #${windowInfo.index}`}
         >
           <X className="h-3 w-3" />
@@ -207,15 +223,19 @@ function WindowChip({
     </div>
   )
 
+  if (pending) return content
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>{content}</ContextMenuTrigger>
       <ContextMenuContent className="w-44">
-        <ContextMenuItem onSelect={() => onRenameWindow(windowInfo)}>Rename window</ContextMenuItem>
+        <ContextMenuItem disabled={targetPending} onSelect={() => onRenameWindow(windowInfo)}>
+          Rename window
+        </ContextMenuItem>
         {closeEnabled && (
           <ContextMenuItem
             className="text-destructive-foreground focus:text-destructive-foreground"
-            onSelect={() => onCloseWindow(windowInfo.index)}
+            disabled={targetPending}
+            onSelect={() => onCloseWindow(windowInfo)}
           >
             Close window
           </ContextMenuItem>
@@ -229,12 +249,14 @@ function SortableWindowChip(props: {
   windowInfo: WindowInfo
   isActive: boolean
   isMobile: boolean
-  onSelectWindow: (windowIndex: number) => void
-  onCloseWindow: (windowIndex: number) => void
+  onSelectWindow: (windowInfo: WindowInfo) => void
+  onCloseWindow: (windowInfo: WindowInfo) => void
   onRenameWindow: (windowInfo: WindowInfo) => void
   closeEnabled: boolean
+  targetPending: boolean
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    disabled: props.targetPending,
     id: props.windowInfo.tmuxWindowId ?? '',
   })
 
@@ -255,6 +277,9 @@ function SortableWindowChip(props: {
 }
 
 export default function WindowStrip({
+  targetPending = false,
+  windowsLocked,
+  onToggleLock,
   hasActiveSession,
   inspectorLoading,
   inspectorError,
@@ -271,13 +296,14 @@ export default function WindowStrip({
   onReorderWindow,
 }: WindowStripProps) {
   const { touchOptimized: isMobile } = useViewport()
-  const [windowsLocked, setWindowsLocked] = useState(false)
+
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: { distance: 8 },
     }),
     useSensor(KeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates,
+      keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space', 'Enter', 'Tab'] },
     }),
   )
   const sortedWindows = useMemo(
@@ -314,31 +340,19 @@ export default function WindowStrip({
   const handleDragEnd = useCallback(
     (event: DragEndEvent) => {
       const { active, over } = event
-      if (!over || active.id === over.id || !onReorderWindow) {
+      if (!reorderEnabled || !over || active.id === over.id || !onReorderWindow) {
         return
       }
       hapticFeedback()
       onReorderWindow(String(active.id), String(over.id))
     },
-    [onReorderWindow],
+    [onReorderWindow, reorderEnabled],
   )
 
-  const handleWheel = useCallback((event: ReactWheelEvent<HTMLDivElement>) => {
-    const strip = event.currentTarget
-    if (strip.scrollWidth <= strip.clientWidth || event.ctrlKey) {
-      return
-    }
-
-    const horizontalDelta =
-      Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY
-
-    if (horizontalDelta === 0) {
-      return
-    }
-
-    event.preventDefault()
-    strip.scrollLeft += horizontalDelta
-  }, [])
+  const stripRef = useTabStrip(
+    activeWindowIndex,
+    sortedWindows.map((w) => w.tmuxWindowId ?? 'pending').join(','),
+  )
 
   if (!hasActiveSession) {
     return (
@@ -392,6 +406,7 @@ export default function WindowStrip({
               onSelectWindow={onSelectWindow}
               onCloseWindow={onCloseWindow}
               onRenameWindow={onRenameWindow}
+              targetPending={targetPending}
               closeEnabled={!windowsLocked}
             />
           ))}
@@ -407,6 +422,7 @@ export default function WindowStrip({
           onSelectWindow={onSelectWindow}
           onCloseWindow={onCloseWindow}
           onRenameWindow={onRenameWindow}
+          targetPending={targetPending}
           closeEnabled={!windowsLocked}
         />
       ))
@@ -417,7 +433,7 @@ export default function WindowStrip({
       <div
         className={cn(stripClass, 'min-w-0 flex-1')}
         data-sentinel-window-strip-scroll="true"
-        onWheel={handleWheel}
+        ref={stripRef}
         style={{
           overscrollBehaviorX: 'contain',
           overscrollBehaviorY: 'none',
@@ -434,6 +450,7 @@ export default function WindowStrip({
                   event.preventDefault()
                 }}
                 onClick={onCreateWindow}
+                disabled={targetPending}
                 aria-label="Create blank window"
               >
                 <Plus className="size-3" />
@@ -446,6 +463,7 @@ export default function WindowStrip({
                   variant="outline"
                   size="icon-xs"
                   className="rounded-l-none px-0"
+                  disabled={targetPending}
                   aria-label="Open launcher menu"
                 >
                   <ChevronDown className="size-3" />
@@ -507,7 +525,7 @@ export default function WindowStrip({
         {windowItems}
       </div>
 
-      {!isMobile && (
+      {(!isMobile || windowsLocked) && (
         <TooltipHelper content={windowLockHint}>
           <Button
             variant="ghost"
@@ -519,7 +537,7 @@ export default function WindowStrip({
             onMouseDown={(event) => {
               event.preventDefault()
             }}
-            onClick={() => setWindowsLocked((locked) => !locked)}
+            onClick={onToggleLock}
             aria-label={windowsLocked ? 'Unlock window controls' : 'Lock window controls'}
             aria-description={windowLockHint}
             aria-pressed={windowsLocked}
