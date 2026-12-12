@@ -187,6 +187,8 @@ func TestContractEveryProtectedRouteEnforcesAuthAndOrigin(t *testing.T) {
 	}
 
 	publicRoutes := []contractRoute{
+		{name: "liveness", method: http.MethodGet, path: "/livez"},
+		{name: "readiness", method: http.MethodGet, path: "/readyz"},
 		{name: "auth-token-put", method: http.MethodPut, path: "/api/auth/token", body: `{"token":"contract-secret"}`},
 		{name: "auth-token-delete", method: http.MethodDelete, path: "/api/auth/token"},
 	}

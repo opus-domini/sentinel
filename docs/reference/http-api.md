@@ -1,6 +1,15 @@
 # HTTP API Reference
 
-All endpoints are JSON.
+## HTTP probes
+
+| GET | Signal | If SQLite is unavailable |
+|---|---|---|
+| `/livez` | The HTTP server responds | `200` |
+| `/readyz` | The shared store answers within 500 ms | `503` |
+
+Both probes return empty bodies and enforce the Origin policy. Neither needs a session cookie. Check the authenticated `/api/meta` endpoint for product details.
+
+The application endpoints below return JSON.
 
 ## Response Envelope
 
@@ -35,7 +44,7 @@ When token is configured, auth uses HttpOnly cookies:
 
 Origin checks apply to every API route. The two auth endpoints are public under
 that origin policy so a browser can set or clear its credential. Every other
-route in this reference requires the cookie when `server.token` is configured.
+route under `/api/` requires the cookie when `server.token` is configured.
 
 ## Auth Endpoints
 
@@ -571,7 +580,7 @@ Runbook create/update payload:
     {
       "type": "run",
       "title": "Verify response",
-      "command": "curl -sf http://localhost:8080/health"
+      "command": "curl -sf http://localhost:8080/readyz"
     },
     {
       "type": "script",

@@ -210,6 +210,7 @@ type managedTmuxWindowRepo interface {
 // handlerRepo is the composite repository interface used by Handler.
 // It embeds runbook.Repo for async runbook execution.
 type handlerRepo interface {
+	Ping(context.Context) error
 	runbook.Repo
 	sessionMetaRepo
 	sessionOrderRepo

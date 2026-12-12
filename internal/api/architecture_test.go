@@ -15,6 +15,8 @@ func TestArchitectureAPIRoutesAndErrorDiscipline(t *testing.T) {
 	t.Parallel()
 
 	allowedPublicRoutes := map[string]bool{
+		"GET /livez":             true,
+		"GET /readyz":            true,
 		"PUT /api/auth/token":    true,
 		"DELETE /api/auth/token": true,
 	}

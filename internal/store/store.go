@@ -360,6 +360,14 @@ func (s *Store) ListFrequentDirectories(ctx context.Context, limit int) ([]strin
 	return dirs, rows.Err()
 }
 
+// Ping checks the shared SQLite pool without loading any session data.
+func (s *Store) Ping(ctx context.Context) error {
+	if s == nil || s.db == nil {
+		return errors.New("store is unavailable")
+	}
+	return s.db.PingContext(ctx)
+}
+
 // Close closes value.
 func (s *Store) Close() error {
 	return s.db.Close()
