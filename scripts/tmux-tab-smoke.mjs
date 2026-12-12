@@ -348,7 +348,12 @@ async function adversarial() {
   for (const reject of [true, false]) {
     const marker = reject ? '#HOLDREJECT' : '#HOLDSUCCESS'
     held('selectWindow', 0, 'select-window', reject)
+    if (reject) {
+      js('{ const terminal = document.activeElement; terminal.blur(); terminal.focus() }; true')
+      assert(!js('lab.inputPaused()'), 'focus alone triggered a blocked-input warning')
+    }
     await type('', marker)
+    assert(js('lab.inputPaused()'), 'blocked typing did not warn the user')
     assert.deepEqual(recipients(marker), [])
     await release(reject)
     assert.deepEqual(recipients(marker), [])
@@ -483,6 +488,7 @@ async function main() {
   await once(listener, 'close')
   for (const s of base) add(s)
   change('set-option', '-gw', 'automatic-rename', 'off')
+  change('set-option', '-s', 'focus-events', 'on')
   change(
     'set-option',
     '-g',

@@ -7,6 +7,7 @@ import { attachTouchWheelBridge } from '@/lib/touchWheelBridge'
 import {
   EMPTY_TERMINAL_MODIFIERS,
   consumeStickyModifiers,
+  isAutomaticTerminalReport,
   lockModifier as setLockedModifier,
   toggleStickyModifier,
   transformTerminalInput,
@@ -167,7 +168,7 @@ export function useTerminalTmux({
 
   const lastBlockedNotice = useRef(0)
   const allowInput = useCallback(
-    (runtime: SessionRuntime): boolean => {
+    (runtime: SessionRuntime, notifyOnBlock = true): boolean => {
       const socket = runtime.socket
       if (activeSessionRef.current !== runtime.session) return false
       if (
@@ -176,7 +177,7 @@ export function useTerminalTmux({
         runtime.connectionState !== 'connected' ||
         inputSessionRef.current !== runtime.session
       ) {
-        if (Date.now() - lastBlockedNotice.current > 1200) {
+        if (notifyOnBlock && Date.now() - lastBlockedNotice.current > 1200) {
           lastBlockedNotice.current = Date.now()
           pushToast({
             level: 'error',
@@ -192,8 +193,8 @@ export function useTerminalTmux({
     [inputSessionRef, pushToast],
   )
   const sendRuntimeInput = useCallback(
-    (runtime: SessionRuntime, input: TerminalInput): boolean => {
-      if (!allowInput(runtime) || !runtime.socket) return false
+    (runtime: SessionRuntime, input: TerminalInput, notifyOnBlock = true): boolean => {
+      if (!allowInput(runtime, notifyOnBlock) || !runtime.socket) return false
       const socket = runtime.socket
       const transformed = transformTerminalInput(input, modifiersRef.current)
       if (transformed.data === '') {
@@ -702,7 +703,7 @@ export function useTerminalTmux({
         allowWheelInAlternateBuffer,
         isSelectionMode: () => selectionModeRef.current,
         isActiveSession: (name) => activeSessionRef.current === name,
-        onData: sendRuntimeInput,
+        onData: (rt, data) => sendRuntimeInput(rt, data, !isAutomaticTerminalReport(data)),
         onResize: (rt, cols, rows) => {
           rt.cols = cols
           rt.rows = rows

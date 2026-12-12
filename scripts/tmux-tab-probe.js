@@ -64,7 +64,10 @@
       pane: query('[data-pane-id][data-active-tab=true]')?.dataset.paneId,
     }
   }
+  const inputNotices = () =>
+    all('article[role=alert] strong').filter((el) => el.textContent === 'Input paused')
   window.lab = {
+    inputPaused: () => inputNotices().length > 0,
     disconnect() {
       for (const ws of sockets) ws.close(4001, 'fixture disconnect')
       return true
@@ -83,6 +86,7 @@
     },
     async measure(action, target, observe, hold = '', reject = false, marker = 'LAB_READY') {
       const prev = state()
+      const priorNotices = new Set(inputNotices())
       let button
       if (action === 'session') {
         byLabel('New session').click()
@@ -204,6 +208,8 @@
       await delay(observe)
       listener.disconnect()
       sample()
+      if (inputNotices().some((notice) => !priorNotices.has(notice)))
+        throw Error('Unexpected input warning during ' + action)
       op.state = state()
       op.stable = Math.max(op.stable || 0, op.attach || 0)
       if (

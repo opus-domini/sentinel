@@ -10,6 +10,21 @@ export const EMPTY_TERMINAL_MODIFIERS: TerminalModifiers = {
   shift: 'off',
 }
 
+// xterm emits focus, device attributes, mode and color replies through the
+// same onData callback as keystrokes. Match only complete protocol reports.
+export function isAutomaticTerminalReport(data: string): boolean {
+  if (data === '\x1b[I' || data === '\x1b[O') return true
+  if (data.startsWith('\x1b[')) {
+    const reply = data.slice(2)
+    return /^[?>]\d+(?:;\d+)*c$/.test(reply) || /^\??\d+;[0-4]\$y$/.test(reply)
+  }
+  return (
+    data.startsWith('\x1b]') &&
+    data.endsWith('\x1b\\') &&
+    /^(?:10|11|12);rgb:[\da-f]{4}\/[\da-f]{4}\/[\da-f]{4}$/i.test(data.slice(2, -2))
+  )
+}
+
 function ctrlCode(character: string): string | null {
   const code = character.toUpperCase().charCodeAt(0)
   if (code >= 0x41 && code <= 0x5a) return String.fromCharCode(code - 64)

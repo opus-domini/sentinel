@@ -94,8 +94,9 @@ vi.mock('@xterm/addon-unicode-graphemes', () => ({
   },
 }))
 
+const pushToast = vi.fn()
 vi.mock('@/contexts/ToastContext', () => ({
-  useToastContext: () => ({ pushToast: vi.fn() }),
+  useToastContext: () => ({ pushToast }),
 }))
 vi.mock('@/contexts/ViewportContext', () => ({
   useViewport: () => {
@@ -359,11 +360,65 @@ function connectSession() {
 
 describe('useTerminalTmux – shared input boundary', () => {
   beforeEach(() => {
+    pushToast.mockClear()
     setupEnvironment()
   })
 
   afterEach(() => {
     globalThis.WebSocket = originalWebSocket
+  })
+
+  it('silently drops automatic xterm reports while paused and forwards them when ready', () => {
+    const inputSessionRef = { current: '' }
+    renderTerminalHook({ inputSessionRef })
+    const socket = connectSession()
+    const reports = [
+      '\x1b[I',
+      '\x1b[O',
+      '\x1b[?1;2c',
+      '\x1b[>0;276;0c',
+      '\x1b[?2026;2$y',
+      '\x1b]10;rgb:dddd/eeee/ffff\x1b\\',
+      '\x1b]11;rgb:0000/0000/0000\x1b\\',
+    ]
+    const terminal = latestTerminal()
+    if (!terminal) throw new Error('Missing terminal')
+    act(() => reports.forEach((report) => terminal.emitData(report)))
+    expect(pushToast).not.toHaveBeenCalled()
+    inputSessionRef.current = 'test-session'
+    expect(socket.send).not.toHaveBeenCalled()
+    act(() => reports.forEach((report) => terminal.emitData(report)))
+    expect(socket.send.mock.calls.map(([data]) => new TextDecoder().decode(data))).toEqual(reports)
+  })
+
+  it.each(['x', '\x1b', '\x1b[A', '\x1b[1;2R', '\x1b[200~paste\x1b[201~'])(
+    'warns immediately for blocked user input %j after an automatic focus report',
+    (key) => {
+      renderTerminalHook({ inputSessionRef: { current: '' } })
+      const socket = connectSession()
+      const terminal = latestTerminal()
+      if (!terminal) throw new Error('Missing terminal')
+      act(() => terminal.emitData('\x1b[I'))
+      expect(pushToast).not.toHaveBeenCalled()
+      act(() => {
+        terminal.emitData(key)
+        terminal.emitData(key)
+      })
+      expect(pushToast).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ title: 'Input paused' }),
+      )
+      expect(socket.send).not.toHaveBeenCalled()
+    },
+  )
+
+  it('still warns for an explicit send even when its bytes resemble a focus report', () => {
+    const { result } = renderTerminalHook({ inputSessionRef: { current: '' } })
+    const socket = connectSession()
+    expect(result.current.sendKey('\x1b[I')).toBe(false)
+    expect(pushToast).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ title: 'Input paused' }),
+    )
+    expect(socket.send).not.toHaveBeenCalled()
   })
 
   it('waits for the matching attachment and drops blocked input without replay', () => {
