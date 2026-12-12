@@ -160,3 +160,11 @@ consumer adopt a new value before process restart.
 - Incident, alert acknowledgement, or recovery-timeline engines.
 - Sentinel application identities, roles, RBAC, tenants, scopes, or agent
   approval.
+
+## Tmux identity and projections
+
+Live tmux listings own membership and selection. The API combines them with
+matched Watchtower activity and managed presentation. The browser keeps
+confirmed inspector data separate from pending changes. Activity acknowledgements
+cannot retire sessions or replace a window list. The account and runtime
+precondition is described in [ADR 0001](/adr/0001-tmux-window-identity.md).
