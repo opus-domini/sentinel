@@ -226,6 +226,8 @@ export function attachRuntimeHostDom(params: {
   isMobile: () => boolean
   getModifiers: () => TerminalModifiers
   isRuntimeActive: () => boolean
+  allowInput?: (runtime: SessionRuntime) => boolean
+  getInputGeneration?: () => number
   fitRuntime: (runtime: SessionRuntime) => void
   sendRuntimeInput: (runtime: SessionRuntime, input: TerminalInput) => boolean
 }) {
@@ -238,6 +240,7 @@ export function attachRuntimeHostDom(params: {
     isMobile,
     getModifiers,
     isRuntimeActive,
+    allowInput,
     fitRuntime,
     sendRuntimeInput,
   } = params
@@ -262,6 +265,33 @@ export function attachRuntimeHostDom(params: {
     ta.setAttribute('spellcheck', 'false')
     ta.setAttribute('writingsuggestions', 'false')
 
+    // xterm finalizes composition asynchronously. Discard the entire
+    // blocked composition before xterm can queue text for another target.
+    let blockedComposition = false
+    let compositionGeneration = 0
+    const checkComposition = (event: Event) => {
+      if (event.target !== ta) return
+      if (event.type === 'compositionstart') {
+        blockedComposition = false
+        compositionGeneration = params.getInputGeneration?.() ?? 0
+      } else if (
+        runtime.isComposing &&
+        compositionGeneration !== (params.getInputGeneration?.() ?? 0)
+      ) {
+        blockedComposition = true
+      }
+      if (!blockedComposition && (!allowInput || allowInput(runtime))) return
+      blockedComposition = true
+      ta.value = ''
+      if (event.type === 'compositionend') {
+        blockedComposition = false
+        // A start delivered before the pause still needs a matching end.
+        if (runtime.isComposing) return
+      }
+      event.stopPropagation()
+    }
+    const compositionEvents = ['compositionstart', 'compositionupdate', 'compositionend']
+    for (const name of compositionEvents) host.addEventListener(name, checkComposition, true)
     // Track composition lifecycle and clear the textarea after each
     // cycle.  xterm.js never clears the textarea, so text accumulates
     // across compositions.  After cursor movement via ExtraKeys (which
@@ -298,6 +328,16 @@ export function attachRuntimeHostDom(params: {
     const handleModifiedInput = (event: Event) => {
       if (event.target !== ta) return
       const inputEvent = event as InputEvent
+      if (
+        blockedComposition ||
+        (runtime.isComposing && compositionGeneration !== (params.getInputGeneration?.() ?? 0)) ||
+        (allowInput && !allowInput(runtime))
+      ) {
+        if (runtime.isComposing) blockedComposition = true
+        ta.value = ''
+        event.stopPropagation()
+        return
+      }
       const data = inputEvent.data
       if (
         !data ||
@@ -319,6 +359,7 @@ export function attachRuntimeHostDom(params: {
     host.addEventListener('input', handleModifiedInput, true)
     runtime.modifiedInputDispose = {
       dispose: () => {
+        for (const name of compositionEvents) host.removeEventListener(name, checkComposition, true)
         host.removeEventListener('input', handleModifiedInput, true)
       },
     }

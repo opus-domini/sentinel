@@ -44,11 +44,13 @@ import {
 import type { SessionRuntime, TerminalRuntimeMetrics } from './terminalRuntime'
 
 type UseTerminalTmuxArgs = {
+  inputSessionRef: React.MutableRefObject<string> & { generation?: number }
   openTabs: Array<string>
   activeSession: string
   activeEpoch: number
   sidebarCollapsed: boolean
   onAttachedMobile: () => void
+  onReconnect?: (session: string) => void
   wsPath?: string
   wsQueryKey?: string
   connectingVerb?: string
@@ -83,11 +85,13 @@ type UseTerminalTmuxResult = {
 }
 
 export function useTerminalTmux({
+  inputSessionRef,
   openTabs,
   activeSession,
   activeEpoch,
   sidebarCollapsed,
   onAttachedMobile,
+  onReconnect,
   wsPath = '/ws/tmux',
   wsQueryKey = 'session',
   connectingVerb = 'opening',
@@ -161,13 +165,36 @@ export function useTerminalTmux({
     [updateModifiers],
   )
 
-  const sendRuntimeInput = useCallback(
-    (runtime: SessionRuntime, input: TerminalInput): boolean => {
+  const lastBlockedNotice = useRef(0)
+  const allowInput = useCallback(
+    (runtime: SessionRuntime): boolean => {
       const socket = runtime.socket
-      if (!socket || socket.readyState !== WebSocket.OPEN) {
+      if (activeSessionRef.current !== runtime.session) return false
+      if (
+        !socket ||
+        socket.readyState !== WebSocket.OPEN ||
+        runtime.connectionState !== 'connected' ||
+        inputSessionRef.current !== runtime.session
+      ) {
+        if (Date.now() - lastBlockedNotice.current > 1200) {
+          lastBlockedNotice.current = Date.now()
+          pushToast({
+            level: 'error',
+            title: 'Input paused',
+            message: 'Wait for the terminal target. This input was discarded.',
+          })
+        }
         return false
       }
 
+      return true
+    },
+    [inputSessionRef, pushToast],
+  )
+  const sendRuntimeInput = useCallback(
+    (runtime: SessionRuntime, input: TerminalInput): boolean => {
+      if (!allowInput(runtime) || !runtime.socket) return false
+      const socket = runtime.socket
       const transformed = transformTerminalInput(input, modifiersRef.current)
       if (transformed.data === '') {
         return false
@@ -191,7 +218,7 @@ export function useTerminalTmux({
       }
       return true
     },
-    [updateModifiers],
+    [updateModifiers, allowInput],
   )
 
   const setRuntimeStatus = useCallback(
@@ -333,6 +360,8 @@ export function useTerminalTmux({
           isRuntimeActive: () => runtimesRef.current.get(runtime.session) === runtime,
           fitRuntime,
           sendRuntimeInput,
+          allowInput,
+          getInputGeneration: () => inputSessionRef.generation ?? 0,
         })
       }
 
@@ -341,8 +370,10 @@ export function useTerminalTmux({
     [
       allowWheelInAlternateBuffer,
       fitRuntime,
+      inputSessionRef,
       observeHostResize,
       sendRuntimeInput,
+      allowInput,
       suppressBrowserContextMenu,
       themeId,
     ],
@@ -474,6 +505,7 @@ export function useTerminalTmux({
       runtime: SessionRuntime,
       options?: { resetTerminal?: boolean; force?: boolean },
     ) {
+      if (activeSessionRef.current !== runtime.session) return
       if (!connectionReady) {
         setRuntimeStatus(
           runtime,
@@ -521,30 +553,13 @@ export function useTerminalTmux({
         if (!isSocketCurrent(runtime, generation, socket)) {
           return
         }
-        if (socket.readyState !== WebSocket.CONNECTING) {
-          return
-        }
+
         socket.close()
       }, SOCKET_HANDSHAKE_TIMEOUT_MS)
 
+      runtime.manualCloseReason = null
       socket.onopen = () => {
-        clearRuntimeHandshakeTimer(runtime)
-        if (!isSocketCurrent(runtime, generation, socket)) {
-          return
-        }
-        runtime.manualCloseReason = null
-        runtime.reconnect.reset()
-        setRuntimeStatus(runtime, 'connected', `${connectedVerb} ${runtime.session}`)
-        fitRuntime(runtime)
-
-        if (activeSessionRef.current !== runtime.session) {
-          return
-        }
-        if (isMobileRef.current) {
-          onAttachedMobile()
-        } else {
-          runtime.terminal.focus()
-        }
+        if (isSocketCurrent(runtime, generation, socket)) fitRuntime(runtime)
       }
 
       socket.onmessage = (event) => {
@@ -557,6 +572,20 @@ export function useTerminalTmux({
             const message = JSON.parse(event.data) as {
               type?: string
               message?: string
+              state?: string
+              session?: string
+            }
+            if (
+              message.type === 'status' &&
+              message.state === 'attached' &&
+              message.session === runtime.session &&
+              activeSessionRef.current === runtime.session
+            ) {
+              clearRuntimeHandshakeTimer(runtime)
+              runtime.reconnect.reset()
+              setRuntimeStatus(runtime, 'connected', `${connectedVerb} ${runtime.session}`)
+              if (isMobileRef.current) onAttachedMobile()
+              else if (document.activeElement === document.body) runtime.terminal.focus()
             }
             if (message.type === 'error') {
               setRuntimeStatus(runtime, 'error', message.message ?? 'terminal error')
@@ -590,10 +619,8 @@ export function useTerminalTmux({
       }
 
       socket.onclose = () => {
+        if (!isRuntimeCurrent(runtime, generation)) return
         clearRuntimeHandshakeTimer(runtime)
-        if (!isRuntimeCurrent(runtime, generation)) {
-          return
-        }
         if (runtime.socket === socket) {
           runtime.socket = null
         }
@@ -604,7 +631,7 @@ export function useTerminalTmux({
         const reason = runtime.manualCloseReason ?? 'connection closed'
         runtime.manualCloseReason = null
 
-        if (wasManual) {
+        if (wasManual || activeSessionRef.current !== runtime.session) {
           setRuntimeStatus(runtime, 'disconnected', reason)
           return
         }
@@ -615,7 +642,11 @@ export function useTerminalTmux({
         setRuntimeStatus(runtime, 'connecting', `reconnecting in ${delaySec}s`)
         runtime.reconnectTimer = window.setTimeout(() => {
           runtime.reconnectTimer = null
-          if (isRuntimeCurrent(runtime, generation)) {
+          if (
+            activeSessionRef.current === runtime.session &&
+            isRuntimeCurrent(runtime, generation)
+          ) {
+            onReconnect?.(runtime.session)
             connectRuntime(runtime, { resetTerminal: false })
           }
         }, delay)
@@ -631,6 +662,7 @@ export function useTerminalTmux({
       isRuntimeCurrent,
       isSocketCurrent,
       onAttachedMobile,
+      onReconnect,
       resetModifiers,
       setRuntimeStatus,
       wsPath,
@@ -758,7 +790,7 @@ export function useTerminalTmux({
       const runtime = runtimesRef.current.get(sessionName)
       if (runtime) {
         // Never regress a connected runtime to 'connecting'. The WebSocket
-        // state machine (socket.onopen) is the authority once connected.
+        // state machine (status.attached) is the authority once connected.
         // External callers can target the wrong runtime when activeSessionRef
         // is stale (e.g. during session creation before React re-renders).
         if (runtime.connectionState === 'connected' && next === 'connecting') {
@@ -912,6 +944,26 @@ export function useTerminalTmux({
   }, [])
 
   useEffect(() => {
+    const metrics = terminalMetricsRef.current
+    const runtimes = runtimesRef.current
+    const hosts = hostsRef.current
+    const callbacks = hostCallbacksRef.current
+    Object.defineProperties(metrics, {
+      terminals: { configurable: true, enumerable: true, get: () => runtimes.size },
+      hostCallbacks: { configurable: true, enumerable: true, get: () => callbacks.size },
+      hosts: { configurable: true, enumerable: true, get: () => hosts.size },
+      queuedBytes: {
+        configurable: true,
+        enumerable: true,
+        get: () => Array.from(runtimes.values()).reduce((sum, rt) => sum + rt.writeQueueBytes, 0),
+      },
+      sockets: {
+        configurable: true,
+        enumerable: true,
+        get: () =>
+          Array.from(runtimes.values()).filter((rt) => isSocketOpenOrConnecting(rt.socket)).length,
+      },
+    })
     ;(
       window as typeof window & { __SENTINEL_TERMINAL_METRICS?: unknown }
     ).__SENTINEL_TERMINAL_METRICS = terminalMetricsRef.current
@@ -1017,7 +1069,9 @@ export function useTerminalTmux({
     // freeing a Chrome socket pool slot for the new session.
     if (prevActive !== '' && prevActive !== activeName) {
       const prevRuntime = runtimesRef.current.get(prevActive)
-      if (prevRuntime && isSocketOpenOrConnecting(prevRuntime.socket)) {
+      if (prevRuntime) {
+        prevRuntime.generation += 1
+        clearRuntimeWriteQueue(prevRuntime)
         closeRuntimeSocket(prevRuntime, 'background')
       }
     }
@@ -1027,13 +1081,17 @@ export function useTerminalTmux({
       return
     }
 
-    if (!isSocketOpenOrConnecting(runtime.socket)) {
+    if (!isSocketOpenOrConnecting(runtime.socket) && runtime.reconnectTimer === null) {
       connectRuntime(runtime, { resetTerminal: false })
     }
 
     refreshRuntimeRenderer(runtime)
 
-    if (!isMobileRef.current) {
+    if (
+      prevActive !== activeName &&
+      !isMobileRef.current &&
+      !document.querySelector('[role="dialog"]')
+    ) {
       runtime.terminal.focus()
     }
   }, [
@@ -1166,7 +1224,7 @@ export function useTerminalTmux({
   // Reconnect dead sockets when the tab resumes from background. Only fires
   // on visibilitychange (not focus) to avoid retriggering on every window
   // click, which defeats backoff on flaky connections (mobile / Tailscale).
-  // Does not reset backoff — only socket.onopen should do that.
+  // Does not reset backoff — only status.attached should do that.
   useEffect(() => {
     const reconnectOnResume = () => {
       if (document.visibilityState !== 'visible') return
