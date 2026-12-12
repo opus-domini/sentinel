@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.13.0](https://github.com/opus-domini/sentinel/compare/v0.12.0...v0.13.0) (2026-12-12)
+
+
+### ⚠ BREAKING CHANGES
+
+* **tmux:** HTTP clients must send `sessionIdentity` from a live read when mutating a tmux session. Window actions replace `index` with `tmuxWindowId`. Pane actions require `tmuxWindowId` alongside `paneId`. Reordering windows requires `sessionIdentity` and the complete `windowIds` list.
+
+### Features
+
+* **docs:** adopt faber self-hosted dark theme, native plugins, and updated harness ([b753900](https://github.com/opus-domini/sentinel/commit/b7539009ae90c69f1e860e88f2e2086983f4713c))
+
+
+### Bug Fixes
+
+* **docs:** constrain wide sidebar logo to 156px max-width ([9432638](https://github.com/opus-domini/sentinel/commit/943263886024f1a56c7344f95921e64fcc4f4b70))
+* **docs:** sync Docsify portal shell fixes, topMargin, and 404 page from faber ([cb605f9](https://github.com/opus-domini/sentinel/commit/cb605f9fe2207c607520d0c20c04bd5f6d400618))
+* **tmux:** stabilize session, window and pane tabs during live changes ([#284](https://github.com/opus-domini/sentinel/issues/284)) ([65098d7](https://github.com/opus-domini/sentinel/commit/65098d7c7a41259bb073e763890b22cac9a5c9e6))
+
+
+### Refactors
+
+* **web:** standardize frontend workspace to web/ and align Makefile targets ([f4e08bb](https://github.com/opus-domini/sentinel/commit/f4e08bb367efa426b3898d1d22caf2c7d99111a9))
+
 ## [0.12.0](https://github.com/opus-domini/sentinel/compare/v0.11.4...v0.12.0) (2026-11-28)
 
 
