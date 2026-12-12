@@ -2,10 +2,12 @@
 set -euo pipefail
 
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-artifacts_dir="${SENTINEL_SMOKE_ARTIFACTS_DIR:-$(mktemp -d)}"
+scratch="$root_dir/.work/tmp"
+mkdir -p "$scratch"
+artifacts_dir="${SENTINEL_SMOKE_ARTIFACTS_DIR:-$(mktemp -d "$scratch/terminal.XXXXXX")}"
 keep_artifacts="${SENTINEL_SMOKE_KEEP_ARTIFACTS:-0}"
-data_dir="$(mktemp -d)"
-tmux_dir="$(mktemp -d)"
+data_dir="$(mktemp -d "$scratch/terminal-data.XXXXXX")"
+tmux_dir="$(mktemp -d "$scratch/terminal-tmux.XXXXXX")"
 server_pid=""
 session_name="sentinel-smoke-$(date +%s)-$$"
 browser_session="sentinel-smoke-${session_name}"
@@ -33,7 +35,7 @@ assert_tmux_isolated() {
   local socket_path expected_socket
   expected_socket="$tmux_dir/tmux-$(id -u)/default"
   socket_path="$(smoke_tmux display-message -p -t "=$session_name" '#{socket_path}' 2>/dev/null || true)"
-  if [[ "$socket_path" != "$expected_socket" ]]; then
+  if [[ "$socket_path" != "$expected_socket" || "$(smoke_tmux list-sessions -F '#{session_name}')" != "$session_name" ]]; then
     echo "tmux isolation check failed: session socket is '${socket_path:-none}', expected '$expected_socket'" >&2
     exit 1
   fi
@@ -43,18 +45,20 @@ assert_tmux_isolated() {
 cleanup() {
   local status=$?
 
-  smoke_tmux kill-server >/dev/null 2>&1 || true
-
-  agent-browser --session "$browser_session" close --all >/dev/null 2>&1 || true
+  agent-browser --session "$browser_session" close >/dev/null 2>&1 || true
 
   if [[ -n "$server_pid" ]]; then
     kill "$server_pid" >/dev/null 2>&1 || true
     wait "$server_pid" >/dev/null 2>&1 || true
   fi
 
+  if smoke_tmux list-sessions >/dev/null 2>&1; then
+    assert_tmux_isolated
+    smoke_tmux kill-server
+  fi
   rm -rf "$data_dir" "$tmux_dir"
 
-  if [[ "$status" -eq 0 && "$keep_artifacts" != "1" ]]; then
+  if [[ "$status" -eq 0 && "$keep_artifacts" != "1" && -z "${SENTINEL_SMOKE_ARTIFACTS_DIR:-}" ]]; then
     rm -rf "$artifacts_dir"
   else
     echo "smoke artifacts: $artifacts_dir" >&2
@@ -136,12 +140,14 @@ send_terminal_output() {
   local end="$3"
   local emoji_pack="\\U0001f469\\u200d\\U0001f4bb\\U0001f3f3\\ufe0f\\u200d\\U0001f308\\U0001f1e7\\U0001f1f7\\U0001f1fa\\U0001f1f8\\U0001f680\\U0001f525\\U0001f600\\U0001f602\\U0001f60a\\U0001f970\\U0001f60e\\U0001f92f\\u2728\\u26a1\\U0001f308\\U0001f48e\\U0001f9ea\\U0001f6e0\\ufe0f\\u2705\\u274c"
 
+  assert_tmux_isolated
   smoke_tmux send-keys -t "$session_name" \
     "python3 -c 'emoji=\"${emoji_pack}\"; [print(\"${prefix}_%04d \\u2699 \\u03bb \\ue0b6\\ue0b4 \\u250c\\u2500\\u252c\\u2500\\u2510 \\u2502 \\U0001f60a \\u2502 \\u25e2\\u25e3 \\u2591\\u2592\\u2593 \\u2714 \\u2718 \\u2192 \\u2190 EMOJI_STRESS %s\" % (i, emoji)) for i in range(${start}, ${end} + 1)]'" \
     C-m
 }
 
 send_pixel_probe() {
+  assert_tmux_isolated
   smoke_tmux send-keys -t "$session_name" \
     "python3 -c 'print(\"\\033[2J\\033[H\", end=\"\"); colors=[(255,210,40,\"PIXEL_PROBE_YELLOW\"),(40,220,160,\"PIXEL_PROBE_GREEN\"),(245,80,140,\"PIXEL_PROBE_PINK\")]; fill=\"\\u2588\\u2593\\u2592\\u2591\"*4; [print(\"\\033[38;2;%d;%d;%dm%s %s\\033[0m\" % (r,g,b,label,fill)) for r,g,b,label in colors]; print(\"\\033[30mPIXEL_PROBE_LOW_CONTRAST \" + \"\\u2588\"*16 + \"\\033[0m\")'" \
     C-m
@@ -521,10 +527,13 @@ base_url="http://127.0.0.1:${port}"
 echo "building web assets"
 npm --prefix "$root_dir/web" run build
 
+(cd "$root_dir" && go build -o "$data_dir/sentinel" ./cmd/sentinel)
 echo "starting sentinel at $base_url"
 (
   cd "$root_dir"
-  env -u TMUX -u TMUX_PANE \
+  exec env -i PATH="$PATH" HOME="$data_dir" HISTFILE=/dev/null USER="$(id -un)" SHELL=/bin/bash LANG=C.UTF-8 \
+    XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" \
+    DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus}" \
     TMUX_TMPDIR="$tmux_dir" \
     SENTINEL_SERVER_HOST="127.0.0.1" \
     SENTINEL_SERVER_PORT="${port}" \
@@ -532,7 +541,7 @@ echo "starting sentinel at $base_url"
     SENTINEL_DATA_DIR="$data_dir" \
     SENTINEL_STORAGE_PATH="$data_dir/sentinel.db" \
     SENTINEL_LOG_PATH="$artifacts_dir/server-runtime.log" \
-    go run ./cmd/sentinel daemon
+    "$data_dir/sentinel" daemon
 ) >"$artifacts_dir/server.log" 2>&1 &
 server_pid=$!
 wait_for_server "$base_url"
@@ -576,12 +585,15 @@ agent-browser --session "$browser_session" eval \
   "window.dispatchEvent(new Event('orientationchange'))" >/dev/null
 agent-browser --session "$browser_session" wait 500 >/dev/null
 agent-browser --session "$browser_session" eval \
-  "(() => { const body = document.body.innerText; const terminalMetrics = window.__SENTINEL_TERMINAL_METRICS || {}; const terminalCanvasCount = document.querySelectorAll('.xterm canvas').length; const controls = document.querySelector('[data-testid=\"terminal-controls\"]'); const keyGrid = controls?.querySelector('[aria-label=\"Terminal keys\"]'); const primaryKeys = [...(keyGrid?.querySelectorAll('button') || [])]; const bottomNav = document.querySelector('.mobile-primary-nav'); const moreRect = document.querySelector('[aria-label=\"More terminal keys\"]')?.getBoundingClientRect(); const paneActions = document.querySelector('[aria-label=\"Create pane\"]'); const paneActionsRect = paneActions?.getBoundingClientRect(); const paneRect = document.querySelector('[aria-label^=\"Select pane \"]')?.getBoundingClientRect(); return { terminalPresent: Boolean(document.querySelector('.xterm')), screenPresent: Boolean(document.querySelector('.xterm-screen')), usesDomRenderer: terminalMetrics.renderer === 'dom' && terminalCanvasCount === 0, hasMobileControls: Boolean(document.querySelector('[aria-label=\"Toggle keyboard\"]')), hasEnter: Boolean(document.querySelector('[aria-label=\"Enter\"]')), hasMore: Boolean(moreRect), hasSelect: Boolean(document.querySelector('[aria-label=\"Select terminal text\"]')), controlsSingleRow: controls?.getBoundingClientRect().height === 44, controlsFitViewport: Boolean(keyGrid) && keyGrid.scrollWidth <= keyGrid.clientWidth && primaryKeys.every((button) => { const rect = button.getBoundingClientRect(); return rect.left >= 0 && rect.right <= window.innerWidth; }), moreFullyVisible: Boolean(moreRect) && moreRect.left >= 0 && moreRect.right <= window.innerWidth, paneActionMatchesPane: Boolean(paneActionsRect && paneRect) && Math.abs(paneActionsRect.height - paneRect.height) <= 1, bottomNavTouchSafe: (bottomNav?.getBoundingClientRect().height || 0) >= 44, sessionCloseHidden: !document.querySelector('[aria-label^=\"Close \"][aria-label$=\" tab\"]'), paneActionsConsolidated: Boolean(paneActions?.querySelector('.lucide-plus')) && !document.querySelector('[aria-label=\"Split vertical\"]'), hasFooterSize: body.includes('cols ') && body.includes(' rows '), terminalMetrics, terminalCanvasCount, viewportWidth: window.innerWidth, viewportHeight: window.innerHeight }; })()" \
+  "(() => { const terminalMetrics = window.__SENTINEL_TERMINAL_METRICS || {}; const terminalCanvasCount = document.querySelectorAll('.xterm canvas').length; const controls = document.querySelector('[data-testid=\"terminal-controls\"]'); const keyGrid = controls?.querySelector('[aria-label=\"Terminal keys\"]'); const primaryKeys = [...(keyGrid?.querySelectorAll('button') || [])]; const bottomNav = document.querySelector('.mobile-primary-nav'); const moreRect = document.querySelector('[aria-label=\"More terminal keys\"]')?.getBoundingClientRect(); const paneActions = document.querySelector('[aria-label=\"Create pane\"]'); const paneActionsRect = paneActions?.getBoundingClientRect(); const paneRect = document.querySelector('[aria-label^=\"Select pane \"]')?.getBoundingClientRect(); return { terminalPresent: Boolean(document.querySelector('.xterm')), screenPresent: Boolean(document.querySelector('.xterm-screen')), usesDomRenderer: terminalMetrics.renderer === 'dom' && terminalCanvasCount === 0, hasMobileControls: Boolean(document.querySelector('[aria-label=\"Toggle keyboard\"]')), hasEnter: Boolean(document.querySelector('[aria-label=\"Enter\"]')), hasMore: Boolean(moreRect), hasSelect: Boolean(document.querySelector('[aria-label=\"Select terminal text\"]')), controlsSingleRow: controls?.getBoundingClientRect().height === 44, controlsFitViewport: Boolean(keyGrid) && keyGrid.scrollWidth <= keyGrid.clientWidth && primaryKeys.every((button) => { const rect = button.getBoundingClientRect(); return rect.left >= 0 && rect.right <= window.innerWidth; }), moreFullyVisible: Boolean(moreRect) && moreRect.left >= 0 && moreRect.right <= window.innerWidth, paneActionMatchesPane: Boolean(paneActionsRect && paneRect) && Math.abs(paneActionsRect.height - paneRect.height) <= 1, bottomNavTouchSafe: (bottomNav?.getBoundingClientRect().height || 0) >= 44, sessionCloseHidden: !document.querySelector('[aria-label^=\"Close \"][aria-label$=\" tab\"]'), paneActionsConsolidated: Boolean(paneActions?.querySelector('.lucide-plus')) && !document.querySelector('[aria-label=\"Split vertical\"]'), hasFooterSize: /^Terminal dimensions: [1-9][0-9]* columns by [1-9][0-9]* rows$/.test(document.querySelector('footer button[aria-label^=Terminal]')?.getAttribute('aria-label')), terminalMetrics, terminalCanvasCount, viewportWidth: window.innerWidth, viewportHeight: window.innerHeight }; })()" \
   >"$artifacts_dir/mobile-eval.json"
 validate_eval_json "$artifacts_dir/mobile-eval.json" \
   terminalPresent screenPresent usesDomRenderer hasMobileControls hasEnter hasMore hasSelect \
   controlsSingleRow controlsFitViewport moreFullyVisible paneActionMatchesPane bottomNavTouchSafe \
   sessionCloseHidden paneActionsConsolidated hasFooterSize
+# A resize can push the desktop probe into scrollback. Render at the measured dimensions.
+send_pixel_probe
+wait_for_pixel_probe_eval "$artifacts_dir/mobile-pixel-probe-eval.json"
 capture_terminal_pixels mobile
 
 agent-browser --session "$browser_session" focus '.xterm-helper-textarea' >/dev/null
