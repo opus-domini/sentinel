@@ -1,33 +1,21 @@
 {
-  "schema_version": 1,
-  "faber_version": "0.5.0",
+  "schema_version": 3,
+  "faber_version": "0.0.3",
   "project": {
-    "name": "sentinel",
-    "module": "github.com/opus-domini/sentinel",
-    "author": "Hugo Andrade de Oliveira",
     "docs_lang": "en",
-    "specs_lang": "en",
-    "capabilities": [
-      "cli",
-      "api",
-      "storage:sqlite",
-      "web",
-      "daemon"
-    ]
+    "specs_lang": "en"
   },
   "managed_files": {
-    ".agents/skills/sdlc-challenge/SKILL.md": "sha256:01cc77e6766379e70303b1981fa3ccd13a1dc1ab144c978347824034d6a9244b",
-    ".agents/skills/sdlc-docs/SKILL.md": "sha256:0d83d846c680f9bbdb8248954adf172e47ccf2cc52ca9819710a7725f5dea548",
-    ".agents/skills/sdlc-implement/SKILL.md": "sha256:75da7dcaff70993f1ff7e36a345a65bfa9e8c71959af1507c653556ae5887052",
-    ".agents/skills/sdlc-plan/SKILL.md": "sha256:3592e84fd0235039b16285efc3856da23a61fd8ed7a50c07b0721d4541acb6a5",
-    ".agents/skills/sdlc-preview/SKILL.md": "sha256:342c8ab64494317ec55816d897f0a17531cb652f164049aff44aa9255877b4e7",
-    ".agents/skills/sdlc-preview/assets/preview-shell.html": "sha256:82c52aa68a112a7309b27e606c1ac88de3aceebaf3e810c08eb7f5428fe8f3cd",
-    ".agents/skills/sdlc-preview/scripts/check-preview.sh": "sha256:fd8b4f119f52a1944542b25dd5e3102446a945b2c1bab12f0cd15fcfe91ae2cd",
-    ".agents/skills/sdlc-research/SKILL.md": "sha256:53445a6ba7b01d1b36f135fba41cb0c43b8b78865b4cd8b7571dda900969fd88",
-    ".agents/skills/sdlc-review/SKILL.md": "sha256:408f0a20d28552fbf2c275e8ba2dce44aff0d977fde21d8d7337ca2890163fca",
-    ".agents/skills/sdlc-specify/SKILL.md": "sha256:e604b7538129dc93a7c4bd0f60c907d6feb5a4be6bd9752df654e1a508314aa9",
-    "internal/contract/docs_test.go": "sha256:90fe8f28338603ab5e6f8ab515162fbc2e7c6cbc7973f4f83847686af214c7a9",
-    "scripts/go-test-nonempty.sh": "sha256:9b777a6b5fe67923547966231efea2c6a75e8482b99bca7cc2a0f0d697463e47",
-    "specs/README.md": "sha256:edcef2ab41d8705fa4fbfca1d1369fe39b1fb799c8eddf59335440a12330d589"
+    ".agents/skills/faber-challenge/SKILL.md": "sha256:83a06ba89958117a632df3df90fe017324dcc9fb5a65eb8abc514249c6a0dc24",
+    ".agents/skills/faber-docs/SKILL.md": "sha256:c68b15f6f157795aa9327258dcb8afb21d44e274786047dc2902562db9c9c0db",
+    ".agents/skills/faber-implement/SKILL.md": "sha256:aa333e8dc0057e5124c3994ba91372716eae970bdefd403a753effa4f453e6f6",
+    ".agents/skills/faber-plan/SKILL.md": "sha256:f5fad8fbf651fe31acffb47598dece2f9ed177eb8778305cc622d5bf96a4cdda",
+    ".agents/skills/faber-preview/SKILL.md": "sha256:a1ad13b58b3e9fe9476f3e1b6275ed09371bfdb826ca44773c66f636c6e7b542",
+    ".agents/skills/faber-preview/assets/preview-shell.html": "sha256:d5983e6d86093b7dd63d7f082fa1ff5ba98eb0542ff0b27371cda0c0d8740210",
+    ".agents/skills/faber-preview/scripts/check-preview.sh": "sha256:b7dc1171c9e67ab9f1de6fc1764e91d987dfc607005fb761369813cbdec03eac",
+    ".agents/skills/faber-research/SKILL.md": "sha256:b40ed496a9442934076ac91930149c8e552ffd6d808561ee81c628d3cf9c97c9",
+    ".agents/skills/faber-review/SKILL.md": "sha256:89a09e5663d58910ab607aaa46706da3637f2860b72c66dd592d549b81bae063",
+    ".agents/skills/faber-specify/SKILL.md": "sha256:b73e6c616ca5fd5b874a512154b8df9924a6965bc915107fbe8afc0aeb9486d3",
+    "specs/README.md": "sha256:1bd99ee3484df0c71b75615e3cdc3cce5dbdf43a01e2e06884dd8be707d235a6"
   }
 }
