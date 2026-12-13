@@ -51,10 +51,10 @@
 # Faber managed SDLC harness
 !/.agents
 !/.agents/skills
-!/.agents/skills/sdlc-*
-!/.agents/skills/sdlc-*/**
+!/.agents/skills/faber-*
+!/.agents/skills/faber-*/**
 !/.claude
 !/.claude/skills
-!/.claude/skills/sdlc-*
+!/.claude/skills/faber-*
 !/specs
 !/specs/**/*

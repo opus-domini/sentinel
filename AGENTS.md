@@ -2,8 +2,8 @@
 
 ## Language & Conventions
 - **Code, comments, identifiers, CLI flags/help, `Makefile`, `.golangci.yml`, and Conventional Commits:** `en`
-- **Living documentation (`docs/`):** `en` (configured in `.faber.json` `project.docs_lang`)
-- **Specifications & plans (`specs/`):** `en` (configured in `.faber.json` `project.specs_lang`)
+- **Living documentation (`docs/`):** `en` (shown by `faber check`)
+- **Specifications & plans (`specs/`):** `en` (shown by `faber check`)
 
 ## Project Structure & Module Organization
 - `cmd/sentinel/`: thin CLI entrypoint (`main()` -> `cli.Run()` -> `server.Serve()` -> `run()`; `Serve()`/`run()` split avoids `exitAfterDefer`, leaving `os.Exit` exclusively in `main()`).
@@ -50,8 +50,8 @@
 ## SDLC Workflow & Local Workspace (Faber Harness)
 
 For feature work, confirm scope before planning and design before implementation. When resuming, recover the approved scope, design, revision, evidence and next authorized action. Reuse decisions that still apply. Locate the ADR catalog through the `<!-- adr -->` marker in `docs/_sidebar.md`. Run review builds in isolation if they could change tracked files.
-- Sentinel uses the `faber` managed harness tracked in `.faber.json` (verify with `faber check .`, evolve managed skills/scripts with `faber update . --dry-run`).
-- **Canonical SDLC skills (`.agents/skills/sdlc-*`):** `sdlc-specify`, `sdlc-research`, `sdlc-plan`, `sdlc-implement`, `sdlc-review`, `sdlc-docs`, plus optional read-only `sdlc-preview` (disposable offline HTML previews in `.work/tmp/previews/` with mandatory Markdown Sync-Back) and `sdlc-challenge` (bounded adversarial consensus for pre-implementation One-Way Doors).
+- Sentinel uses the `faber` managed harness tracked in `.faber.json` (verify with `faber check`, evolve managed skills/scripts with `faber update --dry-run`).
+- **Canonical Faber skills (`.agents/skills/faber-*`):** `faber-specify`, `faber-research`, `faber-plan`, `faber-implement`, `faber-review`, `faber-docs`, plus optional read-only `faber-preview` (disposable offline HTML previews in `.work/tmp/previews/` with mandatory Markdown Sync-Back) and `faber-challenge` (bounded adversarial consensus for pre-implementation One-Way Doors).
 - **Versioned history vs living truth:** point-in-time specs/plans/reviews live in `specs/{YYYY-MM}/{DD}-{slug}/` (text-only, no binary media or HTML previews); living documentation lives in `docs/`.
 - **Unified local gitignored workspace (`.work/`):** `.work/tmp/` holds disposable logs, coverage, showcase captures, and previews (wiped by `make clean`); `.work/refs/` holds external read-only references (preserved by `make clean`); `.work/notes/` holds optional personal scratchpads (preserved by `make clean`, never written by skills or cited in `docs/`).
 

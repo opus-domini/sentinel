@@ -1,6 +1,7 @@
 #!/usr/bin/env sh
 # Guardrail verifying that an HTML preview lives under .work/tmp/previews/,
-# carries the non-authoritative banner marker, and works 100% offline over file://.
+# carries the non-authoritative banner marker, names its source record, and works
+# 100% offline over file://.
 set -eu
 
 if [ "$#" -ne 1 ]; then
@@ -31,27 +32,41 @@ case "$abs" in
     ;;
 esac
 
-if ! grep -qF 'data-faber-preview="non-authoritative"' "$abs"; then
+# Fold attribute line breaks. This is a static check, not an HTML runtime.
+flat=$(tr '\r\n' '  ' < "$abs")
+contains() {
+  printf '%s\n' "$flat" | grep -Eiq "$1"
+}
+if ! contains 'data-faber-preview="non-authoritative"'; then
   echo "FAIL: missing required banner marker data-faber-preview=\"non-authoritative\": $abs" >&2
   exit 1
 fi
-if grep -Eiq '<script[^>]+src=["'\'']?(https?:)?//' "$abs"; then
+if contains 'specs/[{]YYYY-MM[}]/[{]DD[}]-[{]slug[}]'; then
+  echo "FAIL: the banner still shows the placeholder source. Name the record this preview comes from: $abs" >&2
+  exit 1
+fi
+remote="[[:space:]]*=[[:space:]]*[\"']?[[:space:]]*(https?:)?//"
+if contains "<script[^>]+src$remote"; then
   echo "FAIL: external <script src=...> is forbidden in offline previews: $abs" >&2
   exit 1
 fi
-if grep -Eiq '<link[^>]+href=["'\'']?(https?:)?//' "$abs"; then
+if contains "<link[^>]+href$remote"; then
   echo "FAIL: external <link href=...> (CDN/fonts) is forbidden in offline previews: $abs" >&2
   exit 1
 fi
-if grep -Eiq '@import[[:space:]]+(url\()?["'\'']?(https?:)?//' "$abs"; then
-  echo "FAIL: external CSS @import is forbidden in offline previews: $abs" >&2
+if contains "<(img|video|audio|iframe|source|embed|object|image)[^>]+(src|href|data|poster|srcset)$remote"; then
+  echo "FAIL: external media is forbidden in offline previews: $abs" >&2
   exit 1
 fi
-if grep -Eiq 'type=["'\'']module["'\'']' "$abs"; then
+if contains "(@import[[:space:]]+(url\()?|url\()[[:space:]]*[\"']?[[:space:]]*(https?:)?//"; then
+  echo "FAIL: external CSS @import or url is forbidden in offline previews: $abs" >&2
+  exit 1
+fi
+if contains "type[[:space:]]*=[[:space:]]*['\"]?module(['\"[:space:]>]|$)"; then
   echo "FAIL: type=\"module\" scripts fail over file:// due to CORS; use classic inline <script>: $abs" >&2
   exit 1
 fi
-if grep -Eiq '(^|[^[:alnum:]_])(fetch[[:space:]]*\(|XMLHttpRequest)' "$abs"; then
+if contains '(^|[^[:alnum:]_])(fetch[[:space:]]*\(|XMLHttpRequest)'; then
   echo "FAIL: network fetch/XMLHttpRequest is forbidden in offline previews: $abs" >&2
   exit 1
 fi
