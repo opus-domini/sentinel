@@ -1,13 +1,13 @@
 {
   "schema_version": 4,
-  "faber_version": "0.3.0",
+  "faber_version": "0.3.1",
   "project": {
     "docs_lang": "en",
     "specs_lang": "en"
   },
   "managed_files": {
     ".agents/skills/faber-challenge/SKILL.md": "sha256:9f0dbededd4d52fdcf2e87a524d9947783c685bef9582273fc93e76947c95434",
-    ".agents/skills/faber-docs/SKILL.md": "sha256:409390afb76b4832bbac7f66265a7a5b49268f2590cf73ef00cfe614d272c20f",
+    ".agents/skills/faber-docs/SKILL.md": "sha256:5407e47389a9f07456f357235756206111b7922214bda27068cf54b051320fe8",
     ".agents/skills/faber-implement/SKILL.md": "sha256:71b5bd9fe0421e9f739efa923f4ce4025c877681ac629738380bca1c6dd464d3",
     ".agents/skills/faber-plan/SKILL.md": "sha256:181a172155b1cf08d0df68ea2a8a409f55f6fa34cdc84ff07cd310d44fd4a833",
     ".agents/skills/faber-preview/SKILL.md": "sha256:5ba50b517bd3138204368e6f96f82f199a08b581a00256ea68a388e9d1b306a3",
