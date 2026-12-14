@@ -1,4 +1,4 @@
-# ADR 0001: Bind window actions to live tmux identities
+# ADR 0001 — Bind window actions to live tmux identities
 
 - **Status:** Accepted
 - **Date:** 2026-12-11
