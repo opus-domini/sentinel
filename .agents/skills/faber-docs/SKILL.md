@@ -14,7 +14,7 @@ This skill edits **documentation only**; never modify product source code or bus
 When invoking this skill:
 
 - read the project instructions, the current navigation and ADR catalog, affected source code and relevant initiative records;
-- write in the language of the page you edit; for a new page or decision, use the Docs language that `faber check` prints;
+- write in the language of the page you edit; for a new page or decision, use the `docs-lang` that `faber config show` prints;
 - use the current implementation as the source of truth. Keep living documentation independent of initiative records;
 - follow the existing site structure, navigation and decision catalog. Apply the Docsify conventions below only when the project uses that portal;
 - synchronize navigation and decision links with the documentation you change;
