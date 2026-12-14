@@ -1,11 +1,11 @@
 ---
 name: faber-plan
-description: Plans an approved specification as incremental, verifiable milestones in specs/{YYYY-MM}/{DD}-{slug}/plan.md. Use for standard and architectural changes after scope approval.
+description: Plans approved requirements as incremental, verifiable milestones in specs/{YYYY-MM}/{DD}-{slug}/plan.md. Use for standard and architectural changes after scope approval.
 ---
 
 # Faber Plan
 
-Turn `spec.md` (and current repository context) into a complete, traceable, directly executable implementation plan without reopening foundational decisions.
+Turn `requirements.md` (and current repository context) into a complete, traceable, directly executable implementation plan without reopening foundational decisions.
 
 This skill **plans only**. It does not implement code or create commits during the same invocation.
 
@@ -15,7 +15,7 @@ When invoking this skill:
 
 - read the project instructions and `specs/README.md`;
 - write in the language of the record: a new draft names it in its header line;
-- recover the human scope decision from the conversation, PR or an existing record. Check it covers the actual spec revision or identified working diff. An issue alone may justify a fast fix. If scope is missing or materially different, pause the affected planning and identify the decision needed. Reuse valid authorization without asking again;
+- recover the human scope decision from the conversation, PR or an existing record. Check it covers the actual revision of the requirements or the identified working diff. An issue alone may justify a fast fix. If scope is missing or materially different, pause the affected planning and identify the decision needed. Reuse valid authorization without asking again;
 - inspect interfaces, callers, import rules, tests, project automation and documentation before naming files or commands;
 - lock architectural decisions wherever evidence supports it, and flag when the change requires a new ADR in the project's decision catalog;
 - convert current limitations into explicit enabling prerequisites rather than quietly shrinking the target state;
@@ -28,7 +28,7 @@ When invoking this skill:
 
 Use the project's instructions and actual test runner. Look for documented validation commands in the project instructions, contributor guidance and CI. Verify they exist before copying them into a plan. Record gaps. Permission to implement does not grant permission to commit, publish or deploy.
 
-For each acceptance criterion identify the phase that can prove it. Distinguish local checks, remote CI, publication, installation and observation when applicable. For a time window, specify the start event, workload, success threshold and observation period. Keep those checks open until the evidence exists.
+For each acceptance criterion identify the phase that can prove it. Distinguish local checks, remote CI, publication, installation and observation when applicable. For a time window, name the start event, workload, success threshold and observation period. Keep those checks open until the evidence exists.
 
 Unless the project says otherwise:
 
@@ -42,13 +42,13 @@ Unless the project says otherwise:
 
 ## Design a plan that another session can execute
 
-Find prior plans with `faber plan list`. Run `faber status <id>`, then read the specification completely with `faber spec show <id>`, and the research with `faber research show <id>` when the initiative has one. Use `faber plan new <id>` once. If a plan exists, read `faber plan show <id>`. Preserve earlier decisions and verification history.
+Find prior plans with `faber plan list`. Run `faber status <id>`, then read the requirements completely with `faber requirements show <id>`, and the research with `faber research show <id>` when the spec has one. Use `faber plan new <id>` once. If a plan exists, read `faber plan show <id>`. Preserve earlier decisions and verification history.
 
 Complete the generated sections. State target state, boundaries, alternatives, prerequisites, affected paths, documentation decisions, branch and validation order. Use an optional challenge for an expensive or contested decision.
 
 - Split the initial milestone into coherent increments. Keep stable two-digit or longer IDs under each `### M01: Title`. Each milestone has TASK, VAL and CLOSE items. Preserve the generated top-level checkbox syntax.
 - VAL items link to declared criteria, for example `M01.VAL01 (AC-01, AC-02)`. Give each an exact native command, the expected behavior and a failure case. Verify that the test runner will run at least one relevant test.
-- Specify the conditions for closure, including reviewed scope, any documentation deferral, fast checks and evidence. Keep final integrated checks separate and unnumbered. Start every checkbox open.
+- State the conditions for closure, including reviewed scope, any documentation deferral, fast checks and evidence. Keep final integrated checks separate and unnumbered. Start every checkbox open.
 
 ## Ask for design approval
 

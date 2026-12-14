@@ -1,6 +1,6 @@
 ---
 name: faber-research
-description: Produces a formal comparative analysis of external references (repositories, docs, RFCs, specs) against the current codebase and saves it to specs/{YYYY-MM}/{DD}-{slug}/research.md. Use when an initiative needs technical benchmarking or comparison with external patterns before specifying or planning.
+description: Produces a formal comparative analysis of external references (repositories, docs, RFCs, standards) against the current codebase and saves it to specs/{YYYY-MM}/{DD}-{slug}/research.md. Use when a spec needs technical benchmarking or comparison with external patterns before its requirements or its plan are written.
 ---
 
 # Faber Research
@@ -21,7 +21,7 @@ When invoking this skill:
 - separate external facts, local repository facts, trade-offs, and recommendations clearly;
 - store cloned reference repositories and local source summaries exclusively under `.work/refs/` (preserved by workspace cleanup);
 - place disposable analysis scripts or temporary outputs exclusively under `.work/tmp/` (cleaned by workspace cleanup);
-- write only the file `faber research new` creates, as plain text and Mermaid;
+- write only in `research.md`, as plain text and Mermaid, and leave the other records of the spec as they are;
 - when competing designs for a hard-to-reverse decision remain contested before you write section 7 (recommendations), optionally invoke `faber-challenge` and copy its decision summary into sections 5 and 7;
 - do not modify source code, `docs/`, commits, or branches.
 
@@ -33,7 +33,7 @@ When invoking this skill:
 
 ## Find or start the record
 
-Use `faber research list` to find reports. Use `faber research new <slug>` to start or resume a unique initiative. For a specific date already in use, pass the full ID to `faber research new <id>`. Read an existing report with `faber research show <id>`. Keep its dated ID for a later specification.
+Use `faber research list` to find reports. Research joins a spec: when none exists yet, create it with `faber spec new <slug>`, then run `faber research new <id>`. Read an existing report with `faber research show <id>`. The spec comes with a draft of its requirements. Leave that draft untouched for `faber-requirements`.
 
 ## Workflow
 

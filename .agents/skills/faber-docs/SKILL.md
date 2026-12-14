@@ -5,7 +5,7 @@ description: Keeps the repository’s living documentation, examples and decisio
 
 # Faber Docs
 
-Distill permanent engineering knowledge from an initiative into the repository's living documentation (`docs/`, including ADRs, and `README.md`), ensuring complete parity with current code.
+Distill permanent engineering knowledge from a spec into the repository's living documentation (`docs/`, including ADRs, and `README.md`), ensuring complete parity with current code.
 
 This skill edits **documentation only**; never modify product source code or business-logic tests.
 
@@ -13,9 +13,9 @@ This skill edits **documentation only**; never modify product source code or bus
 
 When invoking this skill:
 
-- read the project instructions, the current navigation and ADR catalog, affected source code and relevant initiative records;
+- read the project instructions, the current navigation and ADR catalog, affected source code and the records of the relevant spec;
 - write in the language of the page you edit; for a new page or decision, use the `docs-lang` that `faber config show` prints;
-- use the current implementation as the source of truth. Keep living documentation independent of initiative records;
+- use the current implementation as the source of truth. Keep living documentation independent of the records in `specs/`;
 - follow the existing site structure, navigation and decision catalog. Apply the Docsify conventions below only when the project uses that portal;
 - synchronize navigation and decision links with the documentation you change;
 - create or update an ADR beside the catalog whenever a structural architectural decision is made;
