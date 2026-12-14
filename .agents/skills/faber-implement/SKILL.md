@@ -17,7 +17,7 @@ When invoking this skill:
 
 - read the project instructions and `specs/README.md` before editing code;
 - follow the project's conventions for code, comments, user-facing text and commit messages, and write `plan.md` evidence in the language of the plan;
-- check the current branch and `git status --short`; create or resume the branch specified in the plan (never discard, `reset`, or `stash` preexisting user changes);
+- check the current branch and `git status --short`; create or resume the branch the plan names (never discard, `reset`, or `stash` preexisting user changes);
 - execute one milestone at a time in dependency order;
 - honor all architectural boundaries declared by the project, style conventions, and public contracts;
 - write behavioral tests alongside every change (see the rule below); never comment out, skip or weaken an assertion to make a build pass;
@@ -43,7 +43,7 @@ Work on the standard local branch when only one task is active. Create a worktre
 
 ## Before the first edit
 
-For formal work run `faber status <id>`, then read the plan and its specification completely with `faber plan show <id>` and `faber spec show <id>`. Compare the plan digest, open items and prior scope to the actual checkout. An unfamiliar document requires human reading. Keep the fast track available for a bounded fix.
+For formal work run `faber status <id>`, then read the plan and the requirements completely with `faber plan show <id>` and `faber requirements show <id>`. Compare the plan digest, open items and prior scope to the actual checkout. An unfamiliar document requires human reading. Keep the fast track available for a bounded fix.
 
 1. Recover the scope and design decisions from the existing conversation, PR or records. Compare the approved revision or identified working diff with current files, including additions. Reuse valid authority. A plan alone does not establish approval. If a required decision is missing, pause only the affected work and identify what remains undecided.
 2. Verify the starting revision. In a new repository without a first commit, record the initial tree and follow local policy for work on an unborn branch. Never create a baseline commit without authorization.
@@ -83,7 +83,7 @@ In the existing plan, conversation or PR, identify the authorized scope and desi
 When the review returns `CHANGES_REQUESTED` or `BLOCKED`:
 
 1. Read it completely with `faber review show <id>` and list all `BLOCKER` and `MAJOR` findings (`REV-*`).
-2. Fix findings on the **same initiative branch** without rewriting history (never run `git commit --amend` on already closed milestones).
+2. Fix findings on the **same branch** without rewriting history (never run `git commit --amend` on already closed milestones).
 3. Add or strengthen tests covering every fixed finding.
 4. Repeat the failing check, the project’s fast checks and the integrated checks when the fixes are done.
 5. If explicitly authorized, commit the fixes following the project's convention and name the findings each commit resolves, for example `fix(review): reject the inclusive cutoff (REV-001)`. Then hand back for another `faber-review` pass, which appends a `## Re-evaluation` section to `review.md`.

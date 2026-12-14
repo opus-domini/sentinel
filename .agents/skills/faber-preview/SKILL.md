@@ -1,11 +1,11 @@
 ---
 name: faber-preview
-description: Builds a disposable, offline, single-file HTML preview under .work/tmp/previews/ from an existing spec.md or plan.md. Use when seeing a UI flow, a CLI mockup or an architecture view would help a person decide before approving scope or design. Strictly read-only over code, specs/ and docs/; never replaces the Markdown records.
+description: Builds a disposable, offline, single-file HTML preview under .work/tmp/previews/ from an existing requirements.md or plan.md. Use when seeing a UI flow, a CLI mockup or an architecture view would help a person decide before approving scope or design. Strictly read-only over code, specs/ and docs/; never replaces the Markdown records.
 ---
 
 # Faber Preview
 
-Generate a fast, self-contained HTML view of a specification (`spec.md`) or implementation plan (`plan.md`) so a person can judge layout, state transitions, CLI output or architecture before approving the scope or the design.
+Generate a fast, self-contained HTML view of the requirements (`requirements.md`) or the implementation plan (`plan.md`) of a spec so a person can judge layout, state transitions, CLI output or architecture before approving the scope or the design.
 
 `.work/notes/` belongs to the person: never read it as input or write to it.
 
@@ -31,12 +31,12 @@ When invoking this skill:
 .work/tmp/previews/<slug>/<view>.html
 ```
 
-- Use the initiative slug as `<slug>` (for example `.work/tmp/previews/auth-flow/ui.html` and `plan.html`), so the views of one initiative stay together.
+- Use the slug of the spec as `<slug>` (for example `.work/tmp/previews/auth-flow/ui.html` and `plan.html`), so the views of one spec stay together.
 - For a quick single-view preview, `.work/tmp/previews/<slug>.html` is also valid.
 
 ## Workflow
 
-1. **Read the source record:** read the target with `faber spec show <id>` or `faber plan show <id>`, and `.agents/skills/faber-preview/assets/preview-shell.html` for tokens, interactive tab and state helpers, and commented component slots.
+1. **Read the source record:** read the target with `faber requirements show <id>` or `faber plan show <id>`, and `.agents/skills/faber-preview/assets/preview-shell.html` for tokens, interactive tab and state helpers, and commented component slots.
 2. **Build a focused preview:** render only what helps the person decide (a screen wireframe with `populated`/`empty`/`loading`/`error` state toggles, a side-by-side option comparison, an inline SVG flow diagram, or a mock CLI terminal). Keep mock data realistic and clearly marked as mock.
 3. **Run the guard:**
 
@@ -50,10 +50,10 @@ faber preview check .work/tmp/previews/<slug>/<view>.html
 
 ## Markdown stays the source of truth
 
-- **Write decisions back:** every visual, layout, copy or architectural decision accepted while reviewing a preview must be written into `spec.md` or `plan.md` (text and Mermaid) **before** you regenerate the preview or the person approves.
+- **Write decisions back:** every visual, layout, copy or architectural decision accepted while reviewing a preview must be written into `requirements.md` or `plan.md` (text and Mermaid) **before** you regenerate the preview or the person approves.
 - **Never an input for implementation:** `faber-implement` must never read `.work/tmp/previews/` as requirements or copy prototype HTML/CSS into production code. A gitignored `.work/` does not even reach a sibling worktree.
 - **Never promoted:** preview HTML never moves to `specs/` or `docs/`. `faber-docs` documents only the implemented system.
 
 ## Final response
 
-Reply concisely with: the generated preview path, the `file://` URL printed by `faber preview check`, a short list of the views and states included, confirmation that no code, `specs/` or `docs/` file was modified, and a reminder to write accepted decisions back into `spec.md` or `plan.md` before approval.
+Reply concisely with: the generated preview path, the `file://` URL printed by `faber preview check`, a short list of the views and states included, confirmation that no code, `specs/` or `docs/` file was modified, and a reminder to write accepted decisions back into `requirements.md` or `plan.md` before approval.

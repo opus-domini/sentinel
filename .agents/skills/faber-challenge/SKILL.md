@@ -1,6 +1,6 @@
 ---
 name: faber-challenge
-description: Runs a bounded, strictly read-only adversarial review of a hard-to-reverse decision before implementation (in a spec, a research comparison, a plan or an ADR) and returns a compact decision summary for the existing record. Use when a decision would be expensive to undo. For a finished diff use faber-review.
+description: Runs a bounded, strictly read-only adversarial review of a hard-to-reverse decision before implementation (in the requirements, a research comparison, a plan or an ADR) and returns a compact decision summary for the existing record. Use when a decision would be expensive to undo. For a finished diff use faber-review.
 ---
 
 # Faber Challenge
@@ -27,7 +27,7 @@ A challenge costs time and attention. Run one only when the decision justifies i
 
 When invoking this skill:
 
-- read the project instructions and the target (`spec.md`, `research.md`, `plan.md`, an ADR draft, or a problem statement);
+- read the project instructions and the target (`requirements.md`, `research.md`, `plan.md`, an ADR draft, or a problem statement);
 - write the decision summary in the language of the record that receives it; for an ADR, use the `docs-lang` that `faber config show` prints;
 - use the most independent setup your agent runtime really supports (below), and never present role-play inside one shared context as independent agreement;
 - keep the process bounded: never an open-ended back-and-forth;
@@ -48,7 +48,7 @@ When the runtime supports isolated read-only subagents or parallel workers:
 
 ### Tier 2: a fresh session
 
-When parallel subagents are unavailable, recommend or start a fresh session that reads **only** the saved target (`spec.md`, `research.md`, `plan.md`, or ADR draft) and the repository code, so the audit starts without the earlier conversation's persuasion.
+When parallel subagents are unavailable, recommend or start a fresh session that reads **only** the saved target (`requirements.md`, `research.md`, `plan.md`, or ADR draft) and the repository code, so the audit starts without the earlier conversation's persuasion.
 
 ### Tier 3: the same session, said honestly
 
@@ -63,7 +63,7 @@ When only the current session is available:
 
 ## Write the decision summary
 
-Persist the outcome **only** by copying the block below into the place the record already has for it: `spec.md` sections 9 and 10, `research.md` sections 5 and 7, `plan.md` section 2, or the alternatives and consequences of an ADR. For an ADR, use the project’s own catalog. On a Faber portal, `faber adr list` shows it. Never commit transcripts or `debate.md` to `specs/`.
+Persist the outcome **only** by copying the block below into the place the record already has for it: `requirements.md` sections 9 and 10, `research.md` sections 5 and 7, `plan.md` section 2, or the alternatives and consequences of an ADR. For an ADR, use the project’s own catalog. On a Faber portal, `faber adr list` shows it. Never commit transcripts or `debate.md` to `specs/`.
 
 ```markdown
 ### Adversarial Consensus Summary
@@ -79,4 +79,4 @@ Persist the outcome **only** by copying the block below into the place the recor
 
 ## Final response
 
-Return the tier used, the decision summary, the recommended destination (`spec.md`, `research.md`, `plan.md`, or an ADR), and explicit confirmation that no product code, `specs/`, `docs/` or commit was modified.
+Return the tier used, the decision summary, the recommended destination (`requirements.md`, `research.md`, `plan.md`, or an ADR), and explicit confirmation that no product code, `specs/`, `docs/` or commit was modified.

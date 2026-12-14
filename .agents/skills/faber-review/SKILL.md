@@ -1,11 +1,11 @@
 ---
 name: faber-review
-description: Performs an independent, adversarial audit of a change diff against spec.md, plan.md, the project instructions, security, test quality and documentation, saving the verdict to specs/{YYYY-MM}/{DD}-{slug}/review.md. Use before opening or approving a Pull Request and for re-evaluations after fixes.
+description: Performs an independent, adversarial audit of a change diff against requirements.md, plan.md, the project instructions, security, test quality and documentation, saving the verdict to specs/{YYYY-MM}/{DD}-{slug}/review.md. Use before opening or approving a Pull Request and for re-evaluations after fixes.
 ---
 
 # Faber Review
 
-Act as an independent technical reviewer (ideally in a fresh session/context) to audit the actual implementation against the specification, plan, architecture, and production risks.
+Act as an independent technical reviewer (ideally in a fresh session/context) to audit the actual implementation against the requirements, plan, architecture, and production risks.
 
 ## What this skill may write
 
@@ -15,7 +15,7 @@ This skill writes **exclusively** to the review record that `faber review new` c
 
 When invoking this skill:
 
-- read the project instructions, `spec.md`, `plan.md`, and the full branch diff (`git diff <base>...HEAD` or specified range);
+- read the project instructions, `requirements.md`, `plan.md`, and the full branch diff (`git diff <base>...HEAD` or the range you were given);
 - write in the language of the record: a new draft names it in its header line;
 - for uncommitted work, include the relevant tracked and new files and identify the working diff explicitly. Never require a commit solely to perform a review;
 - inspect real source code and tests; never trust checkboxes in `plan.md` at face value;
@@ -25,7 +25,7 @@ When invoking this skill:
 
 ## What to audit
 
-1. **Specification:** are all requirements (`FR-*`, `NFR-*`) and acceptance criteria (`AC-*`) provably satisfied and mapped to named checks executed after the last edit? Was there unauthorized scope creep?
+1. **Requirements:** are all requirements (`FR-*`, `NFR-*`) and acceptance criteria (`AC-*`) provably satisfied and mapped to named checks executed after the last edit? Was there unauthorized scope creep?
 2. **Architecture and boundaries:** compliance with the project’s import rules, separation of domain from transport and adapters, clean contracts, idiomatic error propagation.
 3. **Correctness and edge cases:** concurrency and races, empty and zero values, timeouts, resource cleanup, exit codes, idempotency.
 4. **Security and supply chain:** input validation, path traversal, symlink rejection, command injection, file permissions, no leaked secrets or forbidden binary media in the diff.
@@ -57,7 +57,7 @@ A new evaluation starts as `PENDING`. Replace it with one of the three verdicts 
 
 Use `faber review list` to locate prior audits. Inspect `faber status <id>`. For the first audit use `faber review new <id>`. Complete its numbered sections and the Phase, Revision and Verdict lines. Identify the actual diff, commands and outcomes. Keep section headings and the stable tokens in the generated template, even when writing in another language.
 
-- Assess specification, boundaries, correctness, security, test quality and documentation separately. Include source locations, impact, proof and remedy for each issue.
+- Assess requirements, boundaries, correctness, security, test quality and documentation separately. Include source locations, impact, proof and remedy for each issue.
 - Supply one top-level result per criterion, for example `- AC-01: PASS — command and observed result`. Use PASS, FAIL, MISSING or DEFERRED. Name the later phase and completion condition for each deferral. A gap in the current phase prevents approval.
 - Add each new finding as `### REV-001: Short title [MAJOR]` with a fresh ID and one listed severity. Write an explicit finding-free statement if none were found.
 
