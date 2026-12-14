@@ -1,7 +1,9 @@
 /* Faber Docs Dark Theme (zero-build pure CSS for Docsify) */
 
 :root {
-  /* Core palette (customize --accent per project if desired) */
+  /* Core palette. A site overrides a value in its own style sheet, loaded after this one.
+     Every tint of the accent is mixed from --accent and every wash of a warning from
+     --warn-accent, so one value moves them all. */
   --bg: #0b0f17;
   --bg-sidebar: #0e131e;
   --surface: #131b2b;
@@ -9,6 +11,8 @@
   --code-bg: #0d1422;
   --border: rgba(148, 163, 184, 0.15);
   --border-strong: rgba(148, 163, 184, 0.28);
+  /* Field outlines need 3:1 against the page and the sidebar. */
+  --border-input: rgba(148, 163, 184, 0.6);
 
   --text: #d6dfec;
   --text-strong: #f8fafc;
@@ -16,8 +20,8 @@
 
   --accent: #38bdf8;
   --accent-hover: #7dd3fc;
-  --accent-soft: rgba(56, 189, 248, 0.12);
-  --accent-ring: rgba(56, 189, 248, 0.28);
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  --accent-ring: color-mix(in srgb, var(--accent) 28%, transparent);
   --warn-accent: #f59e0b;
 
   /* Semantic ADR status tokens */
@@ -42,6 +46,8 @@
   --content-max-width: 74rem;
   --radius: 8px;
   --radius-sm: 6px;
+  /* The loader requests Inter and JetBrains Mono. A site that turns them off, or cannot
+     reach them, gets the next font of each list. */
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
 }
@@ -54,7 +60,7 @@
 }
 
 html {
-  font-size: 16px;
+  font-size: 100%;
   background-color: var(--bg);
   color: var(--text);
   font-family: var(--font-sans);
@@ -73,7 +79,7 @@ body {
 }
 
 ::selection {
-  background: rgba(56, 189, 248, 0.28);
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
   color: var(--text-strong);
 }
 
@@ -159,7 +165,49 @@ main.hidden {
   display: none;
 }
 
-/* Sidebar */
+.noscript-message {
+  margin: 0;
+  padding: 2rem 1.25rem;
+  text-align: center;
+}
+
+.noscript-message a {
+  color: var(--accent);
+}
+
+/* Announcements for assistive technology only. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Keyboard shortcut before the sidebar. */
+.skip-content {
+  position: fixed;
+  z-index: 50;
+  top: 0.75rem;
+  left: 0.75rem;
+  transform: translateY(-160%);
+  background: var(--surface);
+  color: var(--text-strong);
+  padding: 0.75rem 1rem;
+  border: 2px solid var(--accent);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  cursor: pointer;
+}
+
+.skip-content:focus {
+  transform: none;
+}
+
 .sidebar {
   position: fixed;
   top: 0;
@@ -172,7 +220,6 @@ main.hidden {
   background: var(--bg-sidebar);
   border-right: 1px solid var(--border);
   overflow-y: auto;
-  padding: 0 0 2.5rem;
   transform: translateX(0);
   transition: transform 0.22s ease, visibility 0s linear 0s;
 }
@@ -281,7 +328,7 @@ main.hidden {
   width: 100%;
   height: 2.25rem;
   padding: 0 3.4rem 0 2.1rem;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-input);
   border-radius: var(--radius-sm);
   background-color: rgba(11, 15, 23, 0.78);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='%238b9bb4' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M21 21l-4.35-4.35'/%3E%3C/svg%3E");
@@ -434,14 +481,16 @@ main.hidden {
   font-style: normal;
   font-weight: 600;
   color: var(--text-strong);
-  background: rgba(56, 189, 248, 0.24);
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
   border-radius: 3px;
   padding: 0 3px;
 }
 
 /* Sidebar navigation */
 .sidebar-nav {
-  padding: 0.35rem 0.75rem 0;
+  overflow-y: auto;
+  scroll-padding-block: 2.5rem 1rem;
+  padding: 0.35rem 0.75rem 2.5rem;
 }
 
 .sidebar-nav ul {
@@ -503,6 +552,16 @@ main.hidden {
   transition: background-color 0.14s ease, color 0.14s ease;
 }
 
+@media (min-width: 769px) and (max-height: 900px) {
+  .sidebar-nav > ul > li {
+    margin-top: 1rem;
+  }
+
+  .sidebar-nav li > a {
+    padding-block: 0.25rem;
+  }
+}
+
 .sidebar-nav li > a:hover,
 .app-sub-sidebar li > a:hover {
   background: rgba(148, 163, 184, 0.09);
@@ -545,7 +604,7 @@ main.hidden {
 .sidebar-nav li.active > a[data-adr-count]::after,
 .sidebar-nav li:has(> ul.app-sub-sidebar li.active) > a[data-adr-count]::after {
   border-color: var(--accent-ring);
-  background: rgba(56, 189, 248, 0.14);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
   color: var(--accent);
 }
 
@@ -557,6 +616,8 @@ main.hidden {
 }
 
 .sidebar-nav ul.app-sub-sidebar li > a {
+  white-space: normal;
+  overflow-wrap: anywhere;
   font-size: 0.82rem;
   font-weight: 400;
   color: var(--text-muted);
@@ -566,7 +627,7 @@ main.hidden {
 
 .sidebar-nav ul.app-sub-sidebar li.active > a {
   color: var(--accent-hover);
-  background: rgba(56, 189, 248, 0.07);
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
   font-weight: 550;
 }
 
@@ -729,6 +790,25 @@ body.close .sidebar-toggle {
   text-decoration-thickness: 1px;
 }
 
+.markdown-section > p:not(.tip) {
+  max-inline-size: 82ch;
+}
+
+.markdown-section details {
+  margin: 1.25rem 0;
+  padding: 0.85rem 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+}
+
+.markdown-section summary {
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.markdown-section summary:focus-visible,
 .markdown-section a:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
@@ -784,7 +864,7 @@ body.close .sidebar-toggle {
   padding: 0.9rem 1.15rem;
   border-left: 3px solid var(--accent);
   border-radius: 0 var(--radius) var(--radius) 0;
-  background: rgba(56, 189, 248, 0.06);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
   color: var(--text);
 }
 
@@ -794,7 +874,7 @@ body.close .sidebar-toggle {
 
 .markdown-section p.tip {
   border-left-color: var(--warn-accent);
-  background: rgba(245, 158, 11, 0.08);
+  background: color-mix(in srgb, var(--warn-accent) 8%, transparent);
 }
 
 .markdown-section kbd {
@@ -810,7 +890,7 @@ body.close .sidebar-toggle {
 }
 
 .markdown-section mark {
-  background: rgba(245, 158, 11, 0.25);
+  background: color-mix(in srgb, var(--warn-accent) 25%, transparent);
   color: var(--text-strong);
   padding: 0.05em 0.3em;
   border-radius: 3px;
@@ -895,7 +975,6 @@ body.close .sidebar-toggle {
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-muted);
-  opacity: 0.6;
   pointer-events: none;
 }
 
@@ -1129,7 +1208,7 @@ body.close .sidebar-toggle {
 }
 
 .markdown-section tbody tr:hover {
-  background: rgba(56, 189, 248, 0.05);
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
 }
 
 .markdown-section td code,
@@ -1428,6 +1507,23 @@ body.close .sidebar-toggle {
   line-height: normal;
 }
 
+/* Until Mermaid draws it, the block holds its source text. */
+.mermaid.is-pending {
+  max-height: 12rem;
+  overflow: hidden;
+  color: transparent;
+  user-select: none;
+}
+
+/* A diagram Mermaid rejected stays readable as its source. */
+.mermaid.is-failed {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
 .mermaid-frame .mermaid {
   flex: 1;
   display: flex;
@@ -1563,7 +1659,7 @@ body.close .sidebar-toggle {
   width: 100%;
   height: 2.4rem;
   padding: 0 5.4rem 0 2.2rem;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-input);
   border-radius: var(--radius-sm);
   background-color: rgba(11, 15, 23, 0.78);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='%238b9bb4' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M21 21l-4.35-4.35'/%3E%3C/svg%3E");
@@ -1903,7 +1999,7 @@ body.close .sidebar-toggle {
 }
 
 .markdown-section table.adr-catalog-table tbody tr.is-inactive {
-  opacity: 0.72;
+  opacity: 0.85;
   transition: opacity 0.15s ease, background-color 0.14s ease;
 }
 
@@ -1993,7 +2089,7 @@ body.close .sidebar-toggle {
 .adr-action-btn--primary:hover,
 .adr-action-btn--primary:focus-visible {
   border-color: var(--accent);
-  background: rgba(56, 189, 248, 0.2);
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
   color: var(--text-strong);
 }
 
@@ -2061,7 +2157,11 @@ body.close .sidebar-toggle {
 
 .adr-meta-card.is-warn {
   border-left: 3px solid var(--warn-accent);
-  background: linear-gradient(90deg, rgba(245, 158, 11, 0.09), var(--surface) 34%);
+  /* The fade to the surface is a layer over the wash. As a stop of the gradient, a mixed
+     color would move its interpolation from sRGB to Oklab and change the drawing. */
+  background:
+    linear-gradient(90deg, transparent, var(--surface) 34%),
+    color-mix(in srgb, var(--warn-accent) 9%, transparent);
 }
 
 .adr-meta-primary {
@@ -2342,8 +2442,22 @@ body.close .sidebar-toggle {
     margin-left: 0;
   }
 
+  /* An opaque bar as tall as the anchor offset: scrolled text never shows behind the fixed menu button, and a
+     heading reached by a link lands right below it. */
+  .content::before {
+    content: "";
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 15;
+    height: var(--faber-anchor-offset, 56px);
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+  }
+
   .sidebar-toggle {
-    top: 0.75rem;
+    top: calc((var(--faber-anchor-offset, 56px) - 2.15rem) / 2);
     left: 0.75rem;
   }
 
@@ -2368,7 +2482,7 @@ body.close .sidebar-toggle {
   }
 
   .markdown-section {
-    padding: 3.5rem 1.25rem 3.5rem;
+    padding: calc(var(--faber-anchor-offset, 56px) + 1.25rem) 1.25rem 3.5rem;
   }
 
   .markdown-section h1 {
@@ -2501,4 +2615,129 @@ body.close .sidebar-toggle {
 .adr-action-btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* Readers who ask for less motion get instant state changes. The durations are exactly zero: any other value
+   starts a transition on every style change, and Mermaid, which sets a size and measures it at once, would
+   read the old one. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0s !important;
+    transition-duration: 0s !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Paper: dark text on white, the article only. Diagrams keep their dark panel because their colors are drawn
+   for it. */
+@media print {
+  :root {
+    --bg: #ffffff;
+    --surface: #ffffff;
+    --code-bg: #ffffff;
+    --border: #c9d1d9;
+    --border-strong: #8c959f;
+    --text: #1f2328;
+    --text-strong: #000000;
+    --text-muted: #4b5563;
+    --accent: #0550ae;
+    --accent-hover: #0550ae;
+    --warn-accent: #9a6700;
+    --status-accepted: #116329;
+    --status-proposed: #0550ae;
+    --status-superseded: #7d4e00;
+    --status-deprecated: #a40e26;
+    --status-rejected: #a40e26;
+    color-scheme: light;
+  }
+
+  /* Diagram labels mask the edges behind them, so the drawings keep their fills. */
+  *:not(.mermaid *),
+  *::before,
+  *::after {
+    background: transparent !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+  }
+
+  .sidebar,
+  .sidebar-toggle,
+  .content::before,
+  .skip-content,
+  .github-corner,
+  .progress,
+  .code-copy-btn,
+  .mermaid-toolbar,
+  .mermaid-lightbox,
+  .image-lightbox,
+  .adr-toolbar,
+  .adr-window-bar,
+  .comparison-views {
+    display: none !important;
+  }
+
+  .content {
+    margin-left: 0 !important;
+  }
+
+  .markdown-section {
+    max-width: none;
+    padding: 0;
+  }
+
+  .markdown-section a {
+    text-decoration: underline;
+  }
+
+  .markdown-section :not(pre) > code,
+  .markdown-section pre[data-lang] > code,
+  .token {
+    color: var(--text) !important;
+  }
+
+  .token.comment {
+    color: var(--text-muted) !important;
+  }
+
+  .markdown-section p.tip > strong:first-child,
+  .time-ruler dl div:nth-child(2) {
+    color: var(--warn-accent);
+  }
+
+  .markdown-section pre[data-lang] > code {
+    overflow: visible;
+    white-space: pre-wrap;
+  }
+
+  .markdown-section table.adr-catalog-table tbody tr.is-inactive {
+    opacity: 1;
+  }
+
+  .markdown-section .mermaid:not(.is-failed) {
+    background: #0b0f17 !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .markdown-section h1,
+  .markdown-section h2,
+  .markdown-section h3,
+  .markdown-section h4 {
+    break-after: avoid;
+  }
+
+  .markdown-section pre,
+  .markdown-section blockquote,
+  .markdown-section tr,
+  .markdown-section img,
+  .mermaid-frame {
+    break-inside: avoid;
+  }
 }

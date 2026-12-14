@@ -102,7 +102,13 @@
       error: cfg.errorText || 'Error'
     };
 
+    // A live region present before the first copy, so screen readers announce the result.
+    const status = document.createElement('div');
+    status.className = 'visually-hidden';
+    status.setAttribute('role', 'status');
+
     hook.doneEach(function () {
+      if (!status.isConnected) document.body.appendChild(status);
       // Next frame: after every plugin's doneEach, so adr.js has built its status note and catalog table.
       window.requestAnimationFrame(() => {
         labelTableCells();
@@ -144,10 +150,12 @@
               btn.classList.add('is-copied');
               btn.setAttribute('aria-label', labels.copied);
               btn.innerHTML = CHECK_ICON + '<span class="code-copy-label">' + labels.copied + '</span>';
+              status.textContent = labels.copied;
               resetTimer = window.setTimeout(() => {
                 btn.classList.remove('is-copied');
                 btn.setAttribute('aria-label', labels.copy);
                 btn.innerHTML = COPY_ICON;
+                status.textContent = '';
                 resetTimer = null;
               }, 1600);
             })
@@ -156,10 +164,12 @@
               btn.classList.add('is-error');
               btn.setAttribute('aria-label', labels.error);
               btn.innerHTML = ERROR_ICON + '<span class="code-copy-label">' + labels.error + '</span>';
+              status.textContent = labels.error;
               resetTimer = window.setTimeout(() => {
                 btn.classList.remove('is-error');
                 btn.setAttribute('aria-label', labels.copy);
                 btn.innerHTML = COPY_ICON;
+                status.textContent = '';
                 resetTimer = null;
               }, 1800);
             });

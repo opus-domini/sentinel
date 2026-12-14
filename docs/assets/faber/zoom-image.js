@@ -6,14 +6,14 @@
 
   let modal = null;
 
-  function ensureModal(closeLabel) {
+  function ensureModal(dialogLabel, closeLabel) {
     if (modal) return modal;
     const root = document.createElement('div');
     root.className = 'image-lightbox';
     root.hidden = true;
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-modal', 'true');
-    root.setAttribute('aria-label', closeLabel);
+    root.setAttribute('aria-label', dialogLabel);
 
     const btnClose = document.createElement('button');
     btnClose.type = 'button';
@@ -39,6 +39,7 @@
 
     let prevOverflow = '';
     let isOpen = false;
+    let opener = null;
 
     function close() {
       if (!isOpen) return;
@@ -48,6 +49,8 @@
       caption.textContent = '';
       caption.hidden = true;
       document.body.style.overflow = prevOverflow;
+      if (opener && opener.isConnected) opener.focus();
+      opener = null;
     }
 
     function open(sourceImg) {
@@ -67,6 +70,7 @@
       document.body.style.overflow = 'hidden';
       root.hidden = false;
       isOpen = true;
+      opener = document.activeElement;
       btnClose.focus();
     }
 
@@ -82,9 +86,14 @@
     });
 
     window.addEventListener('keydown', (e) => {
-      if (isOpen && e.key === 'Escape') {
+      if (!isOpen) return;
+      if (e.key === 'Escape') {
         e.preventDefault();
         close();
+      } else if (e.key === 'Tab') {
+        // The close button is the dialog's only control: keep focus on it.
+        e.preventDefault();
+        btnClose.focus();
       }
     });
 
@@ -101,6 +110,7 @@
 
   function zoomImagePlugin(hook) {
     const i18n = (window.$docsify && window.$docsify.mermaidZoomI18n) || {};
+    const dialogLabel = i18n.image || 'Enlarged image';
     const closeLabel = i18n.close || 'Close';
     let delegated = false;
 
@@ -110,7 +120,14 @@
       document.addEventListener('click', (e) => {
         const img = e.target && e.target.closest && e.target.closest('.markdown-section img');
         if (!img || !isEligible(img)) return;
-        ensureModal(closeLabel).open(img);
+        ensureModal(dialogLabel, closeLabel).open(img);
+      });
+      // Enter or Space on a focused image opens it too; closing returns focus to that image.
+      document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        if (!e.target.matches || !e.target.matches('.markdown-section img.zoomable-img')) return;
+        e.preventDefault();
+        ensureModal(dialogLabel, closeLabel).open(e.target);
       });
     }
 
@@ -122,6 +139,7 @@
       imgs.forEach((img) => {
         if (!isEligible(img)) return;
         img.classList.add('zoomable-img');
+        img.tabIndex = 0;
       });
     });
   }
