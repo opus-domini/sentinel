@@ -185,22 +185,21 @@
 
   const BASE_TITLE = document.title;
 
-  function syncDocumentTitle(vm) {
+  function syncPage(vm) {
     const routePath = normalizeRoutePath((vm && vm.route && vm.route.path) || '/');
+    let label = '';
+    for (const link of document.querySelectorAll('.sidebar-nav a[href^="#/"]')) {
+      if (link.closest('.app-sub-sidebar')) continue;
+      if (!label && normalizeRoutePath(link.hash.slice(1)) === routePath) {
+        link.setAttribute('aria-current', 'page');
+        label = (link.dataset.fullTitle || link.textContent || '').trim();
+      } else {
+        link.removeAttribute('aria-current');
+      }
+    }
     if (routePath === '/') {
       document.title = BASE_TITLE;
       return;
-    }
-
-    let label = '';
-    const links = document.querySelectorAll('.sidebar-nav a[href]');
-    for (let i = 0; i < links.length; i++) {
-      if (links[i].closest('.app-sub-sidebar')) continue;
-      const rawHref = (links[i].getAttribute('href') || '').trim();
-      if (rawHref.startsWith('#') && normalizeRoutePath(rawHref.slice(1)) === routePath) {
-        label = (links[i].dataset.fullTitle || links[i].textContent || '').trim();
-        break;
-      }
     }
     if (!label) {
       const h1 = document.querySelector('.markdown-section h1');
@@ -281,19 +280,44 @@
     target.scrollIntoView({ behavior: 'auto', block: 'start' });
   });
 
+  // Docsify flips body.close without telling assistive technology. The class hides the sidebar
+  // above 768px and opens the drawer below it (see the mobile drawer rules in theme.css).
+  const drawerLayout = window.matchMedia('(max-width: 768px)');
+  function syncToggleState() {
+    const toggle = document.querySelector('.sidebar-toggle');
+    if (!toggle) return;
+    const flipped = document.body.classList.contains('close');
+    toggle.setAttribute('aria-expanded', String(drawerLayout.matches ? flipped : !flipped));
+  }
+
   function sidebarRoutePlugin(hook, vm) {
     hook.doneEach(function () {
       markAdrIndex();
-      syncDocumentTitle(vm);
+      syncPage(vm);
       window.requestAnimationFrame(() => {
-        syncDocumentTitle(vm);
+        syncPage(vm);
         clearRootFallbackActive(vm);
+        // Keep the page and its section links visible on direct visits and search jumps.
+        const current = document.querySelector('.sidebar-nav a[aria-current="page"]');
+        current?.parentElement?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       });
       window.requestAnimationFrame(syncSubSidebarActive);
     });
 
     hook.ready(function () {
-      syncDocumentTitle(vm);
+      syncPage(vm);
+      syncToggleState();
+      new MutationObserver(syncToggleState).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+      drawerLayout.addEventListener('change', syncToggleState);
+      document.querySelector('.skip-content')?.addEventListener('click', () => {
+        const content = document.getElementById('main');
+        if (!content) return;
+        const heading = content.querySelector('h1 a.anchor');
+        if (!heading) content.tabIndex = -1;
+        const target = heading || content;
+        target.focus({ preventScroll: true });
+        content.scrollIntoView({ block: 'start', behavior: 'instant' });
+      });
     });
   }
 

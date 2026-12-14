@@ -1,10 +1,9 @@
-/* Faber Docsify native search plugin v2 (two-level index discovery, bounded concurrency, quota-safe cache & ADR ranking) */
+/* Faber Docsify native search plugin v2 (two-level index discovery, bounded concurrency & ADR ranking) */
 (function () {
-  const INDEX_VERSION = 5;
   const MAX_RESULTS = 12;
   const CONCURRENCY = 6;
-  const LAZY_CHILD_THRESHOLD = 30;
   const { fetchText, resolveSubtreeMarkdownFile, normalizeRoutePath } = window.faberDocs;
+  const OVERVIEW_LABEL = ((window.$docsify && window.$docsify.search) || {}).overview || 'Overview';
 
   function escapeHTML(str) {
     return String(str)
@@ -27,16 +26,17 @@
       .trim();
   }
 
-  function cleanInlineMarkdown(text) {
+  // `code` holds text already protected as \u0000N\u0000 placeholders (fenced blocks).
+  function cleanInlineMarkdown(text, code = []) {
     // Protect code spans first so `<placeholder>` and `snake_case` survive tag and emphasis stripping.
-    const code = [];
     return String(text || '')
       .replace(/`([^`]*)`/g, (_, c) => '\u0000' + (code.push(c) - 1) + '\u0000')
       .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
       .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
       .replace(/<[^>]+>/g, ' ')
-      .replace(/(\*\*|__)(.*?)\1/g, '$2')
-      .replace(/(\*|_)(.*?)\1/g, '$2')
+      .replace(/(\*\*|\*)(.*?)\1/g, '$2')
+      // As in CommonMark, an underscore inside a word (pull_request) is not emphasis.
+      .replace(/(^|\W)(__|_)(\S(?:.*?\S)?)\2(?!\w)/g, '$1$3')
       .replace(/~~(.*?)~~/g, '$1')
       .replace(/\u0000(\d+)\u0000/g, (_, i) => code[Number(i)])
       .replace(/\s+/g, ' ')
@@ -46,8 +46,9 @@
   function cleanBodyMarkdown(raw) {
     // Strip fenced mermaid blocks completely so diagram DSL never pollutes search snippets.
     let text = String(raw || '').replace(/```[ \t]*mermaid[^\n]*\n[\s\S]*?```/gi, ' ');
-    // Strip code fence delimiters while preserving searchable commands/flags inside code blocks.
-    text = text.replace(/```[^\n]*\n([\s\S]*?)```/g, ' $1 ');
+    // Drop the fence delimiters and keep the block's commands, flags and identifiers exactly as written.
+    const code = [];
+    text = text.replace(/```[^\n]*\n([\s\S]*?)```/g, (_, c) => ' \u0000' + (code.push(c) - 1) + '\u0000 ');
     // Strip Markdown table divider lines.
     text = text.replace(/^\s*\|?(?:\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?\s*$/gm, ' ');
     // Replace remaining table pipes and blockquote markers with spaces.
@@ -55,7 +56,7 @@
     text = text.replace(/\|/g, ' ');
     // Strip horizontal rules.
     text = text.replace(/^\s*([-*_]){3,}\s*$/gm, ' ');
-    return cleanInlineMarkdown(text);
+    return cleanInlineMarkdown(text, code);
   }
 
   function stripCodeForLinkScan(markdown) {
@@ -164,7 +165,7 @@
     }
     if (!seen.has('README.md')) {
       seen.add('README.md');
-      pages.unshift({ file: 'README.md', route: '/', label: 'Overview', preferHeading: false });
+      pages.unshift({ file: 'README.md', route: '/', label: OVERVIEW_LABEL, preferHeading: false });
     }
     return { pages, seen };
   }
@@ -199,7 +200,7 @@
     const inactiveAdrStatus = page.isAdr ? detectInactiveAdrStatus(markdown) : '';
 
     let pageTitle = !page.preferHeading && page.label ? page.label : '';
-    let currentTitle = pageTitle || 'Overview';
+    let currentTitle = pageTitle || OVERVIEW_LABEL;
     let currentSlug = '';
     let buf = [];
     let inFence = false;
@@ -256,7 +257,7 @@
     flush();
 
     if (!pageTitle) {
-      const fallback = page.label || page.route.split('/').filter(Boolean).pop() || 'Overview';
+      const fallback = page.label || page.route.split('/').filter(Boolean).pop() || OVERVIEW_LABEL;
       for (let j = 0; j < entries.length; j++) {
         if (!entries[j].page) entries[j].page = fallback;
       }
@@ -384,23 +385,15 @@
 
   function searchPlugin(hook) {
     const cfg = (window.$docsify && window.$docsify.search) || {};
-    const namespace = cfg.namespace || (window.$docsify && window.$docsify.name) || 'docs';
-    const maxAge = typeof cfg.maxAge === 'number' ? cfg.maxAge : 86400000;
     const maxDepth = typeof cfg.depth === 'number' ? cfg.depth : 3;
     const placeholder = cfg.placeholder || 'Search documentation';
     const noData = cfg.noData || 'No results found';
     const indexingLabel = cfg.indexing || 'Indexing...';
-
-    const indexKey = 'faber.search.index:' + namespace;
-    const expiresKey = 'faber.search.expires:' + namespace;
+    const clearLabel = cfg.clear || 'Clear search';
 
     let indexEntries = null;
-    let basePromise = null;
-    let childrenPromise = null;
-    let pendingChildren = [];
+    let indexPromise = null;
     let isFullIndex = false;
-    let wantFullIndex = false;
-    let navigation = '';
     let selectedIdx = -1;
     let currentLinks = [];
     let inputEl = null;
@@ -408,129 +401,40 @@
     let shortcutEl = null;
     let panelEl = null;
 
-    function readCache() {
-      try {
-        const exp = Number(window.localStorage.getItem(expiresKey) || '0');
-        if (!exp || Date.now() > exp) return null;
-        const raw = window.localStorage.getItem(indexKey);
-        if (!raw) return null;
-        const parsed = JSON.parse(raw);
-        if (!parsed || parsed.v !== INDEX_VERSION || parsed.navigation !== navigation || !Array.isArray(parsed.entries)) return null;
-        return parsed.entries;
-      } catch (_) {
-        return null;
-      }
-    }
-
-    function writeCache(entries) {
-      try {
-        const payload = JSON.stringify({ v: INDEX_VERSION, navigation, entries });
-        window.localStorage.setItem(indexKey, payload);
-        window.localStorage.setItem(expiresKey, String(Date.now() + maxAge));
-      } catch (_) {
-        // Stay functional in-memory on QuotaExceededError without leaving partial cache keys.
-        try {
-          window.localStorage.removeItem(indexKey);
-          window.localStorage.removeItem(expiresKey);
-        } catch (__) {}
-      }
-    }
-
-    function loadChildIndex() {
-      if (isFullIndex) return Promise.resolve(indexEntries || []);
-      if (childrenPromise) return childrenPromise;
-
-      const batch = pendingChildren.slice();
-      pendingChildren = [];
-      if (!batch.length) {
-        isFullIndex = true;
-        writeCache(indexEntries || []);
-        return Promise.resolve(indexEntries || []);
-      }
-
-      childrenPromise = mapWithConcurrency(batch, CONCURRENCY, (page) =>
-        fetchText(page.file)
-          .then((md) => indexMarkdownPage(page, md, maxDepth))
-          .catch(() => [])
-      )
-        .then((nested) => {
-          const childEntries = nested.flat();
-          indexEntries = (indexEntries || []).concat(childEntries);
-          isFullIndex = true;
-          writeCache(indexEntries);
-          return indexEntries;
-        })
-        .catch(() => {
-          isFullIndex = true;
-          return indexEntries || [];
-        });
-
-      return childrenPromise;
-    }
-
-    function loadBaseIndex() {
-      if (isFullIndex && indexEntries) return Promise.resolve(indexEntries);
-      if (basePromise) return basePromise;
+    // Built from the current pages on the first use in each page load, never stored: the sidebar's
+    // pages first, then the pages each directory index links to.
+    function loadIndex() {
+      if (indexPromise) return indexPromise;
 
       const { pages, seen } = sidebarPages();
-      // A moved catalog must invalidate yesterday's results even within maxAge.
-      navigation = JSON.stringify(pages.map((page) => [page.route, page.label, page.isAdr]));
-      const cached = readCache();
-      if (cached) {
-        indexEntries = cached;
-        isFullIndex = true;
-        return Promise.resolve(indexEntries);
-      }
-
-      basePromise = mapWithConcurrency(pages, CONCURRENCY, (page) =>
-        fetchText(page.file)
-          .then((md) => ({ page, md }))
-          .catch(() => ({ page, md: '' }))
-      ).then((fetched) => {
-        const baseEntries = [];
-        const discoveredChildren = [];
-
-        for (let i = 0; i < fetched.length; i++) {
-          const { page, md } = fetched[i];
-          baseEntries.push(...indexMarkdownPage(page, md, maxDepth));
-          if (page.file.endsWith('/README.md') && md) {
-            discoveredChildren.push(...extractDirectoryChildPages(page, md, seen));
+      indexPromise = mapWithConcurrency(pages, CONCURRENCY, (page) =>
+        fetchText(page.file).then((md) => ({ page, md }))
+      )
+        .then((fetched) => {
+          const children = [];
+          indexEntries = [];
+          for (const { page, md } of fetched) {
+            indexEntries.push(...indexMarkdownPage(page, md, maxDepth));
+            if (page.file.endsWith('/README.md') && md) {
+              children.push(...extractDirectoryChildPages(page, md, seen));
+            }
           }
-        }
-
-        indexEntries = baseEntries;
-        const totalDiscovered = pages.length + discoveredChildren.length;
-
-        if (!discoveredChildren.length) {
+          return mapWithConcurrency(children, CONCURRENCY, (page) =>
+            fetchText(page.file).then((md) => indexMarkdownPage(page, md, maxDepth))
+          );
+        })
+        .then((nested) => {
+          indexEntries = indexEntries.concat(nested.flat());
+        })
+        .catch(() => {
+          indexEntries = indexEntries || [];
+        })
+        .then(() => {
           isFullIndex = true;
-          writeCache(indexEntries);
           return indexEntries;
-        }
+        });
 
-        pendingChildren = discoveredChildren;
-        if (totalDiscovered <= LAZY_CHILD_THRESHOLD || wantFullIndex) {
-          return loadChildIndex();
-        }
-
-        return indexEntries;
-      }).catch(() => {
-        indexEntries = indexEntries || [];
-        isFullIndex = true;
-        return indexEntries;
-      });
-
-      return basePromise;
-    }
-
-    function loadIndex(requireFull) {
-      if (requireFull) wantFullIndex = true;
-      if (isFullIndex && indexEntries) return Promise.resolve(indexEntries);
-      return loadBaseIndex().then((entries) => {
-        if (requireFull && !isFullIndex) {
-          return loadChildIndex();
-        }
-        return entries;
-      });
+      return indexPromise;
     }
 
     function updateSelection(nextIdx) {
@@ -648,7 +552,7 @@
         selectedIdx = -1;
       }
 
-      loadIndex(true).then((entries) => {
+      loadIndex().then((entries) => {
         if (!inputEl || inputEl.value.trim() !== trimmed) return;
         renderMatchList(entries, trimmed, false);
       });
@@ -680,7 +584,7 @@
       clearBtn = document.createElement('button');
       clearBtn.type = 'button';
       clearBtn.className = 'clear-button';
-      clearBtn.setAttribute('aria-label', 'Clear search');
+      clearBtn.setAttribute('aria-label', clearLabel);
       clearBtn.innerHTML = '&times;';
 
       panelEl = document.createElement('div');
@@ -704,7 +608,7 @@
       });
 
       inputEl.addEventListener('focus', () => {
-        loadIndex(true);
+        loadIndex();
       });
 
       inputEl.addEventListener('keydown', (e) => {
@@ -762,15 +666,8 @@
         }
         inputEl.focus();
         inputEl.select();
-        loadIndex(true);
+        loadIndex();
       });
-
-      // Warm base index (and children if <= 30 pages) quietly after initial paint.
-      if (typeof window.requestIdleCallback === 'function') {
-        window.requestIdleCallback(() => loadIndex(false), { timeout: 2500 });
-      } else {
-        window.setTimeout(() => loadIndex(false), 800);
-      }
     }
 
     // The rendered sidebar and its catalog marker are available after doneEach.

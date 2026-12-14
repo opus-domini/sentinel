@@ -5,25 +5,27 @@
   const ANCHOR_OFFSET = (window.$docsify && window.$docsify.topMargin) || 24;
   document.documentElement.style.setProperty('--faber-anchor-offset', ANCHOR_OFFSET + 'px');
 
-  // Wait (at most 3s) for the Inter faces so Mermaid measures labels with the final font.
+  // Wait (at most 3s) for Inter so Mermaid measures labels with the final font. The page requests
+  // Inter as one variable face, so this load covers every weight a diagram draws with.
   const fontsReady = document.fonts
     ? Promise.race([
-        Promise.all([
-          document.fonts.load('400 14px "Inter"'),
-          document.fonts.load('600 14px "Inter"')
-        ]),
+        document.fonts.load('14px "Inter"'),
         new Promise((resolve) => setTimeout(resolve, 3000))
       ]).catch(() => undefined)
     : Promise.resolve();
-  window.mermaidReady = Promise.all([
-    import('https://cdn.jsdelivr.net/npm/mermaid@11.12.0/dist/mermaid.esm.min.mjs'),
-    fontsReady
-  ]).then(([{ default: mermaid }]) => {
+  // Configure Mermaid as soon as it loads, before the fonts: its own start on window load would
+  // otherwise draw the waiting blocks with its default theme.
+  window.mermaidReady = import(
+    'https://cdn.jsdelivr.net/npm/mermaid@11.12.0/dist/mermaid.esm.min.mjs'
+  ).then(({ default: mermaid }) => {
     mermaid.initialize({
       startOnLoad: false,
       theme: 'base',
       look: 'classic',
       securityLevel: 'strict',
+      suppressErrorRendering: true,
+      // Sequence diagrams size their text from this value, not from the theme's fontSize.
+      fontSize: 14,
       flowchart: {
         useMaxWidth: false,
         subGraphTitleMargin: {
@@ -42,9 +44,7 @@
         mirrorActors: false,
         actorMargin: 24,
         width: 76,
-        height: 42,
-        actorFontSize: 14,
-        messageFontSize: 14
+        height: 42
       },
       themeVariables: {
         darkMode: true,
@@ -71,17 +71,30 @@
         actorBkg: '#123650',
         actorBorder: '#51bded',
         actorTextColor: '#f8fafc',
-        actorLineColor: '#64748b',
+        actorLineColor: '#475569',
         signalColor: '#94a3b8',
-        signalTextColor: '#f8fafc'
+        signalTextColor: '#f8fafc',
+        noteBkgColor: '#243448',
+        noteTextColor: '#f8fafc',
+        noteBorderColor: '#9baec7',
+        labelBoxBkgColor: '#123650',
+        labelBoxBorderColor: '#64748b',
+        labelTextColor: '#f8fafc',
+        loopTextColor: '#cbd5e1',
+        activationBkgColor: '#302d60',
+        activationBorderColor: '#a6a1ff'
       }
     });
-    return mermaid;
+    return fontsReady.then(() => mermaid);
   });
 
   function renderMermaid(hook) {
+    // Mermaid empties a block before drawing in it, so keep each source for a failed drawing.
+    const sources = new WeakMap();
     let renderGeneration = 0;
+    const anchorSettleMs = 560;
     let anchorTimer = null;
+    let anchorDeadline = 0;
 
     const customI18n = (window.$docsify && window.$docsify.mermaidZoomI18n) || {};
     const I18N = {
@@ -90,8 +103,19 @@
       resetZoom: customI18n.resetZoom || 'Reset zoom',
       expand: customI18n.expand || 'Open fullscreen zoom view',
       close: customI18n.close || 'Close',
-      hint: customI18n.hint || 'Scroll to zoom · Drag to pan · Double-click to toggle · Esc to close'
+      hint:
+        customI18n.hint ||
+        'Scroll to zoom · Drag or arrow keys to pan · Double-click to toggle · Esc to close'
     };
+
+    // A wheel notch (deltaY 100) zooms about 15%. A trackpad sends many small deltas, and a pinch
+    // arrives as ctrl+wheel with smaller ones still, so the step follows the delta and never
+    // exceeds one notch per event.
+    function wheelZoomFactor(e) {
+      const unit = e.deltaMode === 1 ? 0.05 : e.deltaMode ? 1 : 0.002;
+      const step = -e.deltaY * unit * (e.ctrlKey ? 10 : 1);
+      return Math.pow(2, Math.max(-0.2, Math.min(0.2, step)));
+    }
 
     const EXPAND_ICON =
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -266,7 +290,7 @@
         (e) => {
           if (!state.open) return;
           e.preventDefault();
-          zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY);
+          if (e.deltaY) zoomAt(wheelZoomFactor(e), e.clientX, e.clientY);
         },
         { passive: false }
       );
@@ -368,6 +392,7 @@
       );
 
       const focusOrder = [btnOut, btnReset, btnIn, btnClose];
+      const panKeys = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
       window.addEventListener('keydown', (e) => {
         if (!state.open) return;
@@ -390,6 +415,13 @@
         } else if (e.key === '0') {
           e.preventDefault();
           fitToStage();
+        } else if (e.key in panKeys) {
+          // Like scrolling: the right arrow reveals what lies to the right.
+          e.preventDefault();
+          const step = e.shiftKey ? 240 : 60;
+          state.tx -= panKeys[e.key][0] * step;
+          state.ty -= panKeys[e.key][1] * step;
+          applyTransform();
         }
       });
 
@@ -475,7 +507,8 @@
           : 0.5 - panY;
         // Zoom inside the fitted frame without stretching the article or its paired diagram.
         if (scale <= 1 && next > 1) diagram.style.maxHeight = diagram.clientHeight + 'px';
-        scale = Math.min(4, Math.max(0.5, Math.round(next * 100) / 100));
+        // A gesture that crosses 100% stops there, so the fitted drawing is easy to get back to.
+        scale = Math.min(4, Math.max(0.5, (scale - 1) * (next - 1) < 0 ? 1 : next));
         panX = panY = 0;
         svg.style.translate = '';
         if (scale <= 1) diagram.style.maxHeight = '';
@@ -510,7 +543,7 @@
         (e) => {
           if (!(e.ctrlKey || e.metaKey)) return;
           e.preventDefault();
-          setInlineScale(scale + (e.deltaY < 0 ? 0.25 : -0.25));
+          if (e.deltaY) setInlineScale(scale * wheelZoomFactor(e));
         },
         { passive: false }
       );
@@ -563,8 +596,22 @@
       }
     }
 
+    // After the reader's own input the page is theirs to place: nothing realigns it until the
+    // next navigation. Registered before Docsify's router, so a click or Enter that navigates
+    // is cleared before the new page renders.
+    let readerMoved = false;
     ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach((evt) => {
-      window.addEventListener(evt, clearAnchorTimer, { passive: true });
+      window.addEventListener(
+        evt,
+        () => {
+          readerMoved = true;
+          clearAnchorTimer();
+        },
+        { passive: true }
+      );
+    });
+    window.addEventListener('hashchange', () => {
+      readerMoved = false;
     });
 
     function getHashAnchorTarget() {
@@ -590,9 +637,22 @@
 
     function scheduleAnchorRealign(generation) {
       clearAnchorTimer();
-      if (!getHashAnchorTarget()) return;
+      if (readerMoved) return;
+      // Docsify's 500 ms scroll can outlive a quick jump to another page.
+      // Reapply auto2top only within that window. User input cancels the timer.
+      const remaining = anchorDeadline - performance.now();
+      if (!getHashAnchorTarget()) {
+        if (remaining > 0 && window.$docsify.auto2top === true) {
+          anchorTimer = window.setTimeout(() => {
+            anchorTimer = null;
+            if (generation === renderGeneration && !getHashAnchorTarget()) window.scrollTo(0, 0);
+          }, remaining);
+        }
+        return;
+      }
+      anchorDeadline = performance.now() + anchorSettleMs;
       window.requestAnimationFrame(() => {
-        if (generation !== renderGeneration) return;
+        if (generation !== renderGeneration || readerMoved) return;
         scrollToHashAnchor();
       });
       anchorTimer = window.setTimeout(() => {
@@ -603,7 +663,7 @@
         if (Math.abs(target.getBoundingClientRect().top - ANCHOR_OFFSET) > 8) {
           target.scrollIntoView({ behavior: 'auto', block: 'start' });
         }
-      }, 560);
+      }, anchorSettleMs);
     }
 
     hook.doneEach(function () {
@@ -612,39 +672,56 @@
       // Content inserted after Docsify's anchor jump (code-block headers, then any diagrams)
       // pushes the ?id= target down, so re-align it on every render and again after Mermaid.
       scheduleAnchorRealign(generation);
-      const diagrams = [];
+      // Swap the code blocks at once, hidden by .is-pending, so the source never shows while
+      // Mermaid loads.
+      document.querySelectorAll('pre[data-lang="mermaid"]').forEach((block) => {
+        const source = block.querySelector('code');
+        if (!source) return;
+        const diagram = document.createElement('pre');
+        diagram.className = 'mermaid is-pending';
+        diagram.textContent = source.textContent;
+        sources.set(diagram, source.textContent);
+        block.replaceWith(diagram);
+      });
+      // Includes blocks an earlier pass over the same page swapped and then abandoned.
+      const diagrams = Array.from(document.querySelectorAll('pre.mermaid.is-pending'));
+      if (!diagrams.length) return;
+
+      function showSource(diagram) {
+        diagram.classList.remove('is-pending');
+        if (diagram.querySelector('svg')) return;
+        diagram.textContent = sources.get(diagram);
+        diagram.classList.add('is-failed');
+      }
+
       window.mermaidReady
-        .then((mermaid) => {
-          if (generation !== renderGeneration) return;
-          document.querySelectorAll('pre[data-lang="mermaid"]').forEach((block) => {
-            const source = block.querySelector('code');
-            if (!source) return;
-            const diagram = document.createElement('pre');
-            diagram.className = 'mermaid';
-            diagram.textContent = source.textContent;
-            block.replaceWith(diagram);
-            diagrams.push(diagram);
-          });
-          if (
-            generation === renderGeneration &&
-            diagrams.some((diagram) => diagram.isConnected)
-          ) {
-            return mermaid.run({ nodes: diagrams }).then(() => {
-              if (generation === renderGeneration) {
-                diagrams.forEach(raiseClusterLabels);
-                diagrams.forEach(attachZoomControls);
-                scheduleAnchorRealign(generation);
-              }
-            });
+        .then(async (mermaid) => {
+          // One diagram per run: a diagram Mermaid rejects keeps its source as text, and the
+          // others still get their drawing and controls.
+          const drawn = [];
+          for (const diagram of diagrams) {
+            if (generation !== renderGeneration) return;
+            try {
+              await mermaid.run({ nodes: [diagram] });
+              diagram.classList.remove('is-pending');
+              drawn.push(diagram);
+            } catch (error) {
+              if (generation !== renderGeneration) return;
+              showSource(diagram);
+              console.error('failed to render a Mermaid diagram', error);
+            }
           }
+          if (generation !== renderGeneration) return;
+          // Frame them together, so the page settles in one step.
+          for (const diagram of drawn) {
+            raiseClusterLabels(diagram);
+            attachZoomControls(diagram);
+          }
+          scheduleAnchorRealign(generation);
         })
         .catch((error) => {
-          const renderWasCancelled =
-            generation !== renderGeneration ||
-            (diagrams.length > 0 && diagrams.every((diagram) => !diagram.isConnected));
-          if (!renderWasCancelled) {
-            console.error('failed to render Mermaid', error);
-          }
+          diagrams.forEach(showSource);
+          console.error('failed to load Mermaid', error);
         });
     });
   }
