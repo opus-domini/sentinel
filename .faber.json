@@ -1,6 +1,6 @@
 {
-  "schema_version": 3,
-  "faber_version": "0.2.0",
+  "schema_version": 4,
+  "faber_version": "0.3.0",
   "project": {
     "docs_lang": "en",
     "specs_lang": "en"
