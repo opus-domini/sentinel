@@ -2,8 +2,8 @@
 
 ## Language & Conventions
 - **Code, comments, identifiers, CLI flags/help, `Makefile`, `.golangci.yml`, and Conventional Commits:** `en`
-- **Living documentation (`docs/`):** `en` (shown by `faber check`)
-- **Specifications & plans (`specs/`):** `en` (shown by `faber check`)
+- **Living documentation (`docs/`):** `en` (shown by `faber config show`)
+- **Specifications & plans (`specs/`):** `en` (shown by `faber config show`)
 
 ## Project Structure & Module Organization
 - `cmd/sentinel/`: thin CLI entrypoint (`main()` -> `cli.Run()` -> `server.Serve()` -> `run()`; `Serve()`/`run()` split avoids `exitAfterDefer`, leaving `os.Exit` exclusively in `main()`).

@@ -28,7 +28,7 @@ A challenge costs time and attention. Run one only when the decision justifies i
 When invoking this skill:
 
 - read the project instructions and the target (`spec.md`, `research.md`, `plan.md`, an ADR draft, or a problem statement);
-- write the decision summary in the language of the record that receives it; for an ADR, use the Docs language that `faber check` prints;
+- write the decision summary in the language of the record that receives it; for an ADR, use the `docs-lang` that `faber config show` prints;
 - use the most independent setup your agent runtime really supports (below), and never present role-play inside one shared context as independent agreement;
 - keep the process bounded: never an open-ended back-and-forth;
 - report remaining disagreement honestly when a trade-off needs a person to decide.
