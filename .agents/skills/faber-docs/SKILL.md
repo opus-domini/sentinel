@@ -32,7 +32,7 @@ For a Faber Docsify site, run `faber docs check` and use `faber docs serve` for 
 
 ## Mermaid on a Docsify portal
 
-The portal sets `theme: 'base'` in `docs/index.html`. Do not add `theme: dark` frontmatter to a diagram, because it overrides that setting. Give nodes a semantic `classDef` with a dark fill and light text, which stays legible on the dark portal and in GitHub's light and dark previews:
+The portal draws every diagram with Mermaid's `base` theme. Do not add `theme: dark` frontmatter to a diagram, because it overrides that theme. Give nodes a semantic `classDef` with a dark fill and light text, which stays legible on the dark portal and in GitHub's light and dark previews:
 
 ````markdown
 ```mermaid
