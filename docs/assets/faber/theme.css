@@ -1207,6 +1207,16 @@ main.hidden {
   color: #fb923c;
 }
 
+/* A shell session: the prompt steps back and the command stands out from what it prints. */
+.token.shell-symbol {
+  color: var(--text-muted);
+}
+
+.token.command {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
 /* Task links are a plain list in a Markdown reader. */
 .markdown-section .learning-paths ul {
   display: grid;

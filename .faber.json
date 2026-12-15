@@ -1,6 +1,6 @@
 {
   "schema_version": 4,
-  "faber_version": "0.4.1",
+  "faber_version": "0.4.2",
   "project": {
     "docs_lang": "en",
     "specs_lang": "en"
@@ -19,10 +19,10 @@
     "docs/assets/faber/adr.js": "sha256:3a531c3c80eafee32dd5fa350e64d05a82c31ac65420870f6cbfdb8d42388b3c",
     "docs/assets/faber/copy-code.js": "sha256:81cfd504a4ca98923b1824e79e19da74679dcdf8c49c52f71f003dc3d4773a48",
     "docs/assets/faber/mermaid.js": "sha256:3a97d605eb17ae765aed1e447eb45782df306a8e5316880155aaf09484940e9f",
-    "docs/assets/faber/portal.js": "sha256:215de2e9c7bd6b0429ae7bc968aa220955e901196b0f0266f86e4d3a0d266934",
+    "docs/assets/faber/portal.js": "sha256:2fb6c5e33d0fa812dde0e59e99a7e4083734f87b0cb29f6254eb9ae63ec72c97",
     "docs/assets/faber/search.js": "sha256:537ec9bb7c2b13d425db93922f36283054aac5cbfac0aae0fb9b0941a4ea2eb5",
     "docs/assets/faber/sidebar.js": "sha256:2a9581cc17fbeac3382144ffeb7fbc56ed05212644d332b335c3d2d8b70dd003",
-    "docs/assets/faber/theme.css": "sha256:430e54c43c81e212e68c4dca295e4e421f93b4431c62f2fbf1ed0cea3498f946",
+    "docs/assets/faber/theme.css": "sha256:081d159ccd527ab3a35e1554ae9e3da1a4993bf30013354e51b0ed3bf5d0b72e",
     "docs/assets/faber/zoom-image.js": "sha256:0f65f6f736fe3820c43847a5bf5b86230965bf5efb6795934158ffc74b91ff21",
     "specs/README.md": "sha256:5ea6a0567bc8108402aeaac9b88211e2da99df3a247bd995fca5c39965a47298"
   }

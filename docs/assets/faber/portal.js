@@ -20,6 +20,7 @@
     markdown: 'sha384-s888ApkYHxfPsp8n81g77Unl/0XYnYltLvWbwqKHcheRE8/dZPlT4IjW3mRGv/Hd',
     python: 'sha384-WJdEkJKrbsqw0evQ4GB6mlsKe5cGTxBOw4KAEIa52ZLB7DDpliGkwdme/HMa5n1m',
     rust: 'sha384-JyDgFjMbyrE/TGiEUSXW3CLjQOySrsoiUNAlXTFdIsr/XUfaB7E+eYlR+tGQ9bCO',
+    'shell-session': 'sha384-raX9ECXyBTKuWD16fdVhIfoW8+QYyLzhUSDstxfaJtZV1Mb5AD793Z3qh0Mj7UPf',
     sql: 'sha384-/MKWdycCDliku23mP5sYXbZNuXrzgmQO/jsVxwPFn99dVOaXRyKsqDjarqpueGAp',
     toml: 'sha384-Uh6n44GRSQeQSMIIfAjlbqojWR7F5KALTHNsspuLDrNCsXpDPRdZbJ5A42AP/cA4',
     typescript: 'sha384-PeOqKNW/piETaCg8rqKFy+Pm6KEk7e36/5YZE5XO/OaFdO+/Aw3O8qZ9qDPKVUgx',
@@ -260,7 +261,20 @@
     ...listed(team.plugins)
   ];
   window.$docsify = settings;
-  loaded = fonts().then(() => Promise.all(queue.map(load)));
+  loaded = fonts().then(() => Promise.all(queue.map(load))).then(grammars);
+
+  // Two changes to the grammars, once every script has loaded.
+  function grammars() {
+    const languages = window.Prism && window.Prism.languages;
+    if (!languages) return;
+    // GitHub and most guides fence a command and its output as console, a name Prism does not
+    // know. Such a block reads as a shell session, unless the team loaded a console of its own.
+    languages.console ??= languages['shell-session'];
+    // Prism 1 leaves an option with a hyphen in its name, such as --dry-run, without its color.
+    // This is the rule of Prism's branch v2, which fixed it: it goes when the portal moves there.
+    const option = languages.bash && languages.bash.parameter;
+    if (option) option.pattern = /(^|\s)-{1,2}(?:\w+:[+-]?)?\w+(?:[.-]\w+)*(?=[=\s]|$)/;
+  }
 
   // Docsify renders every page. When it could not load there is nothing to show, so the
   // reader is told why and where the pages are.
