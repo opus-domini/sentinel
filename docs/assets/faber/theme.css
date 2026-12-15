@@ -4,7 +4,7 @@
   /* Core palette. A site overrides a value in its own style sheet, loaded after this one.
      Every tint of the accent is mixed from --accent, every wash of a warning from
      --warn-accent and the wash of a caution from --danger-accent, so one value moves them
-     all. */
+     all. The diagrams take their colors from the variables below, --accent among them. */
   --bg: #0b0f17;
   --bg-sidebar: #0e131e;
   --surface: #131b2b;
@@ -25,6 +25,29 @@
   --accent-ring: color-mix(in srgb, var(--accent) 28%, transparent);
   --warn-accent: #f59e0b;
   --danger-accent: #f87171;
+
+  /* Diagrams. mermaid.js reads these before it draws a page. The border of a node is
+     --accent, and the fill and border of a sequence actor are mixed from it. A variable that
+     starts with --_ is a shade the theme mixes from its hue: a site sets the hue. The text of
+     a class diagram, a state transition and a chart is a softer shade of --diagram-text. */
+  --diagram-node-fill: #1e293b;
+  --diagram-text: var(--text-strong);
+  --diagram-group-fill: #0f172a;
+  --diagram-group-border: #334155;
+  --diagram-edge: #94a3b8;
+  --diagram-edge-label-fill: var(--code-bg);
+  --diagram-lifeline: #475569;
+  --diagram-note: #9baec7;
+  --diagram-loop: #64748b;
+  --diagram-loop-text: #cbd5e1;
+  --diagram-activation: #a6a1ff;
+  --diagram-secondary: #818cf8;
+  --_diagram-soft-text: color-mix(in srgb, var(--diagram-text) 85%, #6582ac);
+  --_diagram-actor-fill: color-mix(in srgb, var(--accent) 25%, #050918);
+  --_diagram-actor-border: color-mix(in srgb, var(--accent) 80%, #b5bdc1);
+  --_diagram-note-fill: color-mix(in srgb, var(--diagram-note) 15%, #0f1e32);
+  --_diagram-activation-fill: color-mix(in srgb, var(--diagram-activation) 25%, #09062b);
+  --_diagram-secondary-fill: color-mix(in srgb, var(--diagram-secondary) 16%, #0b052a);
 
   /* Semantic ADR status tokens */
   --status-accepted: #34d399;
@@ -900,6 +923,14 @@ main.hidden {
   color: var(--text);
 }
 
+/* A quote and a callout start at their first line and end at their last one. A heading
+   that opens one, or that follows the label of a callout, keeps none of the space it has
+   above it on the page. */
+.markdown-section :is(blockquote, .callout) > :first-child,
+.markdown-section .callout > .callout-label + * {
+  margin-top: 0;
+}
+
 .markdown-section :is(blockquote, .callout) > :last-child {
   margin-bottom: 0;
 }
@@ -1603,7 +1634,7 @@ main.hidden {
 .mermaid .cluster-label span,
 .mermaid-lightbox .cluster-label span {
   display: inline-block;
-  background: #0f172a;
+  background: var(--diagram-group-fill);
   padding: 0 6px;
   border-radius: 3px;
 }

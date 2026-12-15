@@ -8,12 +8,108 @@
         new Promise((resolve) => setTimeout(resolve, 3000))
       ]).catch(() => undefined)
     : Promise.resolve();
-  // Configure Mermaid as soon as it loads, before the fonts: its own start on window load would
-  // otherwise draw the waiting blocks with its default theme.
-  window.mermaidReady = import(
-    'https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.esm.min.mjs'
-  ).then(({ default: mermaid }) => {
-    mermaid.initialize({
+  // Every color Mermaid draws with comes from a variable of the theme, and none is written
+  // here. The border of a node is the accent, each other role has a variable of its own, and
+  // a variable that starts with --_ is a wash the theme mixes from its hue.
+  const PALETTE = {
+    primaryColor: '--diagram-node-fill',
+    primaryTextColor: '--diagram-text',
+    primaryBorderColor: '--accent',
+    secondaryColor: '--_diagram-secondary-fill',
+    secondaryTextColor: '--diagram-text',
+    secondaryBorderColor: '--diagram-secondary',
+    tertiaryColor: '--diagram-group-fill',
+    tertiaryTextColor: '--diagram-loop-text',
+    tertiaryBorderColor: '--diagram-lifeline',
+    lineColor: '--diagram-edge',
+    textColor: '--_diagram-soft-text',
+    mainBkg: '--diagram-node-fill',
+    nodeBorder: '--accent',
+    clusterBkg: '--diagram-group-fill',
+    clusterBorder: '--diagram-group-border',
+    titleColor: '--diagram-text',
+    edgeLabelBackground: '--diagram-edge-label-fill',
+    actorBkg: '--_diagram-actor-fill',
+    actorBorder: '--_diagram-actor-border',
+    actorTextColor: '--diagram-text',
+    actorLineColor: '--diagram-lifeline',
+    signalColor: '--diagram-edge',
+    signalTextColor: '--diagram-text',
+    noteBkgColor: '--_diagram-note-fill',
+    noteTextColor: '--diagram-text',
+    noteBorderColor: '--diagram-note',
+    labelBoxBkgColor: '--_diagram-actor-fill',
+    labelBoxBorderColor: '--diagram-loop',
+    labelTextColor: '--diagram-text',
+    loopTextColor: '--diagram-loop-text',
+    activationBkgColor: '--_diagram-activation-fill',
+    activationBorderColor: '--diagram-activation'
+  };
+  const warned = new Set();
+
+  // What the theme itself declares in its :root rule, which a team's sheet does not change.
+  function themeDeclarations() {
+    for (const sheet of document.styleSheets) {
+      if (!sheet.href || !/\/assets\/faber\/theme\.css([?#]|$)/.test(sheet.href)) continue;
+      try {
+        for (const rule of sheet.cssRules) if (rule.selectorText === ':root') return rule.style;
+      } catch (error) {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  // Mermaid reads hex digits, rgb() and hsl(), and no variable. Mixed in sRGB with nothing, any
+  // color the browser computes comes back as color(srgb r g b / a), whose channels give hex
+  // digits. Reading the text, not a painted pixel, keeps the colors in a browser that hides
+  // what a canvas holds from scripts.
+  function channels(color) {
+    const srgb = color.match(/^color\(srgb (\S+) (\S+) (\S+)(?: \/ (\S+))?\)$/);
+    const legacy = color.match(/^rgba?\((\S+), (\S+), (\S+)(?:, (\S+))?\)$/);
+    const match = srgb || legacy;
+    if (!match) return color;
+    const scale = srgb ? 255 : 1;
+    const [r, g, b] = match
+      .slice(1, 4)
+      .map((value) => Math.min(255, Math.max(0, Math.round(Number(value) * scale))));
+    const alpha = match[4] === undefined ? 1 : Number(match[4]);
+    if (alpha < 1) return `rgba(${r}, ${g}, ${b}, ${Math.round(alpha * 1000) / 1000})`;
+    return '#' + [r, g, b].map((value) => value.toString(16).padStart(2, '0')).join('');
+  }
+
+  // The colors of the palette as the page computes them now. A hue that is no color takes the
+  // value of the theme and says so once. A wash is mixed from the theme's own declaration over
+  // the hues just read, so a wrong hue does not take its wash with it.
+  function readPalette() {
+    const root = getComputedStyle(document.documentElement);
+    const theme = themeDeclarations();
+    const probe = document.body.appendChild(document.createElement('span'));
+    probe.hidden = true;
+    const names = [...new Set(Object.values(PALETTE))];
+    for (const name of names.filter((name) => !name.startsWith('--_'))) {
+      let value = root.getPropertyValue(name).trim();
+      if (!value || !CSS.supports('color', value)) {
+        if (!warned.has(name)) {
+          warned.add(name);
+          console.warn(`${name} is not a color, so diagrams use the value of the theme`);
+        }
+        value = theme ? theme.getPropertyValue(name).trim() : '';
+      }
+      probe.style.setProperty(name, value);
+    }
+    const colors = {};
+    for (const name of names) {
+      const declared = name.startsWith('--_') && theme ? theme.getPropertyValue(name).trim() : '';
+      probe.style.color = `color-mix(in srgb, ${declared || `var(${name})`} 100%, transparent)`;
+      colors[name] = channels(getComputedStyle(probe).color);
+    }
+    probe.remove();
+    return Object.fromEntries(Object.entries(PALETTE).map(([key, name]) => [key, colors[name]]));
+  }
+
+  function settings(palette) {
+    return {
       startOnLoad: false,
       theme: 'base',
       look: 'classic',
@@ -55,40 +151,30 @@
         background: 'transparent',
         fontFamily: '"Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
         fontSize: '14px',
-        primaryColor: '#1e293b',
-        primaryTextColor: '#f8fafc',
-        primaryBorderColor: '#38bdf8',
-        secondaryColor: '#1e1b4b',
-        secondaryTextColor: '#f8fafc',
-        secondaryBorderColor: '#818cf8',
-        tertiaryColor: '#0f172a',
-        tertiaryTextColor: '#cbd5e1',
-        tertiaryBorderColor: '#475569',
-        lineColor: '#94a3b8',
-        textColor: '#e2e8f0',
-        mainBkg: '#1e293b',
-        nodeBorder: '#38bdf8',
-        clusterBkg: '#0f172a',
-        clusterBorder: '#334155',
-        titleColor: '#f8fafc',
-        edgeLabelBackground: '#0d1422',
-        actorBkg: '#123650',
-        actorBorder: '#51bded',
-        actorTextColor: '#f8fafc',
-        actorLineColor: '#475569',
-        signalColor: '#94a3b8',
-        signalTextColor: '#f8fafc',
-        noteBkgColor: '#243448',
-        noteTextColor: '#f8fafc',
-        noteBorderColor: '#9baec7',
-        labelBoxBkgColor: '#123650',
-        labelBoxBorderColor: '#64748b',
-        labelTextColor: '#f8fafc',
-        loopTextColor: '#cbd5e1',
-        activationBkgColor: '#302d60',
-        activationBorderColor: '#a6a1ff'
+        ...palette
       }
-    });
+    };
+  }
+
+  // The palette Mermaid holds now, as JSON, so a pass draws again with a new one only when a
+  // color changed.
+  let drawnWith = '';
+  function paletteOf(mermaid) {
+    const palette = readPalette();
+    const key = JSON.stringify(palette);
+    if (key !== drawnWith) {
+      mermaid.initialize(settings(palette));
+      drawnWith = key;
+    }
+    return mermaid;
+  }
+
+  // Configure Mermaid as soon as it loads, before the fonts: its own start on window load would
+  // otherwise draw the waiting blocks with its default theme.
+  window.mermaidReady = import(
+    'https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.esm.min.mjs'
+  ).then(({ default: mermaid }) => {
+    paletteOf(mermaid);
     return fontsReady.then(() => mermaid);
   });
   // The module can fail before Docsify renders the first page, so its failure is handled at
@@ -705,6 +791,9 @@
 
       window.mermaidReady
         .then(async (mermaid) => {
+          // The palette is read again on every page: a sheet of the team that applies late, or
+          // a variable changed since the last page, reaches the next drawing.
+          paletteOf(mermaid);
           // One diagram per run: a diagram Mermaid rejects keeps its source as text, and the
           // others still get their drawing and controls.
           const drawn = [];
