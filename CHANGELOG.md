@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.2](https://github.com/opus-domini/sentinel/compare/v0.13.1...v0.13.2) (2026-12-15)
+
+
+### Documentation
+
+* **adr:** write the heading of ADR 0001 the way faber adr check reads it ([#292](https://github.com/opus-domini/sentinel/issues/292)) ([22cbb65](https://github.com/opus-domini/sentinel/commit/22cbb6560ec2faa171535f42d0caa3ebbd7ac3ab))
+
 ## [0.13.1](https://github.com/opus-domini/sentinel/compare/v0.13.0...v0.13.1) (2026-12-12)
 
 
