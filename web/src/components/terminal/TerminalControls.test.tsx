@@ -1,12 +1,21 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { MockInstance } from 'vitest'
 import TerminalControls from './TerminalControls'
 import { EMPTY_TERMINAL_MODIFIERS } from '@/lib/terminalInput'
+
+let capturePointer: MockInstance<Element['setPointerCapture']>
+
+beforeEach(() => {
+  // jsdom refuses to capture the pointer of a synthetic event, since no real pointer is active.
+  capturePointer = vi.spyOn(Element.prototype, 'setPointerCapture').mockImplementation(() => {})
+})
 
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 
 function renderControls(overrides = {}) {
@@ -134,6 +143,7 @@ describe('TerminalControls', () => {
     fireEvent.pointerUp(escape, { pointerId: 7 })
     fireEvent.click(escape, { detail: 1 })
 
+    expect(capturePointer).toHaveBeenCalledWith(7)
     expect(props.onSendKey).toHaveBeenCalledTimes(1)
     expect(props.onRefocus).toHaveBeenCalledTimes(1)
   })
