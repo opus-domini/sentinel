@@ -1,4 +1,4 @@
-/* Faber Docsify native copy-code plugin (zero external CDN dependency), inline-code punctuation glue, and mobile table cell labels */
+/* Faber Docsify native copy-code plugin (zero external CDN dependency), inline-code punctuation glue, mobile table cell labels, and callout labels */
 (function () {
   const COPY_ICON =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -94,6 +94,20 @@
     });
   }
 
+  // Docsify removes the mark of a callout written as on GitHub, such as [!NOTE], and keeps
+  // its kind as a class. The label says the kind in words, in the language of the site.
+  function labelCallouts() {
+    const kinds = (window.$docsify && window.$docsify.calloutI18n) || {};
+    document.querySelectorAll('.markdown-section div.callout').forEach((callout) => {
+      const kind = Object.keys(kinds).find((name) => callout.classList.contains(name));
+      if (!kind || callout.querySelector(':scope > .callout-label')) return;
+      const label = document.createElement('p');
+      label.className = 'callout-label';
+      label.textContent = kinds[kind];
+      callout.prepend(label);
+    });
+  }
+
   function copyCodePlugin(hook) {
     const cfg = (window.$docsify && window.$docsify.copyCode) || {};
     const labels = {
@@ -109,6 +123,7 @@
 
     hook.doneEach(function () {
       if (!status.isConnected) document.body.appendChild(status);
+      labelCallouts();
       // Next frame: after every plugin's doneEach, so adr.js has built its status note and catalog table.
       window.requestAnimationFrame(() => {
         labelTableCells();
@@ -128,7 +143,8 @@
 
         const langBadge = document.createElement('span');
         langBadge.className = 'code-block-lang';
-        langBadge.textContent = lang;
+        // Docsify names markup the block whose writer named no language, so it is no label.
+        langBadge.textContent = lang === 'markup' ? '' : lang;
 
         const btn = document.createElement('button');
         btn.type = 'button';

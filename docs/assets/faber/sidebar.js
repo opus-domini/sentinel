@@ -1,4 +1,4 @@
-/* Faber Docsify sidebar overflow popover tooltip, directory indexes, route title sync, active-entry fixes & section scroll-spy */
+/* Faber Docsify sidebar overflow popover tooltip, directory indexes, route title sync, active-entry fixes, section scroll-spy, drawer, toggle labels & plain page entries */
 (function () {
   let tooltip = null;
   let activeLink = null;
@@ -213,14 +213,6 @@
     document.title = siteName ? label + ' | ' + siteName : label;
   }
 
-  // Docsify marks the longest sidebar href that prefixes the route as active, and every route starts
-  // with '#/', so a route without its own entry (the 404 page) highlights Overview.
-  function clearRootFallbackActive(vm) {
-    if (normalizeRoutePath((vm && vm.route && vm.route.path) || '/') === '/') return;
-    const home = document.querySelector('.sidebar-nav a[href="#/"]');
-    if (home && home.parentElement) home.parentElement.classList.remove('active');
-  }
-
   function safeDecodeURIComponent(value) {
     try {
       return decodeURIComponent(value);
@@ -229,9 +221,10 @@
     }
   }
 
-  // Docsify's scroll-spy ignores topMargin and only reacts when the anchor nearest the viewport
-  // top is listed in the sidebar (subMaxLevel: 2), so anchor jumps, H3-heavy sections and short
-  // trailing sections leave the wrong entry active. Re-sync after Docsify's own scroll handler.
+  // Docsify marks the last section whose heading is in the upper half of the window. A short
+  // section then loses its mark to the next one while it is still at the top, and a short last
+  // section never gets it. The mark goes to the last section whose heading reached its landing
+  // line: after every scroll, and after every mark Docsify sets.
   function syncSubSidebarActive() {
     const items = new Map();
     document.querySelectorAll('.sidebar-nav .app-sub-sidebar li').forEach((li) => {
@@ -243,7 +236,7 @@
     );
     if (!headings.length) return;
 
-    const offset = ((window.$docsify && window.$docsify.topMargin) || 0) + 8;
+    const offset = parseFloat(getComputedStyle(headings[0]).scrollMarginTop) + 8;
     let current = headings[0];
     for (const h of headings) {
       if (h.getBoundingClientRect().top > offset) break;
@@ -266,29 +259,44 @@
     passive: true,
   });
 
-  // Docsify scrolls only on hashchange, so a link to the section already in the URL (the active sidebar
-  // sub-item, or a second in-page link to the same heading) does nothing. Scroll to it here; headings
-  // carry scroll-margin-top, so it lands at the same offset as a normal jump.
-  document.addEventListener('click', (e) => {
-    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    const link = e.target && e.target.closest && e.target.closest('a[href*="?id="]');
-    if (!link || link.getAttribute('href') !== window.location.hash) return;
-    const id = safeDecodeURIComponent(link.getAttribute('href').split('?id=')[1].split('&')[0]);
-    const target = document.getElementById(id);
-    if (!target) return;
-    e.preventDefault();
-    target.scrollIntoView({ behavior: 'auto', block: 'start' });
-  });
-
-  // Docsify flips body.close without telling assistive technology. The class hides the sidebar
-  // above 768px and opens the drawer below it (see the mobile drawer rules in theme.css).
-  const drawerLayout = window.matchMedia('(max-width: 768px)');
-  function syncToggleState() {
-    const toggle = document.querySelector('.sidebar-toggle');
-    if (!toggle) return;
-    const flipped = document.body.classList.contains('close');
-    toggle.setAttribute('aria-expanded', String(drawerLayout.matches ? flipped : !flipped));
+  // Docsify keeps the state of the sidebar in its class show. It names the control in English,
+  // gives it no state before the first use and resets the state of the button around it on
+  // every page. Both get the state of the sidebar, and the control the label of the site,
+  // whenever one of them changes. A value is written only when it differs, so the writes
+  // made here start no further round.
+  function syncToggle() {
+    const sidebar = document.querySelector('.sidebar');
+    const control = document.querySelector('.sidebar-toggle-button');
+    if (!sidebar || !control) return;
+    const shown = sidebar.classList.contains('show');
+    const labels = window.$docsify.sidebarI18n || {};
+    const say = (element, name, value) => {
+      if (value && element.getAttribute(name) !== value) element.setAttribute(name, value);
+    };
+    say(control, 'aria-label', shown ? labels.hide : labels.show);
+    say(control, 'aria-expanded', String(shown));
+    say(control.parentElement, 'aria-expanded', String(shown));
+    say(control.parentElement, 'title', labels.shortcut);
   }
+
+  // On a click on the entry of the open page Docsify folds its sections, by a class that
+  // the theme gives no look, and says folded or unfolded on the entry. The sections stay
+  // listed here, as in every release of the portal, so the entry makes no such claim.
+  function plainPageEntries() {
+    document.querySelectorAll('.sidebar-nav a[aria-expanded]').forEach((entry) => entry.removeAttribute('aria-expanded'));
+  }
+
+  // Below 768px the sidebar is a drawer over the page (see the drawer rules in theme.css).
+  // Docsify makes the page behind it inert and keeps the drawer open after a tap on a page
+  // that has sections. A tap on a link of the drawer, or beside the drawer, closes it. A tap
+  // on the control is Docsify's alone: it never reaches the document.
+  const drawerLayout = window.matchMedia('(max-width: 768px)');
+  document.addEventListener('click', (e) => {
+    if (!drawerLayout.matches || !document.querySelector('.sidebar.show')) return;
+    if (!e.target.closest('.sidebar') || e.target.closest('a')) {
+      document.querySelector('.sidebar-toggle-button')?.click();
+    }
+  });
 
   function sidebarRoutePlugin(hook, vm) {
     hook.doneEach(function () {
@@ -296,7 +304,6 @@
       syncPage(vm);
       window.requestAnimationFrame(() => {
         syncPage(vm);
-        clearRootFallbackActive(vm);
         // Keep the page and its section links visible on direct visits and search jumps.
         const current = document.querySelector('.sidebar-nav a[aria-current="page"]');
         current?.parentElement?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -306,18 +313,14 @@
 
     hook.ready(function () {
       syncPage(vm);
-      syncToggleState();
-      new MutationObserver(syncToggleState).observe(document.body, { attributes: true, attributeFilter: ['class'] });
-      drawerLayout.addEventListener('change', syncToggleState);
-      document.querySelector('.skip-content')?.addEventListener('click', () => {
-        const content = document.getElementById('main');
-        if (!content) return;
-        const heading = content.querySelector('h1 a.anchor');
-        if (!heading) content.tabIndex = -1;
-        const target = heading || content;
-        target.focus({ preventScroll: true });
-        content.scrollIntoView({ block: 'start', behavior: 'instant' });
-      });
+      syncToggle();
+      const toggle = new MutationObserver(syncToggle);
+      toggle.observe(document.querySelector('.sidebar'), { attributeFilter: ['class'] });
+      toggle.observe(document.querySelector('.sidebar-toggle'), { attributeFilter: ['aria-label', 'aria-expanded'], subtree: true });
+      const nav = document.querySelector('.sidebar-nav');
+      new MutationObserver(syncSubSidebarActive).observe(nav, { attributeFilter: ['class'], subtree: true });
+      plainPageEntries();
+      new MutationObserver(plainPageEntries).observe(nav, { attributeFilter: ['aria-expanded'], subtree: true });
     });
   }
 

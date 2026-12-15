@@ -246,8 +246,8 @@
               }
             }
             currentTitle = cleanHeading;
-            // Docsify slugifies the HTML-escaped heading text (`&` -> `amp`, `<pkg>` -> `ltpkggt`).
-            currentSlug = slugify(escapeHTML(cleanHeading));
+            // Docsify makes the anchor from the heading as the file writes it, marks included.
+            currentSlug = slugify(rawHeading);
             continue;
           }
         }
@@ -466,14 +466,6 @@
       if (keepFocus) inputEl.focus();
     }
 
-    function navigateToResult(href) {
-      if (!href) return;
-      window.location.hash = href;
-      if (window.innerWidth <= 768 && document.body.classList.contains('close')) {
-        document.body.classList.remove('close');
-      }
-    }
-
     function renderMatchList(entries, trimmed, stillIndexing) {
       const matches = searchEntries(entries, trimmed);
       if (!matches.length) {
@@ -625,7 +617,9 @@
           e.preventDefault();
           const targetCard = currentLinks[selectedIdx >= 0 ? selectedIdx : 0];
           const link = targetCard && targetCard.querySelector('a');
-          if (link) navigateToResult(link.getAttribute('href'));
+          // Docsify scrolls to a heading and returns the focus to the page only for a link
+          // that was followed, so Enter follows the link of the result.
+          if (link) link.click();
         } else if (e.key === 'Escape') {
           e.preventDefault();
           if (inputEl.value) clearSearch(true);
@@ -634,14 +628,6 @@
       });
 
       clearBtn.addEventListener('click', () => clearSearch(true));
-
-      panelEl.addEventListener('click', (e) => {
-        const a = e.target && e.target.closest && e.target.closest('a');
-        if (!a) return;
-        if (window.innerWidth <= 768 && document.body.classList.contains('close')) {
-          document.body.classList.remove('close');
-        }
-      });
 
       window.addEventListener('keydown', (e) => {
         const tag = (e.target && e.target.tagName) || '';
@@ -656,14 +642,8 @@
         if (!isCmdK && !isSlash) return;
         e.preventDefault();
 
-        // Ensure sidebar is visible on desktop or mobile before focusing search.
-        if (window.innerWidth <= 768) {
-          if (!document.body.classList.contains('close')) {
-            document.body.classList.add('close');
-          }
-        } else if (document.body.classList.contains('close')) {
-          document.body.classList.remove('close');
-        }
+        // The field is in the sidebar, which may be hidden or, on a narrow screen, closed.
+        if (!sidebar.classList.contains('show')) document.querySelector('.sidebar-toggle-button')?.click();
         inputEl.focus();
         inputEl.select();
         loadIndex();

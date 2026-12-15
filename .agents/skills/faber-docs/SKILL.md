@@ -46,6 +46,8 @@ flowchart TD
 
 Reuse the colors the site already uses for the same meaning before adding new ones.
 
+The portal lays out a flowchart, a state diagram and a class diagram with ELK, the default layout of Mermaid, and GitHub's preview can place the same diagram differently. When a diagram must look the same in both, start it with frontmatter that sets `layout: dagre`. Read each diagram you change on the rendered page at the width of a laptop: an edge label takes a row or a column of its own, and a diagram wider than its column is drawn smaller.
+
 ## Architecture decisions
 
 For a lasting architectural decision, inspect `faber adr list` and read related decisions with `faber adr show <id>`. Use `faber adr new <slug> --title "<decision>"` with the project's marked Docsify catalog. Preview with `--dry-run`. If the site follows another convention, respect it and explain the difference.

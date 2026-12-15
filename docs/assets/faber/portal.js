@@ -4,10 +4,10 @@
   'use strict';
 
   const DOCSIFY = {
-    src: 'https://cdn.jsdelivr.net/npm/docsify@4.13.1/lib/docsify.min.js',
-    integrity: 'sha384-KaHhgnx/OTLoJ4J33SSJsF4x1pk4I7q3s5ZOfIDHJYl6IG7Oyn2vNDsHiWJe46fD'
+    src: 'https://cdn.jsdelivr.net/npm/docsify@5.1.0/dist/docsify.min.js',
+    integrity: 'sha384-hx+mDRaRp2tw2tlDV9AVMMkU5zRLpaEIGGYt3k1ZiWSxGxIzCyP3FceVHUAMb1bI'
   };
-  const PRISM = 'https://cdn.jsdelivr.net/npm/prismjs@1.29.0/components/prism-';
+  const PRISM = 'https://cdn.jsdelivr.net/npm/prismjs@1.30.0/components/prism-';
   const FONTS = 'https://fonts.googleapis.com/css2?family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..700&display=swap';
   const LANGUAGES = {
     bash: 'sha384-9WmlN8ABpoFSSHvBGGjhvB3E/D8UkNB9HpLJjBQFC2VSQsM1odiQDv4NbEo+7l15',
@@ -30,6 +30,18 @@
   const ENGLISH = {
     skip: 'Skip to content',
     unavailable: 'This site could not load Docsify, which renders its pages. The same pages are Markdown files in the docs/ folder of the repository.',
+    sidebarI18n: {
+      hide: 'Hide navigation',
+      show: 'Show navigation',
+      shortcut: 'Press \\ to toggle'
+    },
+    calloutI18n: {
+      note: 'Note',
+      tip: 'Tip',
+      important: 'Important',
+      warning: 'Warning',
+      caution: 'Caution'
+    },
     search: {
       placeholder: 'Search documentation',
       noData: 'No results found',
@@ -87,6 +99,18 @@
   const PORTUGUESE = {
     skip: 'Pular para o conteúdo',
     unavailable: 'Este site não conseguiu carregar o Docsify, que monta as páginas. As mesmas páginas são arquivos Markdown na pasta docs/ do repositório.',
+    sidebarI18n: {
+      hide: 'Ocultar navegação',
+      show: 'Mostrar navegação',
+      shortcut: 'Pressione \\ para alternar'
+    },
+    calloutI18n: {
+      note: 'Nota',
+      tip: 'Dica',
+      important: 'Importante',
+      warning: 'Aviso',
+      caution: 'Cuidado'
+    },
     search: {
       placeholder: 'Buscar nos docs',
       noData: 'Nenhum resultado encontrado',
@@ -163,18 +187,13 @@
     },
     subMaxLevel: 2,
     auto2top: true,
-    topMargin: 56,
     relativePath: true,
+    notFoundPage: true,
     requestHeaders: { 'Cache-Control': 'no-cache' },
+    skipLink: skip,
     ...labels,
     search: { paths: 'auto', depth: 3, ...labels.search }
   }, team);
-
-  const skipLink = document.createElement('button');
-  skipLink.type = 'button';
-  skipLink.className = 'skip-content';
-  skipLink.textContent = skip;
-  document.body.prepend(skipLink);
 
   // The team's choices about the portal are in window.$docsify.portal. It lists its own
   // scripts there: plugins load before Docsify, languages after it. An entry is a path, or

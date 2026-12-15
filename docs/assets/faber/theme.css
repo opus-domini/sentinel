@@ -2,8 +2,9 @@
 
 :root {
   /* Core palette. A site overrides a value in its own style sheet, loaded after this one.
-     Every tint of the accent is mixed from --accent and every wash of a warning from
-     --warn-accent, so one value moves them all. */
+     Every tint of the accent is mixed from --accent, every wash of a warning from
+     --warn-accent and the wash of a caution from --danger-accent, so one value moves them
+     all. */
   --bg: #0b0f17;
   --bg-sidebar: #0e131e;
   --surface: #131b2b;
@@ -23,6 +24,7 @@
   --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
   --accent-ring: color-mix(in srgb, var(--accent) 28%, transparent);
   --warn-accent: #f59e0b;
+  --danger-accent: #f87171;
 
   /* Semantic ADR status tokens */
   --status-accepted: #34d399;
@@ -44,6 +46,12 @@
   /* Layout & typography */
   --sidebar-width: 284px;
   --content-max-width: 74rem;
+  /* The height of the bar that stays at the top of a narrow screen. A heading reached by a
+     link lands this far below the top at every width. */
+  --faber-anchor-offset: 56px;
+  /* Docsify reads this width to know when the sidebar is a drawer. It repeats the width of
+     the drawer rules near the end of this sheet, because a media query reads no variable. */
+  --_mobile-breakpoint: 768px;
   --radius: 8px;
   --radius-sm: 6px;
   /* The loader requests Inter and JetBrains Mono. A site that turns them off, or cannot
@@ -188,8 +196,17 @@ main.hidden {
   border: 0;
 }
 
-/* Keyboard shortcut before the sidebar. */
-.skip-content {
+/* After a navigation Docsify moves the focus to a heading, to the page or to the sidebar.
+   They are places to read on from, not controls, so they show no ring. */
+.sidebar:focus,
+.markdown-section:focus,
+.markdown-section :is(h1, h2, h3, h4, h5, h6):focus {
+  outline: none;
+}
+
+/* Docsify puts its skip link first in the page. It stays off screen until the keyboard
+   reaches it. */
+#skip-to-content {
   position: fixed;
   z-index: 50;
   top: 0.75rem;
@@ -204,7 +221,7 @@ main.hidden {
   cursor: pointer;
 }
 
-.skip-content:focus {
+#skip-to-content:focus {
   transform: none;
 }
 
@@ -281,9 +298,13 @@ main.hidden {
 }
 
 .sidebar-toggle:hover,
-.sidebar-toggle:focus-visible {
+.sidebar-toggle:has(:focus-visible) {
   border-color: var(--border-strong);
   background: var(--surface);
+}
+
+/* The keyboard reaches the control inside the button, and the button shows the ring. */
+.sidebar-toggle-button:focus-visible {
   outline: none;
 }
 
@@ -512,14 +533,16 @@ main.hidden {
   margin-top: 0.4rem;
 }
 
+/* Docsify puts the label of every group in a paragraph. A label written as plain text keeps
+   its place. A label the sidebar file already made a paragraph, by a blank line between the
+   groups, is the one Docsify marks group-title: it keeps its indent and the space below it. */
 .sidebar-nav > ul > li > p {
-  margin: 0 0 0.4rem;
+  margin: 0;
+}
+
+.sidebar-nav > ul > li > p.group-title {
+  margin-bottom: 0.4rem;
   padding: 0 0.55rem;
-  font-size: inherit;
-  font-weight: inherit;
-  letter-spacing: inherit;
-  text-transform: inherit;
-  color: inherit;
 }
 
 .sidebar-nav > ul > li > ul {
@@ -693,17 +716,19 @@ main.hidden {
   transition: margin-left 0.22s ease;
 }
 
-body.close .sidebar {
+/* Docsify shows the sidebar with the class show and hides it without. The toggle comes
+   right before the sidebar and the content right after it. */
+.sidebar:not(.show) {
   transform: translateX(-100%);
   visibility: hidden;
   transition: transform 0.22s ease, visibility 0s linear 0.22s;
 }
 
-body.close .content {
+.sidebar:not(.show) ~ .content {
   margin-left: 0;
 }
 
-body.close .sidebar-toggle {
+.sidebar-toggle:has(+ .sidebar:not(.show)) {
   left: 0.85rem;
 }
 
@@ -721,6 +746,11 @@ body.close .sidebar-toggle {
   margin-top: 0;
 }
 
+/* Every heading has an anchor, and a link to it lands below the top bar. */
+.markdown-section :is(h1, h2, h3, h4, h5, h6) {
+  scroll-margin-top: var(--faber-anchor-offset);
+}
+
 .markdown-section h1,
 .markdown-section h2,
 .markdown-section h3,
@@ -729,7 +759,6 @@ body.close .sidebar-toggle {
   font-weight: 650;
   letter-spacing: -0.024em;
   line-height: 1.28;
-  scroll-margin-top: var(--faber-anchor-offset, 1.5rem);
 }
 
 .markdown-section h1 {
@@ -790,7 +819,7 @@ body.close .sidebar-toggle {
   text-decoration-thickness: 1px;
 }
 
-.markdown-section > p:not(.tip) {
+.markdown-section > p:not(.callout.important) {
   max-inline-size: 82ch;
 }
 
@@ -856,25 +885,43 @@ body.close .sidebar-toggle {
   accent-color: var(--accent);
 }
 
-/* Blockquotes & Docsify notices */
+/* Quotes and callouts. Docsify marks a callout with its kind: a paragraph that starts with
+   !> is important and one that starts with ?> is a tip, and a quote that starts with a mark
+   such as [!NOTE] is a block of that kind. */
 .markdown-section blockquote,
-.markdown-section p.tip,
-.markdown-section p.warn {
+.markdown-section .callout {
+  --callout: var(--accent);
+  --callout-wash: 6%;
   margin: 1.25rem 0;
   padding: 0.9rem 1.15rem;
-  border-left: 3px solid var(--accent);
+  border-left: 3px solid var(--callout);
   border-radius: 0 var(--radius) var(--radius) 0;
-  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  background: color-mix(in srgb, var(--callout) var(--callout-wash), transparent);
   color: var(--text);
 }
 
-.markdown-section blockquote > :last-child {
+.markdown-section :is(blockquote, .callout) > :last-child {
   margin-bottom: 0;
 }
 
-.markdown-section p.tip {
-  border-left-color: var(--warn-accent);
-  background: color-mix(in srgb, var(--warn-accent) 8%, transparent);
+.markdown-section .callout:is(.important, .warning) {
+  --callout: var(--warn-accent);
+  --callout-wash: 8%;
+}
+
+.markdown-section .callout.caution {
+  --callout: var(--danger-accent);
+  --callout-wash: 8%;
+}
+
+/* The kind of a block callout in words, which copy-code.js writes above its text. */
+.markdown-section .callout-label {
+  margin: 0 0 0.35rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--callout);
 }
 
 .markdown-section kbd {
@@ -1353,7 +1400,7 @@ body.close .sidebar-toggle {
   margin-bottom: 0;
 }
 
-.markdown-section p.tip > strong:first-child {
+.markdown-section p.callout.important > strong:first-child {
   color: #ffcc80;
 }
 
@@ -2429,13 +2476,11 @@ body.close .sidebar-toggle {
   }
 }
 
-/* Responsive mobile drawer (Docsify inverts body.close on small viewports) */
+/* Below this width the sidebar is a drawer over the page. Docsify opens it with the same
+   class show, and learns the width from --_mobile-breakpoint. */
 @media (max-width: 768px) {
-  .sidebar {
-    transform: translateX(-100%);
-    box-shadow: none;
-    visibility: hidden;
-    transition: transform 0.22s ease, visibility 0s linear 0.22s;
+  .sidebar.show {
+    box-shadow: 0 20px 55px rgba(0, 0, 0, 0.72);
   }
 
   .content {
@@ -2451,25 +2496,18 @@ body.close .sidebar-toggle {
     left: 0;
     right: 0;
     z-index: 15;
-    height: var(--faber-anchor-offset, 56px);
+    height: var(--faber-anchor-offset);
     background: var(--bg);
     border-bottom: 1px solid var(--border);
   }
 
   .sidebar-toggle {
-    top: calc((var(--faber-anchor-offset, 56px) - 2.15rem) / 2);
-    left: 0.75rem;
-  }
-
-  body.close .sidebar {
-    transform: translateX(0);
-    box-shadow: 0 20px 55px rgba(0, 0, 0, 0.72);
-    visibility: visible;
-    transition: transform 0.22s ease, visibility 0s linear 0s;
-  }
-
-  body.close .sidebar-toggle {
+    top: calc((var(--faber-anchor-offset) - 2.15rem) / 2);
     left: min(calc(var(--sidebar-width) + 0.6rem), calc(100vw - 2.9rem));
+  }
+
+  .sidebar-toggle:has(+ .sidebar:not(.show)) {
+    left: 0.75rem;
   }
 
   .github-corner {
@@ -2482,7 +2520,7 @@ body.close .sidebar-toggle {
   }
 
   .markdown-section {
-    padding: calc(var(--faber-anchor-offset, 56px) + 1.25rem) 1.25rem 3.5rem;
+    padding: calc(var(--faber-anchor-offset) + 1.25rem) 1.25rem 3.5rem;
   }
 
   .markdown-section h1 {
@@ -2606,7 +2644,7 @@ body.close .sidebar-toggle {
 }
 
 /* Visible keyboard focus for custom controls that suppress the native outline. */
-.sidebar-toggle:focus-visible,
+.sidebar-toggle:has(:focus-visible),
 .code-copy-btn:focus-visible,
 .mermaid-btn:focus-visible,
 .adr-filter-clear:focus-visible,
@@ -2670,7 +2708,7 @@ body.close .sidebar-toggle {
   .sidebar,
   .sidebar-toggle,
   .content::before,
-  .skip-content,
+  #skip-to-content,
   .github-corner,
   .progress,
   .code-copy-btn,
@@ -2706,7 +2744,7 @@ body.close .sidebar-toggle {
     color: var(--text-muted) !important;
   }
 
-  .markdown-section p.tip > strong:first-child,
+  .markdown-section p.callout.important > strong:first-child,
   .time-ruler dl div:nth-child(2) {
     color: var(--warn-accent);
   }
