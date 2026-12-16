@@ -28,7 +28,7 @@ For a Faber Docsify site, run `faber docs check` and use `faber docs serve` for 
 
 - **Text and Mermaid first:** prefer Mermaid diagrams for architecture, workflows, states, and sequences so PR diffs stay reviewable and Git history carries no binaries.
 - **Durable images only under `docs/assets/<topic>/`:** when a real screenshot or permanent visual asset is indispensable in living docs, store it under `docs/assets/<topic>/` with a descriptive `kebab-case` filename and optimized size, referenced via relative path.
-- **Never from prototypes:** disposable previews under `.work/tmp/previews/` are never promoted to `docs/`; durable visuals in `docs/assets/<topic>/` come only from the implemented system.
+- **Never from previews:** disposable previews under `.work/tmp/previews/` are never promoted to `docs/`; durable visuals in `docs/assets/<topic>/` come only from the implemented system.
 
 ## Mermaid on a Docsify portal
 
