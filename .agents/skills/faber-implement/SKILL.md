@@ -23,7 +23,7 @@ When invoking this skill:
 - write behavioral tests alongside every change (see the rule below); never comment out, skip or weaken an assertion to make a build pass;
 - mark `[x]` only after real evidence exists and was produced after the last edit;
 - keep each milestone independently reviewable. Only commit when the user explicitly authorizes it, including review fixes;
-- store logs, coverage profiles, scratch scripts and benchmarks in `.work/tmp/`, never at the repository root; never read `.work/tmp/previews/` as requirements or copy prototype HTML/CSS into production code, and never stage secrets or unrelated files;
+- store logs, coverage profiles, scratch scripts and benchmarks in `.work/tmp/`, never at the repository root; never read `.work/tmp/previews/` as requirements or copy HTML or CSS from a preview into production code, and never stage secrets or unrelated files;
 - never push, amend a closed milestone, open a PR or deploy without explicit instruction.
 
 ## Tests must be able to fail
