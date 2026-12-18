@@ -1,24 +1,36 @@
-# Comparative Research — Tmux tab stability
+<!-- faber:research v2 -->
+# Research — Tmux tab stability
 
-> Destination `specs/2026-12/11-tmux-tab-stability/research.md`
+> Record · en · `specs/2026-12/11-tmux-tab-stability/research.md`
+> Requirements: `specs/2026-12/11-tmux-tab-stability/requirements.md`
+
+## 1. Question and Scope
+
 > Reviewed on 2026-12-11 at `3262e7c02cd0fccbc4086be8d9b322e06eb46d8d` on `main`.
 > This is a baseline and a decision record. The [implementation plan](plan.md) is pending.
-
-## 1. Executive Summary
-
-A fast command can produce a slow, unstable interface. In an isolated local build, the median new-window request took 14 ms. The window count took 373 ms to settle. A read acknowledgement could replace fresh tmux data with an older list and the next Watchtower collection would bring the new tab back.
-
-There are two higher-consequence races. A delayed close targeted a different window after a reorder. During a delayed selection the UI highlighted the new window while the previous pane still received input. Both required controlled timing in the lab. Fix target identity and input readiness alongside visual stability.
-
-## 2. Central Question and Scope
 
 Can an operator create, select, reorder, split and close items throughout a workday while the highlighted session, window, pane and actual input destination agree? What happens if a second client changes tmux or the browser resumes with old data?
 
 The comparison uses the repository's own contracts, code, tests and a synthetic workload. No external references were needed. It covers the expanded sidebar, compact session tabs, window and pane strips, PTY, HTTP, events and activity collection. A local tab close detaches the view. Killing a session, window or pane changes tmux. No production trace, user session, external benchmark or eight-hour run was used.
 
-## 3. Sources Consulted
+### Executive Summary
+
+A fast command can produce a slow, unstable interface. In an isolated local build, the median new-window request took 14 ms. The window count took 373 ms to settle. A read acknowledgement could replace fresh tmux data with an older list and the next Watchtower collection would bring the new tab back.
+
+There are two higher-consequence races. A delayed close targeted a different window after a reorder. During a delayed selection the UI highlighted the new window while the previous pane still received input. Both required controlled timing in the lab. Fix target identity and input readiness alongside visual stability.
+
+## 2. Sources
 
 All paths are repository relative. The short revision below identifies the full revision above.
+
+- REF-001: Workspace, architecture, HTTP and WebSocket contracts.
+- REF-002: Session and inspector state, mutations, caching and focus.
+- REF-003: Activity, presence, WebSocket events and terminal input.
+- REF-004: Session tabs, sidebar, window and pane controls and terminal host.
+- REF-005: Live tmux reads, command targets and projection handlers.
+- REF-006: PTY attachment, event delivery, Watchtower collection and storage.
+- REF-007: Repository tests, build targets and isolation checks.
+- REF-008: Controlled local browser and tmux observations on 2026-12-11.
 
 | ID | Source | Type | Version / Commit / Date | Role in Analysis |
 | --- | --- | --- | --- | --- |
@@ -31,13 +43,15 @@ All paths are repository relative. The short revision below identifies the full 
 | REF-007 | Colocated tests, `Makefile`, `scripts/{frontend-terminal-smoke,go-test-nonempty,test-isolation-check}.sh` | Local verification | 3262e7c | Existing guarantees and gaps. |
 | REF-008 | Production SPA and Go build from a clean archive, loopback daemon, private tmux socket, data directory and browser session | Observation | 2026-12-11, Go 1.27.4, Node 26.14.0, tmux 3.8, agent-browser 0.45.0 | Reproducible lab timings and controlled interleavings, single account. |
 
-## 4. Current Project State
+## 3. Comparison with This Project
 
-### 4.1 What the operator sees
+### Current Project State
+
+#### What the operator sees
 
 The expanded desktop sidebar replaces the session tab strip. Collapsing it or using the compact layout mounts `SessionTabs` (`TmuxTerminalPanel.tsx:152-154,449-464`). Both use the same active session. Closing an active tab picks the last remaining entry in tab order (`tabsReducer.ts:74-95`). Window and pane closes predict a neighbor by index (`tmuxCloseTransition.ts:24-56,145-202`). This difference matters when tmux returns to the previously used window.
 
-### 4.2 Measured baseline
+#### Measured baseline
 
 At 1440 × 900 with the default one-second collection interval, record the session, selected controls, window count, real pane count, focus, HTTP timings and WS event identities in the browser. Count desktop close controls to exclude provisional panes. Window counts include the provisional window. Observe DOM mutations throughout each action for approximately 1.45–1.63 seconds. The settlement time is the last change to the indicated count or selection in that interval. HTTP duration comes from browser resource timing for the mutation. Request totals include related tmux API reads in the same observation interval. A reversal means it changed toward the intended result and then went back. These are DOM observations. They do not measure every painted frame, network conditions on other machines or time to first usable shell prompt.
 
@@ -57,7 +71,7 @@ All requests in the first 100 actions succeeded. A separate pointer click on the
 
 In a separate manual session creation, the POST took 26 ms. A PTY attempt began at 11 ms, failed and was retried. Window and pane controls appeared at 82 ms, disappeared at 85 ms after an empty read acknowledgement and returned at 829 ms. In contrast, 50 warm switches between two open session tabs ended with the expected selected tab and input focus in 50/50 samples. Each opened one socket and made two inspector reads. The median time to the first PTY socket message was 37 ms (23–58 ms). Two terminal elements remained mounted and one tmux client was attached at the end. This short test cannot establish memory stability over a workday.
 
-### 4.3 Why the tab returns
+#### Why the tab returns
 
 1. A click changes the optimistic selection. `routes/tmux.tsx:769-803` sends it to `useSeenTracking.ts:134-169` and `usePresence.ts:43-53,149-152`. Every sampled creation and split in the first series sent a provisional pane identifier to those channels.
 2. The mutation changes tmux. The service emits events. The browser loads live windows and panes (`useInspector.ts:553-590`). The two reads are sequential. The server can also return stored projections after live read errors (`handler_tmux_windows_panes.go:28-59,106-125`). The response does not identify that distinction.
@@ -76,7 +90,7 @@ Even with filtering, all four middle closes still highlighted the right neighbor
 
 The 5 ms figure includes the provisional window. Its actual name and pane first appeared at a median of 32.5 ms under filtering. Request counts remained seven and five respectively. The comparison implicates structural data in read notifications for this workload. It does not validate ignoring all activity or prove that any particular implementation is correct.
 
-### 4.4 Failures beyond flicker
+#### Failures beyond flicker
 
 | Priority | Trigger and evidence | Mechanism |
 | --- | --- | --- |
@@ -89,7 +103,7 @@ The 5 ms figure includes the provisional window. Its actual name and pane first 
 
 P0 denotes a possible misdirected command or input. P1 denotes a visible correctness or recovery failure. The induced races demonstrate impact and reachability. Their frequency on the operator's host is unknown.
 
-### 4.5 Independent probes and limits
+#### Independent probes and limits
 
 Reviewers exercised real hooks or components with simulated ordering in memory. The following are simulated or code-derived findings, separate from the browser timings.
 
@@ -99,7 +113,7 @@ Reviewers exercised real hooks or components with simulated ordering in memory. 
 - A simulated event gap after revision 10 requested a delta from 12 when revision 12 arrived. SQL reads strictly greater revisions. A late delta could then overwrite revision 13. See `useTmuxEventsSocket.ts:95-144,302-403`, `handler_presence.go:75-99` and `internal/store/wt_journal.go:42-55,86-100`. The Hub may drop messages for slow clients (`internal/events/hub.go:116-126`). A dropped final event leaves no next ID to expose the gap.
 - A socket can open before the server reports the PTY attached. A pending reconnect can survive switching away while no socket is open (`useTerminalTmux.ts:519-565,612-621,1016-1034`, `internal/ui/ui.go:218-240,636-660`). Hidden reconnection, long-term memory growth and the two-client input behavior of `active-pane,ignore-size` still need dedicated measurements.
 
-### 4.6 Existing validation
+#### Existing validation
 
 The archived frontend typecheck, production build, Go build and `make test-isolation` succeeded. A focused Vitest run passed 325 tests in 20 files across the route, reducer, strips, sidebar, panel, inspector, session CRUD, sockets, terminal, presence, seen and optimistic helpers. Ten Go test groups passed through `scripts/go-test-nonempty.sh` with exact filters.
 
@@ -111,7 +125,7 @@ The archived frontend typecheck, production build, Go build and `make test-isola
 
 `useInspector.test.ts:1331-1384` checks which runtime is torn down without rendering the second session. The pane confirmation test at lines 772–840 uses one window. `useTmuxEventsSocket.test.ts:1569-1607` checks a request on a gap. `TmuxTerminalPanel.test.tsx:28-57` substitutes the strips. The current terminal soak increases output volume to 4,000 initial and 12,000 live lines. None of these checks measures a workday or enforces the entire click → command → event → next keystroke chain.
 
-## 5. Direct Comparison
+### Direct Comparison
 
 | Topic | Reference | Current Project | Delta | Recommendation |
 | --- | --- | --- | --- | --- |
@@ -123,16 +137,18 @@ The archived frontend typecheck, production build, Go build and `make test-isola
 
 Three independent reviewers covered state ownership, runtime failure modes and operator experience. One cross-examination round challenged the need for contract changes, an aggregate read endpoint, early focus and a faster collector. The common position and conditions for revisiting it are below.
 
-## 6. Enabling Prerequisites and Risks
+## 4. Recommendation, Risks and Uncertainties
+
+### Enabling Prerequisites and Risks
 
 - A window index and a session name are mutable. A runtime ID is meaningful within a tmux server lifetime and account. The current panes response omits the parent runtime window ID. Even equal counts and indices cannot detect two equally sized windows exchanged between reads. Surface parent identity and distinguish live from degraded responses before treating them as confirmation.
 - The session projection is shared with Now. Preserve freshness reporting, persisted sort order, launcher presentation, unread state, pinned sessions and MCP lifecycle isolation. A failed account lookup cannot prove that its sessions disappeared. Watchtower qualifies pane IDs by user while tmux expects raw IDs (`collect_session.go:226-245`, `internal/store/wt_panes.go:20-25`). Verify the boundary using isolated fakes.
 - Status and input need independent tests. A `status.attached` message follows PTY startup and precedes its read loop. It does not confirm the selected pane after a later command. Do not replay buffered text into a different target.
 - Measurements cover one local machine, small synthetic workloads and one OS account. Timer costs, per-pane collection and retained xterm resources under load remain to be quantified. No production memory leak, multi-user incident or host-wide performance diagnosis is established.
 
-## 7. Recommendations (Adopt / Adapt / Defer / Reject)
+### Recommendations (Adopt / Adapt / Defer / Reject)
 
-### Adversarial Consensus Summary
+#### Adversarial Consensus Summary
 
 - **Isolation Tier** — Tier 1, three parallel isolated reviews and one bounded cross-examination.
 - **Decision** — Keep one foreground PTY per browser view. Render confirmed state plus explicitly pending operations. Scope reads, cache writes and errors to their owner. Make live tmux authoritative for structure and input destinations. Let activity update metadata. Reconcile once after a command and recheck if a distinct change arrived during the read.
@@ -140,6 +156,6 @@ Three independent reviewers covered state ownership, runtime failure modes and o
 - **Accepted Trade-offs and Mitigations** — Stable-ID commands change the HTTP contract. Update every caller together. Feedback stays immediate while a visibly pending target cannot receive input or dependent actions. Validate paired reads by parent ID and session identity. Bound retries and surface unresolved state.
 - **Residual Dissent and Falsifiers** — No unresolved vote on the direction. An aggregate inspector read becomes justified if validated pairs still mix runtime generations or repeated re-reads miss the budget. Incorrect input in a two-client test requires client-specific selection confirmation. Any external change left stale after recovery invalidates the proposed event handling.
 
-## 8. Open Questions
+### Open Questions
 
 How much do command preparation, output volume and retained terminals cost at the end of a workday? Can two clients with independent active panes use the current selection path reliably? Are there external consumers of index-only window commands outside this repository? The plan defines checks for the first two and calls out the release impact of the third.
