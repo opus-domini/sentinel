@@ -23,12 +23,16 @@
     tertiaryBorderColor: '--diagram-lifeline',
     lineColor: '--diagram-edge',
     textColor: '--_diagram-soft-text',
+    classText: '--_diagram-soft-text',
+    transitionLabelColor: '--_diagram-soft-text',
     mainBkg: '--diagram-node-fill',
     nodeBorder: '--accent',
+    nodeTextColor: '--diagram-text',
     clusterBkg: '--diagram-group-fill',
     clusterBorder: '--diagram-group-border',
     titleColor: '--diagram-text',
     edgeLabelBackground: '--diagram-edge-label-fill',
+    flowchartEdgeLabelColor: '--diagram-text',
     actorBkg: '--_diagram-actor-fill',
     actorBorder: '--_diagram-actor-border',
     actorTextColor: '--diagram-text',
@@ -60,7 +64,7 @@
     return null;
   }
 
-  // Mermaid reads hex digits, rgb() and hsl(), and no variable. Mixed in sRGB with nothing, any
+  // Pass concrete colors to the renderer. Mixed in sRGB with nothing, any
   // color the browser computes comes back as color(srgb r g b / a), whose channels give hex
   // digits. Reading the text, not a painted pixel, keeps the colors in a browser that hides
   // what a canvas holds from scripts.
@@ -117,11 +121,7 @@
       suppressErrorRendering: true,
       // Sequence diagrams size their text from this value, not from the theme's fontSize.
       fontSize: 14,
-      // No layout is named, so Mermaid chooses: ELK for a flowchart or a state diagram, and
-      // dagre for the one whose frontmatter asks for it. ELK has its own spacing and its own
-      // routes, so nodeSpacing, rankSpacing and curve reach a dagre diagram alone. A node is
-      // as wide as its text under both: minNodeWidth 0 turns off the common width Mermaid
-      // would give every short label.
+      // Use the built-in layered layout. Size each node to its text.
       flowchart: {
         useMaxWidth: false,
         subGraphTitleMargin: {
@@ -129,8 +129,6 @@
           bottom: 14
         },
         wrappingWidth: 320,
-        htmlLabels: true,
-        curve: 'basis',
         padding: 10,
         nodeSpacing: 24,
         rankSpacing: 36,
@@ -169,10 +167,9 @@
     return mermaid;
   }
 
-  // Configure Mermaid as soon as it loads, before the fonts: its own start on window load would
-  // otherwise draw the waiting blocks with its default theme.
+  // Initialize before waiting for fonts. Only the Docsify hook should start a drawing.
   window.mermaidReady = import(
-    'https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.esm.min.mjs'
+    'https://cdn.jsdelivr.net/npm/mermaid@13.0.0/dist/mermaid.esm.min.mjs'
   ).then(({ default: mermaid }) => {
     paletteOf(mermaid);
     return fontsReady.then(() => mermaid);
@@ -356,7 +353,8 @@
         state.baseW = size.width;
         state.baseH = size.height;
         const clone = svg.cloneNode(true);
-        clone.removeAttribute('style');
+        // The SVG carries its palette and typography in inline CSS variables.
+        clone.style.translate = '';
         clone.setAttribute('width', String(size.width));
         clone.setAttribute('height', String(size.height));
         clone.style.width = size.width + 'px';
@@ -522,17 +520,12 @@
       return lightbox;
     }
 
-    // Mermaid paints g.clusters before g.edgePaths, so edges entering a subgraph
-    // strike through its title. Re-insert titles above edge paths (still below edge
-    // labels and nodes) so the .cluster-label span background in theme.css masks them.
+    // Paint group titles above incoming edges. Their stroke masks the line.
     function raiseClusterLabels(diagram) {
-      diagram.querySelectorAll('g.root').forEach((root) => {
-        const edgeLabels = root.querySelector(':scope > g.edgeLabels');
-        if (!edgeLabels) return;
-        root
-          .querySelectorAll(':scope > g.clusters > g.cluster > g.cluster-label')
-          .forEach((label) => root.insertBefore(label, edgeLabels));
-      });
+      const edgeLabels = diagram.querySelector('svg > g.edgeLabels');
+      if (!edgeLabels) return;
+      diagram.querySelectorAll('svg > g.clusters > g.cluster > text.cluster-label')
+        .forEach((label) => edgeLabels.before(label));
     }
 
     function attachZoomControls(diagram) {
@@ -767,26 +760,25 @@
       // Content inserted after Docsify's anchor jump (code-block headers, then any diagrams)
       // pushes the ?id= target down, so re-align it on every render and again after Mermaid.
       scheduleAnchorRealign(generation);
-      // Swap the code blocks at once, hidden by .is-pending, so the source never shows while
-      // Mermaid loads.
+      // A late CDN import scans .mermaid before its promise resolves. Keep the
+      // blocks out of that scan until we have applied the site's theme.
       document.querySelectorAll('pre[data-lang="mermaid"]').forEach((block) => {
         const source = block.querySelector('code');
         if (!source) return;
         const diagram = document.createElement('pre');
-        diagram.className = 'mermaid is-pending';
+        diagram.className = 'mermaid-pending';
         diagram.textContent = source.textContent;
         sources.set(diagram, source.textContent);
         block.replaceWith(diagram);
       });
       // Includes blocks an earlier pass over the same page swapped and then abandoned.
-      const diagrams = Array.from(document.querySelectorAll('pre.mermaid.is-pending'));
+      const diagrams = Array.from(document.querySelectorAll('pre.mermaid-pending'));
       if (!diagrams.length) return;
 
       function showSource(diagram) {
-        diagram.classList.remove('is-pending');
-        if (diagram.querySelector('svg')) return;
+        if (!diagram.classList.contains('mermaid-pending')) return;
         diagram.textContent = sources.get(diagram);
-        diagram.classList.add('is-failed');
+        diagram.className = 'mermaid is-failed';
       }
 
       window.mermaidReady
@@ -801,7 +793,6 @@
             if (generation !== renderGeneration) return;
             try {
               await mermaid.run({ nodes: [diagram] });
-              diagram.classList.remove('is-pending');
               drawn.push(diagram);
             } catch (error) {
               if (generation !== renderGeneration) return;
@@ -812,6 +803,7 @@
           if (generation !== renderGeneration) return;
           // Frame them together, so the page settles in one step.
           for (const diagram of drawn) {
+            diagram.className = 'mermaid';
             raiseClusterLabels(diagram);
             attachZoomControls(diagram);
           }

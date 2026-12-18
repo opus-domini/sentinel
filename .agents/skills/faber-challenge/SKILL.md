@@ -63,7 +63,7 @@ When only the current session is available:
 
 ## Write the decision summary
 
-Persist the outcome **only** by copying the block below into the place the record already has for it: `requirements.md` sections 9 and 10, `research.md` sections 5 and 7, `plan.md` section 2, or the alternatives and consequences of an ADR. For an ADR, use the project’s own catalog. On a Faber portal, `faber adr list` shows it. Never commit transcripts or `debate.md` to `specs/`.
+Return the block below to the author. Recommend one existing destination for the author to update: `requirements.md` sections 9 and 10 (section 4 in the compact form), `research.md` sections 3 and 4, `plan.md` section 2, or the alternatives and consequences of an ADR. For an ADR, use the project’s own catalog. On a Faber portal, `faber adr list` shows it. Never commit transcripts or `debate.md` to `specs/`.
 
 ```markdown
 ### Adversarial Consensus Summary
