@@ -731,8 +731,8 @@ main.hidden {
   display: none;
 }
 
-/* Content area */
-.content {
+/* Scope the page layout to Docsify. Prism also names inline Markdown tokens "content". */
+main > .content {
   position: relative;
   margin-left: var(--sidebar-width);
   min-height: 100vh;
@@ -747,7 +747,7 @@ main.hidden {
   transition: transform 0.22s ease, visibility 0s linear 0.22s;
 }
 
-.sidebar:not(.show) ~ .content {
+main > .sidebar:not(.show) ~ .content {
   margin-left: 0;
 }
 
@@ -1583,7 +1583,8 @@ main.hidden {
   display: block;
 }
 
-.mermaid {
+pre.mermaid,
+pre.mermaid-pending {
   display: block;
   margin: 1.5rem 0;
   padding: 1.25rem;
@@ -1596,7 +1597,7 @@ main.hidden {
 }
 
 /* Until Mermaid draws it, the block holds its source text. */
-.mermaid.is-pending {
+pre.mermaid-pending {
   max-height: 12rem;
   overflow: hidden;
   color: transparent;
@@ -1612,7 +1613,7 @@ main.hidden {
   white-space: pre-wrap;
 }
 
-.mermaid-frame .mermaid {
+.mermaid-frame pre.mermaid {
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -1633,7 +1634,7 @@ main.hidden {
   cursor: grabbing;
 }
 
-.mermaid svg {
+pre.mermaid > svg {
   display: block;
   flex: none;
   margin: auto;
@@ -1641,17 +1642,11 @@ main.hidden {
   height: auto;
 }
 
-.mermaid .cluster-label span,
-.mermaid-lightbox .cluster-label span {
-  display: inline-block;
-  background: var(--diagram-group-fill);
-  padding: 0 6px;
-  border-radius: 3px;
-}
-
-.mermaid .cluster-label p,
-.mermaid-lightbox .cluster-label p {
-  margin: 0;
+.mermaid text.cluster-label {
+  paint-order: stroke;
+  stroke: var(--diagram-group-fill);
+  stroke-width: 5px;
+  stroke-linejoin: round;
 }
 
 .mermaid-lightbox {
@@ -1989,10 +1984,27 @@ main.hidden {
   border-color: var(--status-proposed-border);
 }
 
-.adr-pill--superseded {
+.markdown-section .adr-pill.adr-pill--superseded {
   color: var(--status-superseded);
   background: var(--status-superseded-bg);
   border-color: var(--status-superseded-border);
+}
+
+.markdown-section a.adr-pill {
+  gap: 0.25rem;
+  text-decoration: none;
+}
+
+.adr-pill-id {
+  font-family: var(--font-mono);
+}
+
+.markdown-section a.adr-pill:is(:hover, :focus-visible) {
+  border-color: currentColor;
+}
+
+.adr-pill:is(:hover, :focus-visible) .adr-pill-id {
+  text-decoration: underline;
 }
 
 .adr-pill--deprecated {
@@ -2028,12 +2040,20 @@ main.hidden {
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--text-muted);
-  padding: 0.72rem 0.95rem;
+  padding: 0.72rem 0.5rem;
 }
 
 .markdown-section table.adr-catalog-table td {
-  padding: 0.85rem 0.95rem;
+  padding: 0.85rem 0.5rem;
   vertical-align: middle;
+}
+
+.markdown-section table.adr-catalog-table :is(th, td):where(:first-child) {
+  padding-left: 0.95rem;
+}
+
+.markdown-section table.adr-catalog-table :is(th, td):where(:last-child) {
+  padding-right: 0.95rem;
 }
 
 .markdown-section table.adr-catalog-table td.adr-col-id {
@@ -2415,7 +2435,7 @@ main.hidden {
   font-size: 0.84rem;
 }
 
-/* ADR catalog cards: the 654px table no longer fits beside the fixed sidebar below about 1080px. */
+/* ADR catalog cards when the table no longer fits beside the fixed sidebar. */
 @media (max-width: 1080px) {
   .markdown-section table.adr-catalog-table {
     display: block;
@@ -2517,6 +2537,19 @@ main.hidden {
   }
 }
 
+/* Leave room for the replacement ID and the date on narrow cards. */
+@media (max-width: 22rem) {
+  .markdown-section table.adr-catalog-table tbody tr {
+    padding-inline: 0.5rem;
+    column-gap: 0.375rem;
+  }
+
+  .markdown-section .adr-col-status a.adr-pill {
+    gap: 0.2rem;
+    padding-inline: 0.375rem;
+  }
+}
+
 /* Below this width the sidebar is a drawer over the page. Docsify opens it with the same
    class show, and learns the width from --_mobile-breakpoint. */
 @media (max-width: 768px) {
@@ -2524,13 +2557,13 @@ main.hidden {
     box-shadow: 0 20px 55px rgba(0, 0, 0, 0.72);
   }
 
-  .content {
+  main > .content {
     margin-left: 0;
   }
 
   /* An opaque bar as tall as the anchor offset: scrolled text never shows behind the fixed menu button, and a
      heading reached by a link lands right below it. */
-  .content::before {
+  main > .content::before {
     content: "";
     position: fixed;
     top: 0;
@@ -2679,7 +2712,7 @@ main.hidden {
     margin-inline: -0.75rem;
   }
 
-  .mermaid-frame .mermaid {
+  .mermaid-frame pre.mermaid {
     padding-inline: 0.25rem;
   }
 }
@@ -2748,7 +2781,7 @@ main.hidden {
 
   .sidebar,
   .sidebar-toggle,
-  .content::before,
+  main > .content::before,
   #skip-to-content,
   .github-corner,
   .progress,
@@ -2762,7 +2795,7 @@ main.hidden {
     display: none !important;
   }
 
-  .content {
+  main > .content {
     margin-left: 0 !important;
   }
 
@@ -2799,7 +2832,7 @@ main.hidden {
     opacity: 1;
   }
 
-  .markdown-section .mermaid:not(.is-failed) {
+  .markdown-section pre.mermaid:not(.is-failed) {
     background: #0b0f17 !important;
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;

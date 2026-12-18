@@ -111,8 +111,8 @@
     };
   }
 
-  function createStatusPill(statusInfo, displayText) {
-    const pill = document.createElement('span');
+  function createStatusPill(statusInfo, displayText, replacement) {
+    const pill = document.createElement(replacement ? 'a' : 'span');
     pill.className = 'adr-pill adr-pill--' + statusInfo.key;
 
     const dot = document.createElement('span');
@@ -124,6 +124,15 @@
     text.textContent = displayText || statusInfo.label;
 
     pill.append(dot, text);
+    if (replacement) {
+      pill.setAttribute('href', '#' + replacement.route);
+      pill.title = 'ADR ' + replacement.id + ' — ' + replacement.title;
+      pill.insertAdjacentHTML('beforeend', ARROW_RIGHT_SVG);
+      const id = document.createElement('span');
+      id.className = 'adr-pill-id';
+      id.textContent = replacement.id;
+      pill.appendChild(id);
+    }
     return pill;
   }
 
@@ -318,7 +327,8 @@
     lastText.nodeValue = lastText.nodeValue.replace(/\s*\)\s*$/, '');
   }
 
-  function extractStatusWordAndNote(container, i18n) {
+  function renderStatus(container, i18n, currentId, decisions) {
+    const original = container.textContent.trim();
     const frag = document.createDocumentFragment();
     while (container.firstChild) {
       frag.appendChild(container.firstChild);
@@ -353,7 +363,13 @@
     if (hasNote) {
       stripOuterParensFromFragment(frag);
     }
-    return { statusInfo, displayWord: statusWord || statusInfo.label, noteFrag: hasNote ? frag : null };
+    // Only replace a standalone reference to another decision in this catalog.
+    const match = statusInfo.key === 'superseded' &&
+      frag.textContent.trim().match(/^(?:by|por)\s+(?:ADR[- ]?)?(\d{4})$/i);
+    const replacement = match && match[1] !== currentId && decisions.get(match[1]);
+    const pill = createStatusPill(statusInfo, statusWord, replacement);
+    if (replacement) pill.setAttribute('aria-label', original);
+    return { statusInfo, pill, noteFrag: hasNote && !replacement ? frag : null };
   }
 
   function enhanceCatalogTable(section, table, vm, i18n, storageKey) {
@@ -374,6 +390,15 @@
     const rows = [];
     const presentStatusKeys = new Set();
 
+    // Index all destinations before sorting, filtering or paging the visible rows.
+    const decisions = new Map();
+    for (const tr of rawRows) {
+      const link = tr.cells[1]?.querySelector('a[href^="#/"]');
+      if (!link) continue;
+      const id = tr.cells[0].textContent.trim();
+      decisions.set(id, { id, route: link.hash.slice(1), title: link.textContent.trim() });
+    }
+
     rawRows.forEach((tr, idx) => {
       const cells = Array.from(tr.children).filter((el) => el.tagName === 'TD');
       if (cells.length < 2) return;
@@ -392,18 +417,17 @@
       const decisionLink = decisionCell.querySelector('a[href]');
       if (decisionLink) decisionLink.classList.add('adr-decision-link');
       const num = parseInt(idCell.textContent, 10);
+      const searchText = normalizeToken(tr.textContent);
 
       let statusKey = 'other';
       let inactive = false;
       if (statusCell) {
-        const cloneHolder = document.createElement('span');
-        while (statusCell.firstChild) cloneHolder.appendChild(statusCell.firstChild);
-        const extracted = extractStatusWordAndNote(cloneHolder, i18n);
+        const extracted = renderStatus(statusCell, i18n, idCell.textContent.trim(), decisions);
         statusKey = extracted.statusInfo.key;
         inactive = extracted.statusInfo.inactive;
         presentStatusKeys.add(statusKey);
 
-        statusCell.appendChild(createStatusPill(extracted.statusInfo, extracted.displayWord));
+        statusCell.appendChild(extracted.pill);
         if (extracted.noteFrag) {
           const noteSpan = document.createElement('span');
           noteSpan.className = 'adr-status-note';
@@ -432,7 +456,7 @@
         num,
         order: idx,
         statusKey,
-        searchText: normalizeToken(tr.textContent)
+        searchText
       });
     });
 
@@ -766,7 +790,7 @@
     return { label, key: normalizeToken(label), container: clone };
   }
 
-  function upgradeMetadataCard(h1, i18n) {
+  function upgradeMetadataCard(h1, i18n, currentId, entries) {
     const next = h1.nextElementSibling;
     if (!next || next.tagName !== 'UL') return;
     const items = Array.from(next.children).filter((el) => el.tagName === 'LI');
@@ -778,7 +802,8 @@
     if (!statusEntry || !dateEntry) return;
 
     const extras = parsed.filter((p) => p !== statusEntry && p !== dateEntry);
-    const extracted = extractStatusWordAndNote(statusEntry.container, i18n);
+    const decisions = new Map(entries.map((entry) => [entry.id, entry]));
+    const extracted = renderStatus(statusEntry.container, i18n, currentId, decisions);
     const dateText = (dateEntry.container.textContent || '').trim();
 
     const card = document.createElement('div');
@@ -792,7 +817,7 @@
     const statusLabel = document.createElement('span');
     statusLabel.className = 'adr-meta-label';
     statusLabel.textContent = statusEntry.label || i18n.statusLabel;
-    statusItem.append(statusLabel, createStatusPill(extracted.statusInfo, extracted.displayWord));
+    statusItem.append(statusLabel, extracted.pill);
 
     const dateItem = document.createElement('div');
     dateItem.className = 'adr-meta-item adr-meta-date-item';
@@ -909,7 +934,7 @@
     h1.parentNode.insertBefore(breadcrumb, h1);
 
     // 2. Structured Metadata Card replacing raw Status/Date bullets.
-    upgradeMetadataCard(h1, i18n);
+    upgradeMetadataCard(h1, i18n, entries[idx].id, entries);
 
     // 3. Bottom Prev/Next ADR Pager + Related Strip (absorbing duplicate plain footer).
     const relatedLinks = absorbRawFooter(section, sidebarLink.hash);
