@@ -1,4 +1,4 @@
-<!-- faber:requirements v3 -->
+<!-- faber:requirements v6 -->
 # Requirements — Tmux tab stability
 
 > Record · en · `specs/2026-12/11-tmux-tab-stability/requirements.md`
@@ -10,6 +10,10 @@
 The operator needs immediate feedback and a reliable indication that the terminal is ready. A receipt for reading terminal activity must never restore a closed window. An old request from one session must never change another.
 
 This record transcribes the seven acceptance criteria in the approved [implementation plan](plan.md). The [baseline study](research.md) examined the original behavior at `3262e7c`. The scope includes all six milestones, from wrong-target failures through the full workday check.
+
+- G-01: Distinguish a pending selection from a terminal that can accept input.
+- G-02: Keep closed tabs closed when activity acknowledgements arrive.
+- G-03: Isolate late requests from other sessions.
 
 ## 2. Requirements (FR / NFR)
 
@@ -45,4 +49,13 @@ This record transcribes the seven acceptance criteria in the approved [implement
 
 ## 4. Impacts and Risks (Code, Docs, and Open Questions)
 
-The HTTP contract and SPA must change together. Pending feedback needs to appear immediately, while a transition must never direct keystrokes to a stale target. The review distinguishes measured results from subsequent changes.
+- IMP-01: The HTTP contract and SPA must change together.
+- IMP-02: Pending feedback needs to appear immediately, while a transition must never direct keystrokes to a stale target.
+
+The risk and check below summarize the original transition rules. The links are editorial.
+
+- RISK-01: A transition could direct keystrokes to a stale target.
+  - Mitigation: Block input while its destination is unknown.
+  - Check (AC-04): Confirm that no text reaches a previous target during a pending transition or gets replayed after failure.
+
+The review distinguishes measured results from subsequent changes. The [original research questions](research.md#open-questions) cover workday costs, simultaneous clients and external callers of index-only commands.

@@ -3,8 +3,8 @@
 
 [Plan](plan.md) · [Requirements](requirements.md)
 
-<!-- plan.md sha256:3a29c394d4fbe3ab94659a4da92d5d14666d029053275528a876935f376fc4a0
-     requirements.md sha256:060c22e8c5e9da4889c9b31c87f184511dfb513530fe269eedb8d041d2434a7c -->
+<!-- plan.md sha256:6e0f66f63d4fc0f43879ad015b9e3687a48a0d9e3b6761fc552b0f6b910a39d4
+     requirements.md sha256:259f475da82361cb0ea7c67e8775c68b1b8dec2b041ab06e0f1bf21a5ed529a6 -->
 
 ## M01: Prevent stale activity and late completions from replacing tabs
 

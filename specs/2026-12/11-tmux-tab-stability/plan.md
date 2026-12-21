@@ -1,4 +1,4 @@
-<!-- faber:plan v3 -->
+<!-- faber:plan v6 -->
 # Implementation plan — Tmux tab stability
 
 > Record · en · `specs/2026-12/11-tmux-tab-stability/plan.md`
@@ -27,11 +27,23 @@ The first delivery covers the reproduced failures in M01–M03, including both w
 
 ### Adversarial Consensus Summary
 
-- **Isolation Tier** — Tier 1. Independent reviews of UI state, runtime failure modes and operator experience, followed by one cross-examination round.
-- **Decision** — Retain the route, hooks, TanStack Query and shared events channel. Establish one path for committing confirmed structure and deriving the visible pending state. Act on validated runtime identity. Coordinate selection, attachment and input.
-- **Rejected Alternatives** — Shorter collection intervals, arbitrary sleeps, permanent sockets per tab, wholesale state-library replacement and a new aggregate endpoint up front. The controlled test eliminated reversals without changing the collector.
-- **Accepted Trade-offs and Mitigations** — Replace the index-only HTTP contract and update the SPA together. Show pending feedback immediately. Block only dependent actions and input while their destination is unknown. Use bounded reconciliation for lost events and ambiguous outcomes.
-- **Residual Dissent and Falsifiers** — No unresolved direction. If a valid-looking read pair can still mix generations, or repeated reads exceed the budget, replace the inspector read path with one coherent tmux observation. If two clients disagree on the input destination, client-specific confirmation is required before release.
+#### DEC-01
+
+**Coordinate selection, attachment and input on confirmed runtime identity**
+
+- **Origin** Historical
+- **Decided by** Unrecorded
+- **Date** Unrecorded
+
+**Isolation Tier** — Tier 1. Independent reviews of UI state, runtime failure modes and operator experience, followed by one cross-examination round.
+
+**Decision** — Retain the route, hooks, TanStack Query and shared events channel. Establish one path for committing confirmed structure and deriving the visible pending state. Act on validated runtime identity. Coordinate selection, attachment and input.
+
+**Rejected Alternatives** — Shorter collection intervals, arbitrary sleeps, permanent sockets per tab, wholesale state-library replacement and a new aggregate endpoint up front. The controlled test eliminated reversals without changing the collector.
+
+**Accepted Trade-offs and Mitigations** — Replace the index-only HTTP contract and update the SPA together. Show pending feedback immediately. Block only dependent actions and input while their destination is unknown. Use bounded reconciliation for lost events and ambiguous outcomes.
+
+**Residual Dissent and Falsifiers** — No unresolved direction. If a valid-looking read pair can still mix generations, or repeated reads exceed the budget, replace the inspector read path with one coherent tmux observation. If two clients disagree on the input destination, client-specific confirmation is required before release.
 
 ### Ownership and transitions
 
