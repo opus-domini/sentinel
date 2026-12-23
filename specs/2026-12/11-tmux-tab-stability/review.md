@@ -1,8 +1,7 @@
-<!-- faber:review v2 -->
+<!-- faber:review v7 en -->
 # Independent review — Tmux tab stability
 
-> Record · en · `specs/2026-12/11-tmux-tab-stability/review.md`
-> Requirements: `specs/2026-12/11-tmux-tab-stability/requirements.md`
+- **Requirements** [requirements.md](requirements.md)
 
 <!-- faber:index -->
 **Last complete** · [EVAL-002](#eval-002) · **Pending** · —
@@ -15,10 +14,10 @@
 
 ## EVAL-001
 
-> Date: 2026-12-11
-> Phase: local
-> Revision: 3262e7c + initial working tree
-> Verdict: BLOCKED
+- **Verdict** BLOCKED
+- **Date** 2026-12-11
+- **Phase** local
+- **Revision** 3262e7c + initial working tree
 
 ### 1. Executive Summary
 
@@ -111,10 +110,10 @@ Resolve the six findings, rerun the final checks and record the measured workday
 
 ## EVAL-002
 
-> Date: 2026-12-12
-> Phase: local
-> Revision: 3262e7c + final working tree
-> Verdict: APPROVED
+- **Verdict** APPROVED
+- **Date** 2026-12-12
+- **Phase** local
+- **Revision** 3262e7c + final working tree
 
 ### 1. Executive Summary
 
