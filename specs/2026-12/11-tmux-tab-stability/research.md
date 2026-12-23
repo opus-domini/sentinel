@@ -1,8 +1,7 @@
-<!-- faber:research v2 -->
+<!-- faber:research v7 en -->
 # Research — Tmux tab stability
 
-> Record · en · `specs/2026-12/11-tmux-tab-stability/research.md`
-> Requirements: `specs/2026-12/11-tmux-tab-stability/requirements.md`
+- **Requirements** [requirements.md](requirements.md)
 
 ## 1. Question and Scope
 

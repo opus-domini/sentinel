@@ -1,10 +1,12 @@
-<!-- faber:execution v2 -->
+<!-- faber:execution v7 en -->
 # Execution — tmux tab stability
 
-[Plan](plan.md) · [Requirements](requirements.md)
+- **Plan** [plan.md](plan.md)
+- **Requirements** [requirements.md](requirements.md)
 
-<!-- plan.md sha256:6e0f66f63d4fc0f43879ad015b9e3687a48a0d9e3b6761fc552b0f6b910a39d4
-     requirements.md sha256:259f475da82361cb0ea7c67e8775c68b1b8dec2b041ab06e0f1bf21a5ed529a6 -->
+<!-- faber:baseline
+     plan.md sha256:664ae6afa90b6358c6d13d0839f1c895f3d7239288bcf4224c29785862093492
+     requirements.md sha256:ea79c565e891312ffee267d3a5e2b7bae87ef32f2fa4d151195ee6f801987ccc -->
 
 ## M01: Prevent stale activity and late completions from replacing tabs
 

@@ -1,11 +1,12 @@
-<!-- faber:plan v6 -->
+<!-- faber:plan v7 en -->
 # Implementation plan — Tmux tab stability
 
-> Record · en · `specs/2026-12/11-tmux-tab-stability/plan.md`
-> Requirements: `specs/2026-12/11-tmux-tab-stability/requirements.md`
-> Reference [adversarial research and baseline](research.md) at `3262e7c`
-> Target branch `fix/tmux-tab-stability` from `main`
-> Approved for implementation and local installation on 2026-12-11. Publication was approved separately on 2026-12-12.
+- **Requirements** [requirements.md](requirements.md)
+- **Status** unrecorded
+
+The plan starts from the [adversarial research and baseline](research.md) at `3262e7c`. Its target is the branch `fix/tmux-tab-stability`, cut from `main`.
+
+Approved for implementation and local installation on 2026-12-11. Publication was approved separately on 2026-12-12.
 
 ## 1. Executive Summary and Target State
 

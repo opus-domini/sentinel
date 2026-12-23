@@ -1,9 +1,10 @@
-<!-- faber:requirements v6 -->
+<!-- faber:requirements v7 en -->
 # Requirements — Tmux tab stability
 
-> Record · en · `specs/2026-12/11-tmux-tab-stability/requirements.md`
-> Track: standard (compact)
-> Decision: The plan records approval for implementation and local installation on 2026-12-11, followed by separate publication approval on 2026-12-12.
+- **Track** standard (compact)
+- **Status** unrecorded
+
+The plan records approval for implementation and local installation on 2026-12-11, followed by separate publication approval on 2026-12-12.
 
 ## 1. Problem and Scope (Including Out of Scope)
 
