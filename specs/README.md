@@ -18,13 +18,22 @@ Save the writer status separately from its receipt. If interrupted, use the owni
 
 ### Approve the exact revision
 
-Run the record check and obtain the owner's explicit decision on that revision. Use the guarded `approve` operation with the reviewed digest, actor, date and source. Approve the requirements before creating a plan. For plan approval also supply the exact requirements digest. Only then can a new execution freeze those inputs. Checks cannot supply consent.
+Run the record check. Then the owner runs `faber approve <id>` at a terminal, once for the requirements and once for the plan. The command shows what is still open and what changed since the last approval, and asks one question. An agent never answers it. If the owner decided somewhere else, an agent can record that decision with the digest they read, their name and that place. Without a terminal the command prints the complete call. Faber records the decision and does not verify the person. Checks cannot supply consent. Commit each approved record before you edit it, because the command takes the earlier text from the Git history.
 
-A change to an approved rule needs a sourced amendment, confirmation and renewed approval of affected records. Creation of `execution.md` freezes both baselines. The approved revisions and earlier decisions remain part of the Markdown history.
+A change to an approved rule needs a new approval of the affected records. Edit the rule, or record a sourced amendment when a later reader needs the reason. Creation of `execution.md` freezes both baselines. Earlier approvals and decisions stay in the file. After an edit by hand the earlier text is only in the Git history. An amendment keeps it in the record too.
 
 ### Keep the history legible
 
-Use requirements and plan format v6. Preserve earlier formats as raw source until an explicitly authorized conversion has verified any original pins and compared the result with the original records. A harness update never converts team records.
+Every record uses format v7. Its first line names the format and the language, as in `<!-- faber:requirements v7 en -->`. Under the title comes one short list of fields, and Faber writes it:
+
+```markdown
+- **Track** standard (compact)
+- **Status** pending
+```
+
+`Status` is `pending`, `approved`, `amendment proposed` or `renewal required`. After a decision the list also says who decided, when and where. `unrecorded` marks a record from before Faber wrote approvals. Digests stay in a comment below the list. Never edit those lines or that comment by hand. Put a note in a paragraph below them.
+
+Preserve earlier formats as raw source until an explicitly authorized conversion has verified any original pins and compared the result with the original records. A harness update never converts team records.
 
 Each citable impact belongs in full section 8 or compact section 4, before risks and choices. For example, `- IMP-01 (FR-01): **Docs** — Explain the cutoff.` names the source rule and area. Both are optional. A task can declare `- M01.TASK01 (IMP-01): Document the cutoff.` This link describes intended work. Validations still cite ACs. When there are no impacts, write one exclusive `- No impacts: <reason>` with a concrete reason. Prose alone cannot fill this field. Removed IDs stay reserved in the owning preamble. Leave every surviving ID unchanged.
 
@@ -47,7 +56,7 @@ specs/{YYYY-MM}/{DD}-{slug}/
 
 Run `faber status` to list the specs and `faber status <id>` to see where one stands. `faber <command> --help` explains every command. Check the actual working tree and the authorized scope before acting.
 
-Markdown is authoritative. Keep generated markers and numbered headings. Preserve stable ID prefixes, track, review fields and verdict tokens in every language. A check validates structure only. An earlier format requires an explicit conversion. Changing a marker alone loses the contract.
+Markdown is authoritative. Keep generated markers and numbered headings. Preserve stable ID prefixes, field labels and verdict tokens in every language. A check validates structure only. An earlier format requires an explicit conversion. Changing a marker alone loses the contract.
 
 ## Trace goals and risks
 
@@ -61,7 +70,7 @@ Give a goal, a non-goal or a risk an ID when someone will refer to it again. Pla
 
 Keep each declaration at the top level. In compact section 4 put risks before the choice entries. Keep obligations in FRs or NFRs. For example, leaving the cleanup schedule alone sets a boundary. Rejecting an expired reservation even when cleanup runs late is an invariant that needs a criterion.
 
-The following full example illustrates the notation. The people, dates and choices belong to the example. Keep the header and numbered headings of your own draft.
+The following full example illustrates the notation. The people, dates and choices belong to the example. Keep the title, the fields and the numbered headings of your own draft.
 
 ```markdown
 ## 1. Summary and Problem
@@ -177,7 +186,7 @@ Give a choice an ID when another reader may need its reason. Use section 10 of f
 
 ### Full requirements example
 
-In section 10, distinguish a suggestion from an actual decision. Keep `> Decision: PENDING` until a person approves the scope. Design approval is separate.
+In section 10, distinguish a suggestion from an actual decision. `Status` stays `pending` until a person approves the scope. Design approval is separate.
 
 ```markdown
 ### Questions
@@ -289,7 +298,7 @@ Creation of `execution.md` freezes both input files, even before the first event
 6. **Text and versionable diagrams only (no binary media or HTML previews):** `specs/` accepts text only (Markdown, Mermaid, contract snippets). Binary media and HTML previews (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.webm`, `.mp4`, `.pdf`, `.html`, `.htm`) are forbidden under `specs/` and blocked by `specs-no-binaries` in `faber check`. Durable documentation images live in `docs/assets/<topic>/`, and disposable visual previews live in `.work/tmp/previews/<slug>/<view>.html` (never linked from `specs/`; accepted visual decisions must be written back into `requirements.md` or `plan.md`).
 7. **No secrets or sensitive data:** everything in `specs/` enters Git history; never include tokens, passwords, private internal URLs, or customer payloads.
 8. **Local workspace:** Keep references in `.work/refs/`. Only `.work/tmp/` is disposable. The entire workspace is gitignored. Before writing there, run `faber -C "<root>" check --json` and confirm `work-gitignored` passes. Inspect `faber -C "<root>" work prepare --dry-run --json`. If preparation is needed and authorized, run `faber -C "<root>" work prepare --json` before creating any files. Never claim existing material. Use the adopted project directory for `<root>`. Preserve the local cleanup marker. Never include personal notes in skill inputs or versioned records.
-9. **Language:** a new draft names its language in its header line. Write the record in it, and keep an existing record in the language it already uses.
+9. **Language:** a new draft names its language on its first line. Write the record in it, and keep an existing record in the language it already uses.
 10. **Preserve history.** Convert the structure explicitly when adopting a new format. Preserve scope, dates, IDs, results and decisions. Distinguish an archived checkbox from a new verification. Never invent missing proof or a date.
 
 ## One word per record
