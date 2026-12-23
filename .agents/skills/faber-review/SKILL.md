@@ -17,7 +17,7 @@ For each authorized change, check the exact row in `authoring.operations`. Use t
 
 This skill writes **exclusively** to the review record. It is strictly read-only across the rest of the repository: never edit product code, tests, `docs/`, `plan.md`, commits, or branches.
 
-Check the scope header separately from design approval. Follow declared questions to their effective decisions and verify authority, delegation limits and outstanding amendments. A suggestion, an observation or a resolved finding supplies no approval by itself. Preserve the dates of change and confirmation.
+Check the `Status` of the requirements separately from that of the plan. Follow declared questions to their effective decisions and verify authority, delegation limits and outstanding amendments. A suggestion, an observation or a resolved finding supplies no approval by itself. Preserve the dates of change and confirmation.
 
 Use the adopted project directory for `<root>` and the resolved dated spec ID for `<id>`. Substitute each placeholder as one argument.
 
@@ -38,7 +38,7 @@ Check the path, digest and selected ID. Use `latest_complete` for the last compl
 When conducting an independent audit, follow these steps.
 
 - read the project instructions, `requirements.md`, `plan.md`, `execution.md` when present, and the full branch diff (`git diff <base>...HEAD` or the range you were given);
-- write in the language of the record: a new draft names it in its header line;
+- write in the language of the record: the first line of a new draft names it;
 - for uncommitted work, include the relevant tracked and new files and identify the working diff explicitly. Never require a commit solely to perform a review;
 - inspect real source code and tests; compare declarations in the plan with `faber -C "<root>" execution check <id>`, event IDs and actual results. A marked item alone proves no outcome;
 - record the starting status and scoped diff. Inspect the commands in the plan and their definitions before running them. Builds can rewrite assets, install dependencies or change lockfiles;
