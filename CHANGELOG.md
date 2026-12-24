@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.13.3](https://github.com/opus-domini/sentinel/compare/v0.13.2...v0.13.3) (2026-12-24)
+
+
+### Documentation
+
+* **specs:** convert the records to the Faber 0.8.0 format ([9432f86](https://github.com/opus-domini/sentinel/commit/9432f86cfcd3a379806ae3971fd018cf5d9b3a31))
+* **specs:** migrate historical records to Faber 0.6.0 ([1b9e8ad](https://github.com/opus-domini/sentinel/commit/1b9e8ad07b129dce3507abe8f9b4b4f39bc0b7e2))
+
 ## [0.13.2](https://github.com/opus-domini/sentinel/compare/v0.13.1...v0.13.2) (2026-12-15)
 
 
