@@ -1,146 +1,205 @@
-# specs/
+# Specs
 
-Each directory here is a spec: one change, from the first question to the last review. Its versioned records are the requirements (`requirements.md`), comparative research (`research.md`), the implementation plan (`plan.md`), execution and evidence (`execution.md`) and the independent review verdicts (`review.md`).
-
-They live beside the code, so decisions, acceptance criteria and verification evidence are reviewed in pull requests instead of vanishing in chat transcripts.
-
-To read a spec in a browser, run `faber ui <id-or-slug>` and open the printed address. Append `/plan` to follow the milestones. Every page reads the records as they are on disk, and the server stops with Ctrl+C.
-
-## Author a record
-
-Confirm the project, dated spec and exact intent. A request to edit an existing record cannot authorize creation. Ordinary Markdown stays readable in a text editor. A new guarded operation is opt-in until it has passed independent evaluation and the owner has accepted it individually.
-
-Before project access run `faber version --json`. Verify the commands, `authoring.limits.version` and exact role, subject, action, fields, selectors, relations and phase within `authoring.operations`. Stop on unsupported or uncertain operations. Follow the owning skill for complete calls. Inspect the record and affected items at one digest. An empty field, a missing draft and a protected record require different decisions.
-
-For a typed change, prepare the authorized scope independently from the operations. Send one JSON array on stdin. Use `--dry-run` for a read-only proposal or `--save` for an authorized private archive under `.work/tmp/`. Independent review needs only standard output. Compare every target, selector, generated effect and changed byte against the request. Keep the returned `review` reference separately. Submit the complete proposal with `--from` and `--review`. Never reconstruct its input from a summary.
-
-Save the writer status separately from its receipt. If interrupted, use the owning command's `reconcile` with the original proposal and review reference. Report possible outstanding writes, missing replies, observed effects, differences and the current check separately. Never retry automatically. Matching bytes cannot show who wrote them.
-
-### Approve the exact revision
-
-Run the record check. Then the owner runs `faber approve <id>` at a terminal, once for the requirements and once for the plan. The command shows what is still open and what changed since the last approval, and asks one question. An agent never answers it. If the owner decided somewhere else, an agent can record that decision with the digest they read, their name and that place. Without a terminal the command prints the complete call. Faber records the decision and does not verify the person. Checks cannot supply consent. Commit each approved record before you edit it, because the command takes the earlier text from the Git history.
-
-A change to an approved rule needs a new approval of the affected records. Edit the rule, or record a sourced amendment when a later reader needs the reason. Creation of `execution.md` freezes both baselines. Earlier approvals and decisions stay in the file. After an edit by hand the earlier text is only in the Git history. An amendment keeps it in the record too.
-
-### Keep the history legible
-
-Every record uses format v7. Its first line names the format and the language, as in `<!-- faber:requirements v7 en -->`. Under the title comes one short list of fields, and Faber writes it:
-
-```markdown
-- **Track** standard (compact)
-- **Status** pending
-```
-
-`Status` is `pending`, `approved`, `amendment proposed` or `renewal required`. After a decision the list also says who decided, when and where. `unrecorded` marks a record from before Faber wrote approvals. Digests stay in a comment below the list. Never edit those lines or that comment by hand. Put a note in a paragraph below them.
-
-Preserve earlier formats as raw source until an explicitly authorized conversion has verified any original pins and compared the result with the original records. A harness update never converts team records.
-
-Each citable impact belongs in full section 8 or compact section 4, before risks and choices. For example, `- IMP-01 (FR-01): **Docs** — Explain the cutoff.` names the source rule and area. Both are optional. A task can declare `- M01.TASK01 (IMP-01): Document the cutoff.` This link describes intended work. Validations still cite ACs. When there are no impacts, write one exclusive `- No impacts: <reason>` with a concrete reason. Prose alone cannot fill this field. Removed IDs stay reserved in the owning preamble. Leave every surviving ID unchanged.
-
-## Structure
+Each directory here is one change, from the first question to the last review. Its records live beside the code, so a pull request shows the decision, the criteria and the evidence together.
 
 ```text
 specs/{YYYY-MM}/{DD}-{slug}/
-  requirements.md   # Problem, scope, non-goals, requirements and acceptance criteria
-  research.md       # (Optional) Formal comparison with external references (.work/refs/)
-  plan.md           # Technical design, milestone items, validation and final check IDs
-  execution.md      # Progress, evidence and corrections grouped by milestone
-  review.md         # Independent diff audit against requirements, plan and architecture
+  research.md       The answer to one question, and its sources. Optional.
+  requirements.md   What must be true, and how to tell.
+  plan.md           The design, the milestones and the planned checks.
+  execution.md      The progress, computed from a log of evidence.
+  review.md         The verdict, computed from a log of evaluations.
 ```
 
-- `{YYYY-MM}`: month when the spec started (local timezone).
-- `{DD}`: starting day prefix for chronological ordering.
-- `{slug}`: short, stable `kebab-case` slug (3 to 6 words, e.g. `expire-stale-reservations`, `rate-limit-login-attempts`).
+The path carries the day the spec started and a slug of three to six words, as in `2026-12/13-expire-stale-reservations`. `faber spec new <slug>` creates it with a draft of its requirements. Each other record joins later with its own `new`.
 
-## Recover the session
+| To do this | Run |
+|---|---|
+| List the specs, or see where one stands | `faber status`, `faber status <id>` |
+| Read a spec in a browser | `faber ui <id>` |
+| Read a record, its index or one item | `faber plan show <id>`, with `--index` or `--item M01.VAL01` |
+| Check a record | `faber plan check <id>` |
+| Decide on the requirements or the plan | `faber approve <id>`, at your terminal |
 
-Run `faber status` to list the specs and `faber status <id>` to see where one stands. `faber <command> --help` explains every command. Check the actual working tree and the authorized scope before acting.
+You write the research, the requirements and the plan in Markdown. Faber writes the other two: each result goes in with `faber execution record`, and each evaluation with `faber review record`.
 
-Markdown is authoritative. Keep generated markers and numbered headings. Preserve stable ID prefixes, field labels and verdict tokens in every language. A check validates structure only. An earlier format requires an explicit conversion. Changing a marker alone loses the contract.
+## What the five share
 
-## Trace goals and risks
+- **The first line** names the record, its format and its language, as in `<!-- faber:plan v8 en -->`. All five use v8.
+- **The title** names the record and the change, as in `# Plan — expire stale reservations`.
+- **The list under the title** belongs to Faber: the track, the status, who decided and the records that this one follows. Only `Examined`, in a research, is yours to correct. Put a note of your own in a paragraph below the list.
+- **The numbered headings** stay as `new` wrote them. A section with nothing to say holds one word, such as `None.`
+- **An item** opens with its ID, then the IDs that it answers: `- AC-01 (FR-01): title`. Under it, indented lines hold the rest.
+- **A label** is in bold, without a colon: `- **Affects** FR-01`. Under an item a label is plain: `- Mitigation (FR-01): text`. A label takes a capital and its value does not, as in `**Verdict** approved`.
+- **The first line of an item** makes sense alone, because the lists show nothing else. A criterion, a recommendation, a milestone, a finding and each item of the plan have up to 100 characters there.
+- **Blank lines** stand before and after every heading. Leave one between two items when one of them goes on below its first line.
+- **Commands, paths and names from the code** go in backticks.
+- **Labels, keywords and IDs** stay in English in every language, `Against` too. Everything else uses the language of the first line.
 
-Give a goal, a non-goal or a risk an ID when someone will refer to it again. Plain prose is enough for the problem, context and incidental observations. Every family is optional. Keep the ID when editing or moving a declaration. Use uppercase letters and at least two digits. Gaps are fine.
+An ID has at least two digits, and three in `EV`, `EVAL` and `REV`. Gaps are fine. Decisions share one sequence across the requirements and the plan. Keep the ID when you move or reword an item. **After an approval, never give a number a new meaning.**
 
-| Declaration | Full section | Compact section | What it tells the reader |
-|---|---|---|---|
-| `G-01` | 3 | 1 | The outcome a rule supports |
-| `NG-01` | 4 | 1 | A boundary of this delivery |
-| `RISK-01` | 9 | 4 | What could happen and why it matters |
+A check reads the structure. It cannot tell whether a rule is right, a link is true or a test proves anything.
 
-Keep each declaration at the top level. In compact section 4 put risks before the choice entries. Keep obligations in FRs or NFRs. For example, leaving the cleanup schedule alone sets a boundary. Rejecting an expired reservation even when cleanup runs late is an invariant that needs a criterion.
+The examples below follow one change from the question to the verdict.
 
-The following full example illustrates the notation. The people, dates and choices belong to the example. Keep the title, the fields and the numbered headings of your own draft.
+## Research
+
+A research answers one question. The first two sections are enough to decide, and the sources follow. Add `## 4. Evidence` only for a table, a diagram or a run that a reader needs in order to check the answer.
 
 ```markdown
+<!-- faber:research v8 en -->
+
+# Research — the clock that decides expiry
+
+- **Examined** 2026-12-13 on 65d2842
+
+## 1. Answer
+
+**Which clock decides that a reservation expired?**
+
+The database clock. Checkout and the API ask two clocks today, and both can accept the same seat.
+
+- **Limit** Nothing ran under production load.
+
+## 2. Recommendations and Open Points
+
+- REC-01 (REF-01): **Fix** — Checkout trusts the clock of its own server
+  - `pay.go:41` compares with the local time. In 3 of 200 runs both callers accepted the same seat.
+
+- REC-02 (REF-01, REF-02): **Adopt** — Read the database clock once per request
+  - It costs 0.4 ms.
+  - Against: One more argument in four callers.
+
+- REC-03: **Open** — Does a payment that started before the deadline count?
+
+## 3. Sources
+
+- REF-01: Two-client run on the test cluster, 2026-12-13. 200 runs, failures included.
+- REF-02: PostgreSQL 18 manual, section 9.9, date and time functions.
+```
+
+| Word | What it says |
+|---|---|
+| **Limit** | What the author did not examine and that could change the answer. |
+| **Fix** | Something is wrong today. |
+| **Adopt** | Start doing this. |
+| **Open** | Someone has to decide or measure it. |
+| **Keep**, **Defer**, **Reject** | The point is closed until new facts appear. |
+
+Link each point from the item that takes it up or leaves it out, as `[REC-01](research.md)`. While a decision waits, the checks list the points to fix, adopt or settle that no item answers.
+
+## Requirements
+
+```markdown
+<!-- faber:requirements v8 en -->
+
+# Requirements — expire stale reservations
+
+- **Track** standard
+- **Status** pending
+
 ## 1. Summary and Problem
 
 A late checkout can take a seat that someone else reserved.
 
 ## 2. Current Context (Repository Evidence)
 
-Checkout and the API both read a reservation until cleanup removes it.
+`pay.go` and `api.go` accept a reservation while its row exists, up to an hour after the expiry.
 
 ## 3. Goals
 
-- G-01: Keep the seat available after expiry.
-- G-02: Give callers the same answer at the deadline.
+- G-01: A seat is free again at the deadline.
+- G-02: Checkout and the API give the same answer.
 
 ## 4. Out of Scope (Non-Goals)
 
-- NG-01: Changing the cleanup schedule is outside this release.
+- NG-01: The cleanup keeps its schedule.
 
 ## 5. Functional Requirements
 
-- FR-01 (G-01, G-02): Reject reservations at or after expiry in both callers.
+- FR-01 (G-01, G-02): Checkout and the API refuse a reservation at or after its expiry.
+  The database clock decides. This takes up [REC-01](research.md) and [REC-02](research.md).
 
 ## 6. Non-Functional Requirements and Invariants
 
-- NFR-01 (G-01): Delayed cleanup must never extend a reservation.
+- NFR-01 (G-01): A late cleanup never extends a reservation.
 
 ## 7. Acceptance Criteria
 
-- AC-01 (FR-01, NFR-01): Apply the cutoff to a stale row
-  - Given a stored reservation that expired at noon
+- AC-01 (FR-01, NFR-01): Refuse a stale row at the deadline
+  - Given a reservation that expired at noon
+  - And its row is still there
   - When checkout and the API read it at noon
-  - Then both reject the reservation
+  - Then both refuse it
 
 ## 8. Expected Impacts (Architecture, Contracts, CLI/API, Docs)
 
-- IMP-01 (FR-01): **Docs** — Document the cutoff for both callers.
+- IMP-01 (FR-01): **Docs** — The booking guide has to name the exact deadline.
 
 ## 9. Risks and Mitigations
 
-- RISK-01: A stale row can let two customers claim a seat.
+- RISK-01: A stale row lets two customers claim one seat.
   - Mitigation (FR-01, NFR-01): Compare the deadline even when the row exists.
-  - Check (AC-01): Exercise both callers at the deadline.
-- RISK-02: A customer can still see an expired reservation.
-  - Mitigation (FR-01): Reject the stale reservation at checkout.
-  - Mitigation: Explain the delay in the help text.
-- RISK-03: A slow clock on one client can shift its cutoff.
+  - Check (AC-01): Ask both callers at the deadline.
+
+- RISK-02: A customer still sees a reservation that expired.
 
 ## 10. Decisions and Open Questions
 
+### Questions
+
+#### Q-01
+
+**Does a payment that started before the deadline count?**
+
+- **For** Ana Lima
+- **Affects** FR-01
+
+This is [REC-03](research.md).
+
+**Impact** A slow bank could cost the customer the seat.
+
+**Suggested** Count the moment when the payment starts.
+
+#### Q-02
+
+**Where does the rule read the clock?**
+
+- **Delegated to** Plan
+- **Affects** FR-01
+
+**Impact** Both callers have to agree on the same instant.
+
+### Decisions
+
 #### DEC-01
 
-**Keep the current cleanup schedule**
+**Keep the schedule of the cleanup**
 
-- Affects NG-01, RISK-02
-- **Decided by** Owner
+- **Affects** NG-01, RISK-02
+- **Decided by** Ana Lima
 - **Date** 2026-12-13
+- **Source** Comment on the cutoff proposal
 
-The owner accepts a delay in removing the expired row for this release.
+An expired row can stay visible for an hour, and nobody can book it.
 ```
 
-The example leaves `RISK-03` unanswered. `DEC-01` accepts only the delay described in `RISK-02`. If you add links while converting earlier records, identify them as editorial additions and preserve the original decisions.
+A bounded change uses the compact form, `faber spec new <slug> --compact`. It has four sections with the same items.
 
-FRs and NFRs can name one or more goals. Criteria cite only FRs and NFRs. Indent each response under its risk by two spaces. Keep the words `Mitigation` and `Check` in English. A mitigation can stand alone or cite rules. A check names one or more criteria. Give each response its own explanation. A risk can have no response yet.
+| Item | Section | Compact | What it says |
+|---|---|---|---|
+| `G`, `NG` | 3, 4 | 1 | An outcome that rules support, and a boundary of this change. |
+| `FR`, `NFR` | 5, 6 | 2 | A behavior, and a guarantee. They name the goals that they support. |
+| `AC` | 7 | 3 | A test that can fail. It names the rules that it covers. |
+| `IMP` | 8 | 4 | A consequence outside the rules that a task of the plan answers, with its area in bold. |
+| `RISK` | 9 | 4 | What can happen. `Mitigation` names rules and `Check` names criteria. Both are optional. |
+| `Q`, `DEC` | 10 | 4 | A question, and a choice with its reason. |
 
-A rule can support several goals or mitigate several risks. Write it once. List each target once per response. `Affects` on a decision or question and `Changes` on an amendment can also name goals, non-goals and risks. A link records a relationship. Only an explicit decision identifies who accepted a consequence. A check describes the example tested. Follow the criterion to its validation, evidence and review for the actual result.
+Only `FR` and `AC` are mandatory. Give the others an ID when another line will cite them, and write prose otherwise. If the change has no impact, write one `- **No impacts** reason` in their place. In the compact form, the impacts come first in section 4, then the risks, then the questions and the decisions under `### Questions` and `### Decisions`.
 
-## Acceptance criteria
+### Criteria
 
-An acceptance criterion has a short title and links to its requirements. The indented body describes the behavior. Write the title and steps in the language of the record and keep the keywords as shown. Use two spaces of indentation and one line per step.
+Write the title and the steps in the language of the record, and keep the keywords as shown.
 
 ```markdown
 - AC-01 (FR-01): Reject a late booking
@@ -170,153 +229,296 @@ An acceptance criterion has a short title and links to its requirements. The ind
   - Constraint: Each response takes at most 50 ms on the test machine.
 ```
 
-Start with `Given` when the context matters. Follow `When` with `Then`. Use `And` or `But` to continue the same phase. Repeat `When` and `Then` when a new action has its own outcome. For several independent contexts under one AC, start each with `#### Scenario: Title` or `#### Scenario Outline: Title`. Only an outline takes examples.
+- **Steps.** `Given` sets the context, `When` acts and `Then` says what follows. `And` and `But` continue the same phase. Repeat `When` and `Then` for a new action with its own outcome.
+- **Scenarios.** With several contexts under one criterion, start each with `#### Scenario: Title` or `#### Scenario Outline: Title`. Only an outline takes examples.
+- **Examples.** Give each case its own row, such as each side of a deadline. A name in `<angle brackets>` in a step is a column of the table. It starts with a letter and holds letters, digits, hyphens and underscores. Each cell holds a value in plain text.
+- **Constraint.** A measurable limit. It stands alone or before the scenarios that it governs.
+- **Note.** An optional last line, `- Note: text`, explains a choice.
 
-Write `Constraint:` for a measurable invariant. Place it alone or before all the scenarios it governs. An optional `- Note: ...` at the end explains a decision. Keep a single AC ID for the whole behavior. Every example and shared constraint contributes to its review result.
+A criterion keeps one ID for all its scenarios, examples and constraints, and a review judges them together.
 
-In outline steps, `<` through the next `>` marks a parameter, even inside a code span. Write `<decision>` in the step and `decision` in the table header. Put literal values such as HTML tags or `2 < 3` in the table cells. Keep HTML comments outside parameter names. A parameter inside a comment cannot supply a column. Ordinary scenarios treat angle brackets as text.
+### Questions and decisions
 
-Keep the outer pipes of the table and put at least three dashes in each separator cell. Column names are distinct and match the placeholders exactly. Start a name with an ASCII letter or underscore and continue with letters, digits, underscores or hyphens. Each row supplies one nonempty value per column. Use plain text values without pipe characters. Separate headings and tables with blank lines. An HTML comment alone leaves a step, constraint or value incomplete.
+| Line | Where | What it says |
+|---|---|---|
+| **For** or **Delegated to** | Question | The person who can answer, or `Plan` when the plan decides. |
+| **Impact**, **Suggested** | Question, as paragraphs | What the answer changes, and what the author would do. A suggestion decides nothing. |
+| **Affects** | Both | The items that the answer or the choice touches. A choice that touches none says `- **Scope** Checkout`. |
+| **Answers** | Decision | The question that it settles, as `[Q-01](#q-01)`. The one for a person is answered here, and a delegated one in the plan. |
+| **Defers** | Decision | The question that it puts off, with a paragraph **Revisit when**. |
+| **Supersedes** | Decision | The earlier decision that it replaces. The earlier one stays. |
+| **Decided by**, **Date**, **Source** | Decision | The person, the day and where they said it. |
 
-Keep every row in the two-space indented table. Use one row for each required case, such as each viewport or each side of a deadline. Put expected messages in `Then`. A note only explains a decision.
+An agent that decides something itself writes `- **Decided by** Agent` alone. The approval of the record dates that choice. Never write a person's name without their words.
 
-## Trace a choice
-
-Give a choice an ID when another reader may need its reason. Use section 10 of full requirements or section 4 of compact requirements. A group can stay empty. Keep the field names and relations in English in every language. Use two or more digits per ID. Keep the ID when moving or retitling an entry. Allocate decision IDs across requirements and plan together.
-
-### Full requirements example
-
-In section 10, distinguish a suggestion from an actual decision. `Status` stays `pending` until a person approves the scope. Design approval is separate.
+The owner can approve while a question is open. A plan that builds on its suggestion says so under **Open risks**.
 
 ```markdown
-### Questions
+#### DEC-03
 
-#### Q-01
+**Leave slow payments for later**
 
-**Should we export the report?**
+- **Defers** [Q-01](#q-01)
+- **Affects** FR-01
+- **Decided by** Ana Lima
+- **Date** 2026-12-14
+- **Source** Comment on the draft
 
-- **For** Owner
-- Affects FR-01
+Nobody knows how often a bank takes that long.
 
-**Impact** An export needs a rule for private fields.
+**Revisit when** One month of payments is measured.
+```
 
-**Suggested** Wait for feedback from both clients.
+## Plan
+
+```markdown
+<!-- faber:plan v8 en -->
+
+# Plan — expire stale reservations
+
+- **Requirements** [requirements.md](requirements.md)
+- **Status** pending
+
+## 1. Summary and Goal
+
+One rule decides the deadline, and both callers ask it.
+
+## 2. Decisions and Parts
+
+### Parts
+
+- **`expiry.go`** — Holds the rule and receives the instant.
+- **Checkout and the API** — Read the database clock and ask the rule.
 
 ### Decisions
 
-#### DEC-01
-
-**Defer the export**
-
-- Defers [Q-01](#q-01)
-- Affects FR-01
-- **Decided by** Owner
-- **Date** 2026-12-12
-
-We need to know which fields readers share.
-
-**Revisit when** Both clients finish the pilot.
-
 #### DEC-02
-
-**Use a single cutoff**
-
-- Affects FR-01, AC-01
-- **Decided by** Owner
-- **Date** 2026-12-12
-
-Two different cutoffs let a second client claim an expired seat.
-```
-
-A direct decision such as `DEC-02` needs no question. Write `- **Scope** Checkout` for a choice without specific rule IDs. To settle the deferral, add a decision with both `- Supersedes [DEC-01](#dec-01)` and `- Answers [Q-01](#q-01)`, matching the party named in `For`. A passed deadline leaves the question deferred. Keep the earlier entry. A decision can answer several questions by listing links separated by commas. Restate the outcome of each affected question when superseding a decision in the same record.
-
-### Compact requirements example
-
-In section 4 delegate only the technical choice. Describe the limits in its impact.
-
-```markdown
-#### Q-01
-
-**Where should the rule read the clock?**
-
-- **Delegated to** Plan
-- Affects FR-01
-
-**Impact** Both callers must agree on the instant of expiry.
-```
-
-Answer it in section 2 of the plan. Keep the requirements unchanged.
-
-```markdown
-#### DEC-01
 
 **Pass the instant to the rule**
 
-- Answers [Q-01](requirements.md#q-01)
-- Affects FR-01
-- **Decided by** Designer
-- **Date** 2026-12-13
+- **Answers** [Q-02](requirements.md#q-02)
+- **Affects** FR-01
+- **Decided by** Agent
 
-Tests can supply noon exactly without waiting for the clock.
+A test can supply noon without waiting for a clock.
+
+**Alternative** Read the clock inside the rule. Every test would then need a fake clock.
+
+## 3. Strategy and Order
+
+- **Branch** `fix/reservation-expiry`, from `main`
+
+The rule comes first, because both callers need it.
+
+### Open risks
+
+- A read on a replica can lag behind the clock of the primary.
+
+## 4. Milestones
+
+### M01: Enforce the deadline
+
+- **Delivers** Checkout and the API refuse a reservation at its deadline.
+
+#### M01 Tasks
+
+- M01.TASK01: Write the rule in `expiry.go`
+  - It takes the expiry and the current instant, and returns one answer.
+
+- M01.TASK02: Ask the rule from `pay.go` and `api.go`
+
+- M01.TASK03 (IMP-01): Name the deadline in `docs/booking.md`
+
+#### M01 Validations
+
+- M01.VAL01 (AC-01): Run `make test-expiry`
+  - It asks both callers one second before noon, at noon and one second after.
+  - It fails if the rule accepts noon itself.
+
+#### M01 Closure criteria
+
+- M01.CLOSE01: `make check` passes on the branch
+
+## 5. Final Validation
+
+### Before the merge
+
+- FINAL01: Verify all criteria against the final revision
 ```
 
-### Amend a rule before execution
+- **Parts** name the pieces that carry the design and what each one does.
+- **Decisions** hold a choice that a reader may question, with one paragraph **Alternative** for what lost.
+- **Branch** says where the work happens. **Open risks** list what this plan does not remove, or say `None known.`
+- **Delivers** says what holds once the milestone closes, when its title does not.
+- **A task** names the files that it changes. Documentation is a task too, and it names the impact that it answers.
+- **A validation** names the criteria that it proves. Every criterion needs one.
+- **A closure criterion** can be checked before the next milestone starts. What needs a published or installed result goes to the final validation.
 
-Preserve the current declaration while the amendment is pending. After a sourced confirmation of an approved change, apply the exact replacement once and preserve the prior meaning in the amendment. Review the affected approvals. Here the owner confirmed on the following day.
+A plan with the status `unrecorded` comes from before Faber recorded approvals. It can lack its parts and its open risks.
+
+## Execution
+
+Faber computes the first section from the plan and the entries: what holds in each milestone, the limits that stand and the entry behind each mark.
 
 ```markdown
-#### AMD-01
+## 1. Progress
 
-**Include the exact deadline in the test**
+<!-- Faber computes this section from the plan and section 2. -->
 
-- Changes AC-01
-- **Changed** 2026-12-13
-- **Confirmed by** Owner
-- **Confirmed** 2026-12-14
-- **Source** Owner comment on the cutoff proposal
+| Milestone | Done | Open |
+| --- | ---: | --- |
+| M01: Enforce the deadline | 5 of 5 | — |
+| FINAL: Final Validation | 0 of 1 | FINAL01 |
 
-**Before** Check a request after noon.
+- **Limit** M01.VAL01: one time zone. · [EV-001](#ev-001)
 
-**After** Check noon itself as well.
+### M01: Enforce the deadline
 
-**Why** An inclusive comparison passes the original test.
+- [x] M01.TASK01: Write the rule in `expiry.go` · [EV-001](#ev-001)
+- [x] M01.TASK02: Ask the rule from `pay.go` and `api.go` · [EV-001](#ev-001)
+- [x] M01.TASK03 (IMP-01): Name the deadline in `docs/booking.md` · [EV-001](#ev-001)
+- [x] M01.VAL01 (AC-01): Run `make test-expiry` · [EV-003](#ev-003)
+- [x] M01.CLOSE01: `make check` passes on the branch · [EV-003](#ev-003)
 
-**Impact** Update the validation and repeat the boundary check for review.
+### FINAL: Final Validation
+
+- [ ] FINAL01: Verify all criteria against the final revision
 ```
 
-Use `- Authorized by [DEC-02](#dec-02)` in place of confirmation fields only when that decision expressly authorizes the change. `Changes` can also name a linked decision. The reviewer verifies the authority and meaning. Run `faber requirements check <id>` and `faber plan check <id>`. Inspect outstanding choices with `faber status <id>`.
+The second section is a log that only grows. Here a review found a case that the first test had missed.
 
-Creation of `execution.md` freezes both input files, even before the first event. Record later facts that leave the baseline unchanged with `faber execution record` and `--observe M01`, naming the entry, date and source. For a changed baseline open a linked, dated spec. During an explicit format conversion verify both original hashes first. Preserve the original records for comparison. A drafting question with unknown outcome uses `- **Origin** Draft` and `- **Outcome** Unrecorded` in place of an assignment. Never infer delegation or approval from later work.
+```markdown
+### EV-002
+
+**A retry in the API still accepts noon**
+
+- **Recorded** 2026-12-15 on 4c1d9e0
+- **Reopened** M01.VAL01 ([REV-001](review.md#rev-001)): the test never retried a request.
+
+### EV-003
+
+**The API asks the rule again before a retry**
+
+- **Recorded** 2026-12-16 on 8d4e5f6
+- **Repairs** [EV-002](#ev-002)
+- **Passed** M01.VAL01 ([REV-001](review.md#rev-001)): `make test-expiry`: 8 passed, with a retry.
+- **Passed** M01.CLOSE01: `make check` exited 0.
+```
+
+| Word | What it says |
+|---|---|
+| **Recorded** | The day and the commit that the project held. It ends with `uncommitted` when files outside `specs/` differ from that commit. |
+| **Done** | Tasks that are finished. |
+| **Passed**, **Failed** | Checks that ran, with their result. |
+| **Reopened** | Marks that no longer hold, with the cause. |
+| **Also reopened** | The closure and the final checks that fall with them. Faber derives it. |
+| **Repairs** | The entries that this one answers. Faber derives it. |
+| **Observed** | A fact that changes no mark. |
+| **Limit**, **Lifted** | What the evidence does not cover, until an entry lifts it. |
+| **Corrects** | An earlier entry that says something wrong. Its text stays. |
+| **Archived** | Marks from before the log. They prove nothing. |
+
+## Review
+
+Faber computes the first section from the evaluations: the latest verdict, what nobody checked, each finding and each criterion.
+
+```markdown
+## 1. Verdict
+
+<!-- Faber computes this section from section 2. -->
+
+**Both callers refuse noon, retries included**
+
+- **Verdict** approved · [EVAL-002](#eval-002)
+- **Reviewed** 2026-12-16 on 37a1ee3
+- **Limit** Nobody ran a slow network.
+
+### Findings
+
+- [x] [REV-001](#rev-001) (major): The API retries with the old answer · resolved in [EVAL-002](#eval-002)
+
+### Criteria
+
+- **Passed** AC-01
+```
+
+The second section is a log that only grows. This is the first evaluation of the same change.
+
+```markdown
+### EVAL-001
+
+**The API still accepts a retry at noon**
+
+- **Verdict** changes requested
+- **Reviewed** 2026-12-15 on 4c1d9e0
+- **Limit** Nobody ran a slow network.
+
+<!-- faber:reviewed content sha256:6f3b4b0e… after EV-001 -->
+
+#### Findings
+
+##### REV-001
+
+**The API retries with the old answer**
+
+- **Severity** major
+- **Where** `api.go:88`
+
+The retry reuses the answer from 11:59:59. A second request at noon books the seat.
+
+- **Fix** Ask the rule again before each retry.
+
+#### Criteria
+
+- **Failed** AC-01 ([REV-001](#rev-001)): the retry at noon was accepted.
+
+#### Checks
+
+I ran `make test-expiry` and then two requests against the API with the clock at noon.
+```
+
+| Word | What it says |
+|---|---|
+| **Verdict** | `approved`, `changes requested` or `blocked`, from the reviewer. The findings and the results have to allow it. |
+| **Reviewed** | The day and the commit that the reviewer read. The comment below it keeps a digest of the project and the last entry of evidence. |
+| **Limit** | What the evaluation does not cover. |
+| **Severity** | `blocker`, `major`, `minor` or `suggestion`. It never changes. |
+| **Resolved**, **Partial**, **Open** | The last word about an earlier finding. One that nobody mentions stays open. |
+| **Passed** | A criterion checked in this evaluation. |
+| **Carried** | Checked in the evaluation that the line names, with the reason why the result still holds. |
+| **Failed**, **Missing** | A case failed, or nothing proves it. The line names the finding to repair. |
+| **Deferred** | It belongs to a later phase, with the condition that completes it. |
+
+## Approval and change
+
+The owner runs `faber approve <id>` at a terminal, once for the requirements and once for the plan. The command shows what is still open and what changed since the last approval, and asks one question. An agent never answers it. If the owner decided somewhere else, an agent records that decision with the digest that the owner read, their name and the place. Faber records a decision. It does not verify the person.
+
+**To change an approved rule:**
+
+1. Commit the approved text, because the next approval compares with it.
+2. Edit the rule in its place.
+3. Read every item that cites it. `faber requirements check <id>` lists what changed and who cites it.
+4. If a later reader needs to know why, add a decision with the reason.
+5. Ask for approval again. The plan that followed the earlier text needs a new one too.
+
+`faber execution new <id>` freezes the requirements and the plan. After that, a new rule is a new spec that links this one. A fact that leaves both as they are goes into the execution as an observation.
 
 ## Rules
 
-1. **Record the decision.** Keep proposed defaults, owner decisions and dated amendments separate. Link each criterion to the requirements it tests. Cite registered research with `[REF-01](research.md)`.
-2. **Keep the plan stable.** Group each milestone into tasks, validations and closure criteria. Give each item a short first line. Indent the details below it. Group final checks by phase.
-3. **Record what ran.** After approval use `faber execution new <id>`. Each checkbox links back to the plan. Record outcomes under the affected milestone or final checks with `faber execution record`. Keep earlier events intact. Use `--finding REV-001` on a reopening and its new result. Only the reviewer resolves a finding.
-4. **Keep one review history.** Each evaluation has five sections. Use `faber review reassess` to add a pending round after a fix. Explain every AC result and earlier open finding, citing events when applicable. Preserve prior evaluations. The guarded editor refreshes the index. After manual drafting, use `faber review index <id> --expect <review-digest>` with the current digest. Verify with `faber review check <id>`. The generated Markdown index links to complete and pending rounds.
-5. **Strict separation from `docs/`:** living documentation (current architecture, guides, CLI/API reference, and permanent ADRs) lives exclusively under `docs/`. When a spec changes behavior or architecture, permanent knowledge is distilled into `docs/` via `faber-docs`; code, `README.md`, and `docs/` never depend on `specs/`.
-6. **Text and versionable diagrams only (no binary media or HTML previews):** `specs/` accepts text only (Markdown, Mermaid, contract snippets). Binary media and HTML previews (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.webm`, `.mp4`, `.pdf`, `.html`, `.htm`) are forbidden under `specs/` and blocked by `specs-no-binaries` in `faber check`. Durable documentation images live in `docs/assets/<topic>/`, and disposable visual previews live in `.work/tmp/previews/<slug>/<view>.html` (never linked from `specs/`; accepted visual decisions must be written back into `requirements.md` or `plan.md`).
-7. **No secrets or sensitive data:** everything in `specs/` enters Git history; never include tokens, passwords, private internal URLs, or customer payloads.
-8. **Local workspace:** Keep references in `.work/refs/`. Only `.work/tmp/` is disposable. The entire workspace is gitignored. Before writing there, run `faber -C "<root>" check --json` and confirm `work-gitignored` passes. Inspect `faber -C "<root>" work prepare --dry-run --json`. If preparation is needed and authorized, run `faber -C "<root>" work prepare --json` before creating any files. Never claim existing material. Use the adopted project directory for `<root>`. Preserve the local cleanup marker. Never include personal notes in skill inputs or versioned records.
-9. **Language:** a new draft names its language on its first line. Write the record in it, and keep an existing record in the language it already uses.
-10. **Preserve history.** Convert the structure explicitly when adopting a new format. Preserve scope, dates, IDs, results and decisions. Distinguish an archived checkbox from a new verification. Never invent missing proof or a date.
+1. **Keep history.** Entries and evaluations stay as they are, and a new one corrects an old one. Convert an older format only on purpose, and keep its dates, IDs, results and decisions. Never invent a proof, a date or a person.
+2. **Keep specs apart from `docs/`.** A spec tells what happened at one moment. What stays true goes to `docs/` with `faber-docs`, and neither the code nor `docs/` depends on a spec.
+3. **Text and Mermaid only.** `faber check` refuses images, videos, PDFs and HTML here (`specs-no-binaries`). Images of the documentation live in `docs/assets/<topic>/`, and disposable mockups in `.work/tmp/previews/`. Write an accepted visual decision into the requirements or the plan.
+4. **No secrets.** Everything here enters the Git history: no tokens, passwords, private addresses or customer data.
+5. **Local material stays in `.work/`,** which Git ignores: references in `.work/refs/`, disposable output in `.work/tmp/`. `faber work prepare` creates it. `.work/notes/` is personal, and no record or agent uses it.
 
 ## One word per record
 
-Each record has one word. It names the skill that writes the record, the command that acts on it and the file itself:
-
 | Record | Skill | Command | File |
 |---|---|---|---|
-| Requirements | [`faber-requirements`](../.agents/skills/faber-requirements/SKILL.md) | `faber requirements` | `requirements.md` |
 | Research | [`faber-research`](../.agents/skills/faber-research/SKILL.md) | `faber research` | `research.md` |
+| Requirements | [`faber-requirements`](../.agents/skills/faber-requirements/SKILL.md) | `faber requirements` | `requirements.md` |
 | Plan | [`faber-plan`](../.agents/skills/faber-plan/SKILL.md) | `faber plan` | `plan.md` |
 | Execution | [`faber-execution`](../.agents/skills/faber-execution/SKILL.md) | `faber execution` | `execution.md` |
 | Review | [`faber-review`](../.agents/skills/faber-review/SKILL.md) | `faber review` | `review.md` |
 
-`faber spec new <slug>` creates the spec, once, with the draft of its requirements. The other records join it later, each with its own `new`.
-
-This `README.md` defines **where records live and how they are organized**. The skills in `.agents/skills/` define the content and quality of each one. Three more skills work around the records.
-
-- [`faber-docs`](../.agents/skills/faber-docs/SKILL.md) -> living documentation and the project’s architecture decision catalog
-- [`faber-preview`](../.agents/skills/faber-preview/SKILL.md) -> *(optional)* read a spec in the interface of `faber ui`, or compare separate design mockups in `.work/tmp/previews/`
-- [`faber-challenge`](../.agents/skills/faber-challenge/SKILL.md) -> *(optional)* adversarial review of a decision, summarized in its record
+This page defines the form of each record. The skills say how to write a good one. Three more work around the records: [`faber-docs`](../.agents/skills/faber-docs/SKILL.md) keeps the documentation and the decision records, [`faber-preview`](../.agents/skills/faber-preview/SKILL.md) shows a spec in a browser, and [`faber-challenge`](../.agents/skills/faber-challenge/SKILL.md) tests a decision that is hard to reverse.
