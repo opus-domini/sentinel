@@ -1,280 +1,261 @@
-<!-- faber:execution v7 en -->
+<!-- faber:execution v8 en -->
+
 # Execution — tmux tab stability
 
-- **Plan** [plan.md](plan.md)
 - **Requirements** [requirements.md](requirements.md)
+- **Plan** [plan.md](plan.md)
 
 <!-- faber:baseline
-     plan.md sha256:664ae6afa90b6358c6d13d0839f1c895f3d7239288bcf4224c29785862093492
-     requirements.md sha256:ea79c565e891312ffee267d3a5e2b7bae87ef32f2fa4d151195ee6f801987ccc -->
+     requirements.md sha256:4b010144ca60e5da171a5bb15fde9f2a4dee62d5cbc20b407bc554aedc3cf56d
+     plan.md sha256:bfae3fc72903254c8abf1c737981f31ea8d04e521e487dae96674f9a6c394dae -->
 
-## M01: Prevent stale activity and late completions from replacing tabs
+## 1. Progress
 
-### Tasks
+<!-- Faber computes this section from the plan and section 2. -->
 
-- [x] [M01.TASK01](plan.md#m01-tasks) Add controlled HTTP and event ordering tests to `useInspector.test.ts`, `useTmuxEventsSocket.test.ts` and `useSeenTracking.test.ts`. Reproduce the empty acknowledgement after creation, stale list after split and middle close. Render B fully before resolving A.
-- [x] [M01.TASK02](plan.md#m01-tasks) In `useInspector.ts`, `tmuxInspectorProjection.ts` and `tmuxQueryCache.ts`, commit one windows-and-panes value per owner. Cache confirmed data only. Derive optimistic changes separately. Guard success, error, loading, abort and cleanup by session and generation, including rename, launcher, rollback and timeout callbacks. Retiring A must never cancel B's read or clear B's controls.
-- [x] [M01.TASK03](plan.md#m01-tasks) Restrict WS and HTTP seen, activity and delta patches to matching metadata. Preserve acknowledgement settlement and unread updates. Keep counts, membership and active targets out of that merge. Compare external structural hints with confirmed state and invalidate once on divergence. Ignore duplicate activity and avoid a GET loop from stale receipts.
-- [x] [M01.TASK04](plan.md#m01-tasks) Stop publishing provisional focus through `usePresence.ts` and `useSeenTracking.ts`. Preserve pending rows until the corresponding operation resolves. Remove the inferred growth calculation based on the incoming snapshot. Keep explicit detach distinct from terminating tmux.
+| Milestone | Done | Open |
+| --- | ---: | --- |
+| M01: Prevent stale activity and late completions from replacing tabs | 8 of 8 | — |
+| M02: Address the intended window and verify session survival | 10 of 10 | — |
+| M03: Keep session creation, selection and keyboard input together | 10 of 10 | — |
+| M04: Collapse redundant reads and recover missed changes | 10 of 10 | — |
+| M05: Make the three tab strips predictable | 8 of 8 | — |
+| M06: Prove responsiveness over a workday | 8 of 8 | — |
+| FINAL: Final Validation | 5 of 5 | — |
 
-### Validations
+### M01: Prevent stale activity and late completions from replacing tabs
 
-- [x] [M01.VAL01](plan.md#m01-validations) Run `npm --prefix web run test:unit -- useInspector.test useTmuxEventsSocket.test useSeenTracking.test usePresence.test tmuxInspectorOptimistic.test tmuxQueryCache.test`. Delay the projection by one second. Assert every intermediate state, including the cache after switching back. (AC-01)
-- [x] [M01.VAL02](plan.md#m01-validations) Replay “Measured baseline” and “Why the tab returns” in [research](research.md) with unmodified messages. Require zero disappearing real panes, revived windows or foreign controls. Include late success, rejection, abort and a delayed A callback after returning to A. (AC-01)
+- [x] M01.TASK01: Add controlled HTTP and event ordering tests for the inspector, event and seen hooks · [EV-001](#ev-001)
+- [x] M01.TASK02: Commit one windows-and-panes value per owner and derive optimistic changes separately · [EV-001](#ev-001)
+- [x] M01.TASK03: Restrict WS and HTTP seen, activity and delta patches to matching metadata · [EV-001](#ev-001)
+- [x] M01.TASK04: Stop publishing provisional focus through `usePresence.ts` and `useSeenTracking.ts` · [EV-001](#ev-001)
+- [x] M01.VAL01 (AC-01): Run the inspector, event, seen and presence tests with the projection delayed by one second · [EV-002](#ev-002)
+- [x] M01.VAL02 (AC-01): Replay the research baseline with unmodified messages and find no lost or foreign item · [EV-002](#ev-002)
+- [x] M01.CLOSE01: Check `git diff --check`, record results in `execution.md` and pass `make ci-fast` · [EV-002](#ev-002)
+- [x] M01.CLOSE02: Update optimistic behavior in `docs/features/tmux-workspace.md`. No ADR change · [EV-003](#ev-003)
 
-### Closure criteria
+### M02: Address the intended window and verify session survival
 
-- [x] [M01.CLOSE01](plan.md#m01-closure-criteria) Check `git diff --check`, record results in `execution.md` and pass `make ci-fast` after the last edit.
-- [x] [M01.CLOSE02](plan.md#m01-closure-criteria) Update optimistic behavior in `docs/features/tmux-workspace.md`. No ADR change. Apply the commit rule in section 4.
+- [x] M02.TASK01: Return the runtime session identity and parent window ID in the live tmux listings · [EV-004](#ev-004)
+- [x] M02.TASK02: Replace `index` with required `tmuxWindowId` on select, rename and kill window · [EV-004](#ev-004)
+- [x] M02.TASK03: Change the SPA callers, controls, mocks and contracts together to use window IDs · [EV-004](#ev-004)
+- [x] M02.TASK04: Keep the close success response at 204 · [EV-004](#ev-004)
+- [x] M02.TASK05: Extend the Go parser and handler tests, including malformed, empty and cross-session inputs · [EV-004](#ev-004)
+- [x] M02.VAL01 (AC-02): Swap two windows around a request and require the intended ID or a typed conflict · [EV-005](#ev-005)
+- [x] M02.VAL02 (AC-02): Check live session membership after wrong window counts, failed kills and recreation · [EV-005](#ev-005)
+- [x] M02.VAL03 (AC-02): Run the contract, fuzz and session lifecycle tests · [EV-005](#ev-005)
+- [x] M02.CLOSE01: Check `git diff --check`, record results in `execution.md` and pass `make ci-fast` · [EV-005](#ev-005)
+- [x] M02.CLOSE02: Update HTTP reference, architecture and the ADR in section 3 · [EV-006](#ev-006)
 
-### Evidence
+### M03: Keep session creation, selection and keyboard input together
 
-#### EV-001
+- [x] M03.TASK01: Reconcile session creation exactly once by operation ID and final name · [EV-007](#ev-007)
+- [x] M03.TASK02: Serialize selections per session and keep only the latest queued selection · [EV-007](#ev-007)
+- [x] M03.TASK03: When an inactive item closes, retain selection · [EV-007](#ev-007)
+- [x] M03.TASK04: Block all terminal input from intent until the matching target is confirmed · [EV-007](#ev-007)
+- [x] M03.TASK05: Cancel handshake, retry and write callbacks on deactivation even when the socket is already absent · [EV-007](#ev-007)
+- [x] M03.VAL01 (AC-03): Check session creation with a lost event and with an event before the response · [EV-008](#ev-008)
+- [x] M03.VAL02 (AC-04): Hold and reject selections and require zero sends to old or provisional targets · [EV-008](#ev-008)
+- [x] M03.VAL03 (AC-04, AC-05): Check concurrent clients and repeat the two-client marker test around a selection · [EV-008](#ev-008)
+- [x] M03.CLOSE01: Check `git diff --check`, record results in `execution.md` and pass `make ci-fast` · [EV-008](#ev-008)
+- [x] M03.CLOSE02: Update workspace and PTY reference for readiness, input, focus and detach · [EV-009](#ev-009)
 
-**Archived** `M01.TASK01`, `M01.TASK02`, `M01.TASK03`, `M01.TASK04`
+### M04: Collapse redundant reads and recover missed changes
 
-_2026-12-11 · archive · plan.md on fix/tmux-tab-stability_
+- [x] M04.TASK01: Route command results, events and refreshes through one owner by operation ID · [EV-010](#ev-010)
+- [x] M04.TASK02: Read windows and panes concurrently and commit them together after validation · [EV-010](#ev-010)
+- [x] M04.TASK03: Track the last applied activity revision separately from received event IDs · [EV-010](#ev-010)
+- [x] M04.TASK04: Publish an invalidation when a confirmed session disappears, including the final one · [EV-010](#ev-010)
+- [x] M04.TASK05: Reconcile when Watchtower is disabled via command completion, explicit resync and resume · [EV-010](#ev-010)
+- [x] M04.VAL01 (AC-01, AC-07): Deliver a response and its two echoes in both orders, and allow no mixed commit · [EV-011](#ev-011)
+- [x] M04.VAL02 (AC-05): Verify that Watchtower invalidates removed sessions, down to the last one · [EV-011](#ev-011)
+- [x] M04.VAL03 (AC-05): Verify recovery after dropped and late events, a long gap and a daemon restart · [EV-011](#ev-011)
+- [x] M04.CLOSE01: Check `git diff --check`, record results in `execution.md` and pass `make ci-fast` · [EV-011](#ev-011)
+- [x] M04.CLOSE02: Update event and HTTP references for operation correlation, removal and recovery · [EV-012](#ev-012)
 
-The original M01 checklist marks these tasks complete. It records verification for the milestone as a whole without separate results for each task.
+### M05: Make the three tab strips predictable
 
-#### EV-002
+- [x] M05.TASK01: Share the existing window lock between the strip, context menu, drag and shortcuts · [EV-013](#ev-013)
+- [x] M05.TASK02: Separate activation, close and drag events in the session, window and pane strips · [EV-013](#ev-013)
+- [x] M05.TASK03: Reveal the active item with the minimum horizontal movement · [EV-013](#ev-013)
+- [x] M05.TASK04: Restore desktop terminal focus consistently after successful window and pane actions · [EV-013](#ev-013)
+- [x] M05.VAL01 (AC-06): Run the strip, panel and sidebar unit tests, including locks, held keys and touch · [EV-014](#ev-014)
+- [x] M05.VAL02 (AC-03, AC-06): Check the panel flows with the real strips and verify overflow in a real browser · [EV-014](#ev-014)
+- [x] M05.CLOSE01: Check `git diff --check`, record results in `execution.md` and pass `make ci-fast` · [EV-014](#ev-014)
+- [x] M05.CLOSE02: Update `docs/features/tmux-workspace.md` and relevant keyboard help. No ADR change · [EV-015](#ev-015)
 
-**Completed** `M01.VAL01`, `M01.VAL02`, `M01.CLOSE01`
+### M06: Prove responsiveness over a workday
 
-_2026-12-11 · local · fix/tmux-tab-stability working tree at base 3262e7c_
+- [x] M06.TASK01: Add `scripts/tmux-tab-smoke.sh` to exercise the tab scenarios in isolation · [EV-017](#ev-017)
+- [x] M06.TASK02: Measure each stage from first feedback to final stability, with requests and resources · [EV-017](#ev-017)
+- [x] M06.TASK03: Run a real eight-hour synthetic workload · [EV-018](#ev-018)
+- [x] M06.TASK04: Optimize only measured bottlenecks · [EV-019](#ev-019)
+- [x] M06.VAL01 (AC-01, AC-02, AC-03, AC-04, AC-06, AC-07): Run 100 samples and both terminal smoke tests, and compare them with the budgets · [EV-017](#ev-017)
+- [x] M06.VAL02 (AC-05, AC-07): Run the new `./scripts/tmux-tab-smoke.sh --duration 8h` · [EV-018](#ev-018)
+- [x] M06.CLOSE01: Check `git diff --check`, record results in `execution.md` and pass `make ci-fast` · [EV-020](#ev-020)
+- [x] M06.CLOSE02: Document repeatable validation in `docs/` and leave raw logs out of Git · [EV-021](#ev-021)
 
-129 focused tests and 812 web tests passed. `make ci-fast` and `git diff --check` passed. An isolated production build completed three unfiltered sequences with six creations, three splits, three pane closes and six window closes including three active middle closes. A DOM observer found no count reversals. The full timing matrix follows in M06.
+### FINAL: Final Validation
 
-#### EV-003
+- [x] FINAL01: Verify all seven acceptance criteria against the final implementation · [EV-022](#ev-022)
+- [x] FINAL02: Run `make ci-full` on the integrated state and record its outcome · [EV-023](#ev-023)
+- [x] FINAL03: Pass `faber check .`, `make docs-check` and `git diff --check` · [EV-024](#ev-024)
+- [x] FINAL04: Confirm isolated clients, tmux servers, daemons and scratch data have been cleaned up · [EV-024](#ev-024)
+- [x] FINAL05: Verify the implementation branch and one local commit per milestone if authorized · [EV-025](#ev-025)
 
-**Archived** `M01.CLOSE02`
+## 2. Evidence
 
-_2026-12-11 · archive · plan.md on fix/tmux-tab-stability_
+### EV-001
 
-The original checklist marks M01.CLOSE02 complete. It gives no separate result for this documentation and commit check. The final record describes how the publication commits were grouped.
+**The plan marks the M01 tasks complete without a result for each one**
 
-## M02: Address the intended window and verify session survival
+- **Recorded** 2026-12-11 on plan.md on fix/tmux-tab-stability
+- **Archived** M01.TASK01–TASK04: The original M01 checklist marks these tasks complete. It records verification for the milestone as a whole without separate results for each task.
 
-### Tasks
+The branch was `fix/tmux-tab-stability`.
 
-- [x] [M02.TASK01](plan.md#m02-tasks) In `internal/tmux/{tmux,helpers,service}.go`, include runtime session identity and parent window ID in the relevant live listings. Return the session identity and `tmuxWindowId` where applicable in the existing session, windows and panes responses through `internal/api` and `web/src/types.ts`. Bind the session identity to the account, tmux server lifetime and runtime session ID. Keep lease identifiers private. Distinguish live and degraded results per account. In `handler_tmux_projection.go` prefer successful live membership, counts and attachment state, including an empty list. Overlay matched metadata only. Preserve unavailable accounts, Now freshness, lifecycle isolation and managed presentation.
-- [x] [M02.TASK02](plan.md#m02-tasks) Replace `index` with required `tmuxWindowId` on `POST /api/tmux/sessions/{session}/select-window`, `rename-window` and `kill-window`. Keep the rename value. Include the observed session identity as a precondition for each targeted mutation. Validate canonical IDs, account, session identity and membership. Execute against the session-scoped runtime ID. A malformed or absent ID returns 400, stale membership returns 409. No index-based alternative. Apply identity checks to metadata cleanup, reorder restoration and live target resolution in pinned and new-window flows.
-- [x] [M02.TASK03](plan.md#m02-tasks) Change the three SPA callers, rename dialog target, component callbacks, context menus, shortcuts, mocks and contracts together. Use IDs as committed keys and positions only for display and traversal. Preserve pane membership checks. Keep qualified storage keys out of raw tmux commands and reject ambiguous account matches. Invalidate cached targets on server restart or session replacement.
-- [x] [M02.TASK04](plan.md#m02-tasks) Keep the close success response at 204. Reconcile `GET /api/tmux/sessions` against the captured runtime identity on window and pane closure. Only confirmed absence retires that session's tab, terminal and cache. When the last item might be closing, show a pending state and suppress duplicates. If membership is uncertain, retain the view with a retryable indication. Never hide a live session indefinitely by name.
-- [x] [M02.TASK05](plan.md#m02-tasks) Extend the Go parser and handler tests, including malformed, empty and cross-session inputs. Add fuzz coverage for changed ID parsers. Check the shared API interfaces, `internal/server/pinned.go`, `handler_tmux_order.go` and all Go callers. Remove index-only helpers and obsolete tests in the same change.
+### EV-002
 
-### Validations
+**Three unfiltered browser sequences show no count reversal, and 812 web tests pass**
 
-- [x] [M02.VAL01](plan.md#m02-validations) Add and run `scripts/go-test-nonempty.sh TestWindowTargetSurvivesReorder -run '^TestWindowTargetSurvivesReorder$' ./internal/api`. Swap two windows between click and request, and between validation and execution. Require the intended ID or a typed conflict. Include two accounts with the same numeric ID, identifier reuse and missing targets. (AC-02)
-- [x] [M02.VAL02](plan.md#m02-validations) Add and run `scripts/go-test-nonempty.sh TestLiveSessionMembership -run '^TestLiveSessionMembership$' ./internal/api` and `npm --prefix web run test:unit -- useInspector.test useSessionCRUD.test tmuxCloseTransition.test`. Cover one more or one fewer window than predicted, final pane, failed kill, unavailable account and same-name recreation. Verify independent live tmux state after the browser race. (AC-02)
-- [x] [M02.VAL03](plan.md#m02-validations) Run `make test-contract`, `make fuzz` and `scripts/go-test-nonempty.sh TestSessionLifecycleProjectionRequiresLiveStableIdentity -run '^TestSessionLifecycleProjectionRequiresLiveStableIdentity$' ./internal/api`. Preserve Now, preset restoration and lease privacy. (AC-02)
+- **Recorded** 2026-12-11 on fix/tmux-tab-stability working tree at base 3262e7c
+- **Passed** M01.VAL01, M01.VAL02, M01.CLOSE01: 129 focused tests and 812 web tests passed. `make ci-fast` and `git diff --check` passed. An isolated production build completed three unfiltered sequences with six creations, three splits, three pane closes and six window closes including three active middle closes. A DOM observer found no count reversals. The full timing matrix follows in M06.
 
-### Closure criteria
+### EV-003
 
-- [x] [M02.CLOSE01](plan.md#m02-closure-criteria) Check `git diff --check`, record results in `execution.md` and pass `make ci-fast` after the last edit.
-- [x] [M02.CLOSE02](plan.md#m02-closure-criteria) Update HTTP reference, architecture and the ADR in section 3. Record the breaking change for external callers. Apply the commit rule in section 4.
+**The plan marks the M01 documentation and commit check complete without a result**
 
-### Evidence
+- **Recorded** 2026-12-11 on plan.md on fix/tmux-tab-stability
+- **Archived** M01.CLOSE02: The original checklist marks M01.CLOSE02 complete. It gives no separate result for this documentation and commit check. The final record describes how the publication commits were grouped.
 
-#### EV-004
+The branch was `fix/tmux-tab-stability`.
 
-**Archived** `M02.TASK01`, `M02.TASK02`, `M02.TASK03`, `M02.TASK04`, `M02.TASK05`
+### EV-004
 
-_2026-12-11 · archive · plan.md on fix/tmux-tab-stability_
+**The plan marks the M02 tasks complete without a result for each one**
 
-The original M02 checklist marks these tasks complete. It records verification for the milestone as a whole without separate results for each task.
+- **Recorded** 2026-12-11 on plan.md on fix/tmux-tab-stability
+- **Archived** M02.TASK01–TASK05: The original M02 checklist marks these tasks complete. It records verification for the milestone as a whole without separate results for each task.
 
-#### EV-005
+The branch was `fix/tmux-tab-stability`.
 
-**Completed** `M02.VAL01`, `M02.VAL02`, `M02.VAL03`, `M02.CLOSE01`
+### EV-005
 
-_2026-12-11 · local · fix/tmux-tab-stability working tree at base 3262e7c_
+**A close held across a window swap leaves `@2` and `@4`, and the named checks pass**
 
-&#96;make ci-fast`, `git diff --check`, `make test-contract`, all three named Go checks, 53 focused web checks and `make fuzz` passed. An isolated browser held a kill across a swap of @3 and @4. The remaining IDs were @2 and @4. An external create during final close left @2 active and the tab visible. Window commands recheck server and session identity within the tmux queue.
+- **Recorded** 2026-12-11 on fix/tmux-tab-stability working tree at base 3262e7c
+- **Passed** M02.VAL01–VAL03, M02.CLOSE01: `make ci-fast`, `git diff --check`, `make test-contract`, all three named Go checks, 53 focused web checks and `make fuzz` passed. An isolated browser held a kill across a swap of @3 and @4. The remaining IDs were @2 and @4. An external create during final close left @2 active and the tab visible. Window commands recheck server and session identity within the tmux queue.
 
-#### EV-006
+### EV-006
 
-**Archived** `M02.CLOSE02`
+**The plan marks the M02 documentation and commit check complete without a result**
 
-_2026-12-11 · archive · plan.md on fix/tmux-tab-stability_
+- **Recorded** 2026-12-11 on plan.md on fix/tmux-tab-stability
+- **Archived** M02.CLOSE02: The original checklist marks M02.CLOSE02 complete. It gives no separate result for this documentation and commit check. The final record describes how the publication commits were grouped.
 
-The original checklist marks M02.CLOSE02 complete. It gives no separate result for this documentation and commit check. The final record describes how the publication commits were grouped.
+The branch was `fix/tmux-tab-stability`.
 
-## M03: Keep session creation, selection and keyboard input together
+### EV-007
 
-### Tasks
+**The plan marks the M03 tasks complete without a result for each one**
 
-- [x] [M03.TASK01](plan.md#m03-tasks) In `useSessionCRUD.ts`, `tabsReducer.ts` and `routes/tmux.tsx`, reconcile creation by operation ID and final name exactly once. Start inspector reads and attach on confirmed existence even if an event is missing. Do not attach to the seed name while creating. Handle event-before-HTTP, suffixes, already-open presets, launchers, timeout, rename, cancellation and later navigation. Leave no pending name, double activation or delayed focus steal.
-- [x] [M03.TASK02](plan.md#m03-tasks) In `useInspectorMutations.ts` and `useInspector.ts`, serialize selections per session and retain only the latest queued selection. Never merge distinct destructive actions or reorder them across a selection. Bind create and split to correlated identities and reconcile from live reads if an event is lost. Disable dependent operations on placeholders in both hooks and controls. Keep per-window active panes and confirm the pane within its window.
-- [x] [M03.TASK03](plan.md#m03-tasks) When an inactive item closes, retain selection. When the active window or pane closes, remove or mark it pending immediately, then use tmux's actual successor. Never advertise a guessed neighbor as ready. Preserve the reducer's session-tab order policy for a local detach. Close and rename events cannot reopen an explicitly closed tab.
-- [x] [M03.TASK04](plan.md#m03-tasks) Gate all desktop, paste, composition and mobile input in `useTerminalTmux.ts` and `terminalRuntime.ts` from intent until the matching target is confirmed. Show a visible pending state. Prevent delivery and replay while unresolved and visibly signal attempted input. Do not interfere with navigation, copying or scrolling. Set connected and reset backoff on matching `status.attached`. Bound the wait for status. After subsequent window or pane changes require selection confirmation on the existing PTY.
-- [x] [M03.TASK05](plan.md#m03-tasks) Cancel handshake, retry and write callbacks on deactivation even when the socket is already absent. Keep the existing active-client isolation flags. Compare the actual recipients of inert markers from two clients. If they disagree, implement and verify client-specific selection before accepting this milestone.
+- **Recorded** 2026-12-11 on plan.md on fix/tmux-tab-stability
+- **Archived** M03.TASK01–TASK05: The original M03 checklist marks these tasks complete. It records verification for the milestone as a whole without separate results for each task.
 
-### Validations
+The branch was `fix/tmux-tab-stability`.
 
-- [x] [M03.VAL01](plan.md#m03-validations) Run `npm --prefix web run test:unit -- useSessionCRUD.test tabsReducer.test useInspector.test`. Simulate a lost event past four seconds and an event before a suffixed response. Confirm one activation, prompt inspection, clean maps and the latest manual intent. (AC-03)
-- [x] [M03.VAL02](plan.md#m03-validations) Run `npm --prefix web run test:unit -- useTerminalTmux.test useInspector.test usePresence.test useSeenTracking.test`. Hold a selection before sending, then reject it. Exercise two rapid selections, double splits, close while creating, two windows with multiple active pane flags and a late error. Require zero sends to old or provisional targets. (AC-04)
-- [x] [M03.VAL03](plan.md#m03-validations) Run `scripts/go-test-nonempty.sh TestAttachWSAllowsConcurrentClientsForSameSession -run '^TestAttachWSAllowsConcurrentClientsForSameSession$' ./internal/ui`. Additionally reproduce the two-client browser marker test in disposable panes before and after selection. Check socket-open followed by PTY failure, switch during backoff and repeated warm switching. No off-screen reconnect or replay. (AC-04, AC-05)
+### EV-008
 
-### Closure criteria
+**No text reaches a pane during a held selection, and later input reaches the right one**
 
-- [x] [M03.CLOSE01](plan.md#m03-closure-criteria) Check `git diff --check`, record results in `execution.md` and pass `make ci-fast` after the last edit.
-- [x] [M03.CLOSE02](plan.md#m03-closure-criteria) Update workspace and PTY reference for readiness, input, focus and detach. Revisit the ADR only if client-specific confirmation changes the contract. Apply the commit rule in section 4.
-
-### Evidence
-
-#### EV-007
-
-**Archived** `M03.TASK01`, `M03.TASK02`, `M03.TASK03`, `M03.TASK04`, `M03.TASK05`
-
-_2026-12-11 · archive · plan.md on fix/tmux-tab-stability_
-
-The original M03 checklist marks these tasks complete. It records verification for the milestone as a whole without separate results for each task.
-
-#### EV-008
-
-**Completed** `M03.VAL01`, `M03.VAL02`, `M03.VAL03`, `M03.CLOSE01`
-
-_2026-12-11 · local · fix/tmux-tab-stability working tree at base 3262e7c_
+- **Recorded** 2026-12-11 on fix/tmux-tab-stability working tree at base 3262e7c
+- **Passed** M03.VAL01–VAL03, M03.CLOSE01
 
 158 focused web tests, the concurrent-attach Go check, `make ci-fast` and `git diff --check` passed. Two isolated browser views reached %2, %0 and %2 with six unique markers. While holding select-window before dispatch, an additional marker reached neither pane on both rejection and success. Subsequent input reached %2 after rejection and %0 after success. Operation ID plumbing for selection and closure moved here from M04 to keep the requests valid.
 
-#### EV-009
+### EV-009
 
-**Archived** `M03.CLOSE02`
+**The plan marks the M03 documentation and commit check complete without a result**
 
-_2026-12-11 · archive · plan.md on fix/tmux-tab-stability_
+- **Recorded** 2026-12-11 on plan.md on fix/tmux-tab-stability
+- **Archived** M03.CLOSE02: The original checklist marks M03.CLOSE02 complete. It gives no separate result for this documentation and commit check. The final record describes how the publication commits were grouped.
 
-The original checklist marks M03.CLOSE02 complete. It gives no separate result for this documentation and commit check. The final record describes how the publication commits were grouped.
+The branch was `fix/tmux-tab-stability`.
 
-## M04: Collapse redundant reads and recover missed changes
+### EV-010
 
-### Tasks
+**The plan marks the M04 tasks complete without a result for each one**
 
-- [x] [M04.TASK01](plan.md#m04-tasks) Route HTTP completion, correlated events, external invalidation and explicit refresh through one owner in `useInspector.ts` and `useTmuxEventsSocket.ts`. Reuse the operation ID on both event types for a local mutation. Extend the current operation ID plumbing for selection and closure in `handler_tmux_windows_panes.go`. Coalesce session-list reads separately. Never count a pre-command read as post-command confirmation. Allow one trailing read for changes that arrived during the previous one.
-- [x] [M04.TASK02](plan.md#m04-tasks) Read `GET /api/tmux/sessions/{session}/windows` and `GET /api/tmux/sessions/{session}/panes` concurrently. Commit together after validating session generation, live source, parent runtime IDs, unique membership, counts, one active window and one active pane per populated window. Reject partial results. Retry an incoherent pair once, then retain the last confirmed view with a recovery action. No infinite invalidation loops.
-- [x] [M04.TASK03](plan.md#m04-tasks) Track the last applied activity revision separately from received event IDs. On any event gap, reconnect, resume or overflow, reconcile live sessions and the active inspector. Start delta recovery from the last applied cursor. Coalesce concurrent triggers and retain outstanding work across the existing throttle. Reject stale results, detect truncated history and server revision resets. Do not rely on journal length alone for completeness.
-- [x] [M04.TASK04](plan.md#m04-tasks) Make `internal/watchtower` publish an invalidation when a confirmed session disappears, including the final one. Detect changed identities and external pane selection even when output is unchanged. Isolate partial account failures. Exercise a dropped final message in `internal/events`. If the client would remain stale, signal loss or end the slow subscription so the existing reconnect path reconciles. Preserve nonblocking Hub publication.
-- [x] [M04.TASK05](plan.md#m04-tasks) Reconcile when Watchtower is disabled via command completion, explicit resync and resume. Keep the disconnected-only polling behavior. Avoid periodic reads on a healthy, unchanged connection. Verify the shared event stream still serves the other routes.
+- **Recorded** 2026-12-11 on plan.md on fix/tmux-tab-stability
+- **Archived** M04.TASK01–TASK05: The original M04 checklist marks these tasks complete. It records verification for the milestone as a whole without separate results for each task.
 
-### Validations
+The branch was `fix/tmux-tab-stability`.
 
-- [x] [M04.VAL01](plan.md#m04-validations) Run `npm --prefix web run test:unit -- useInspector.test useTmuxEventsSocket.test useSharedOpsEventsSocket.test`. Deliver a command response and its two echoes in both orders. Count actual HTTP calls. Swap two equal-size windows between the paired reads and verify no mixed commit. (AC-01, AC-07)
-- [x] [M04.VAL02](plan.md#m04-validations) Add and run `scripts/go-test-nonempty.sh TestCollectInvalidatesRemovedSessions -run '^TestCollectInvalidatesRemovedSessions$' ./internal/watchtower`. Verify 2 → 1 → 0, unchanged surviving sessions, partial failure, external pane change and identical window names after reorder. (AC-05)
-- [x] [M04.VAL03](plan.md#m04-validations) Add and run `scripts/go-test-nonempty.sh TestSlowSubscriberRecovery -run '^TestSlowSubscriberRecovery$' ./internal/events`. In the web tests deliver revisions 10 → 12 → 13, finish delta 12 late, drop a last event, resume after more than 300 journal rows and restart the daemon. Assert restored controls and unread state, including when a non-tmux event exposes the gap. (AC-05)
+### EV-011
 
-### Closure criteria
+**Each of five actions makes one pair of inspector reads, and a mixed pair is rejected**
 
-- [x] [M04.CLOSE01](plan.md#m04-closure-criteria) Check `git diff --check`, record results in `execution.md` and pass `make ci-fast` after the last edit.
-- [x] [M04.CLOSE02](plan.md#m04-closure-criteria) Update event and HTTP references for operation correlation, removal and recovery. Keep the M02 ADR current. Apply the commit rule in section 4.
-
-### Evidence
-
-#### EV-010
-
-**Archived** `M04.TASK01`, `M04.TASK02`, `M04.TASK03`, `M04.TASK04`, `M04.TASK05`
-
-_2026-12-11 · archive · plan.md on fix/tmux-tab-stability_
-
-The original M04 checklist marks these tasks complete. It records verification for the milestone as a whole without separate results for each task.
-
-#### EV-011
-
-**Completed** `M04.VAL01`, `M04.VAL02`, `M04.VAL03`, `M04.CLOSE01`
-
-_2026-12-11 · local · fix/tmux-tab-stability working tree at base 3262e7c_
+- **Recorded** 2026-12-11 on fix/tmux-tab-stability working tree at base 3262e7c
+- **Passed** M04.VAL01–VAL03, M04.CLOSE01
 
 Passed 127 focused hook tests, TestCollectInvalidatesRemovedSessions, TestSlowSubscriberRecovery, API, store, watchtower and events tests, git diff --check and make ci-fast. A private browser run across two collection intervals per action counted one inspector pair for each of five actions with stable shell titles. Normal shell startup also demonstrated a genuine subsequent title change. A mixed pair after equal-size reorder was rejected. The lint rerun passed after extracting the shared user field key.
 
-#### EV-012
+### EV-012
 
-**Archived** `M04.CLOSE02`
+**The plan marks the M04 documentation and commit check complete without a result**
 
-_2026-12-11 · archive · plan.md on fix/tmux-tab-stability_
+- **Recorded** 2026-12-11 on plan.md on fix/tmux-tab-stability
+- **Archived** M04.CLOSE02: The original checklist marks M04.CLOSE02 complete. It gives no separate result for this documentation and commit check. The final record describes how the publication commits were grouped.
 
-The original checklist marks M04.CLOSE02 complete. It gives no separate result for this documentation and commit check. The final record describes how the publication commits were grouped.
+The branch was `fix/tmux-tab-stability`.
 
-## M05: Make the three tab strips predictable
+### EV-013
 
-### Tasks
+**The plan marks the M05 tasks complete without a result for each one**
 
-- [x] [M05.TASK01](plan.md#m05-tasks) In `TmuxTerminalPanel.tsx` share the existing window lock between strip, context menu, drag and shortcuts. Cover creation including launchers, close and reorder. Allow navigation. Suppress repeated destructive keydown. Keep local detach separate from the explicit kill action.
-- [x] [M05.TASK02](plan.md#m05-tasks) In `SessionTabs.tsx`, `WindowStrip.tsx` and `PaneStrip.tsx`, separate activation, close and drag events. Enter or Space on close runs exactly one close. Make active and pending state accessible and disambiguate equal titles. Show pending feedback on the visible control even while the creation dialog is still open. Avoid a full-strip skeleton when valid content exists.
-- [x] [M05.TASK03](plan.md#m05-tasks) Reveal the active item with the minimum horizontal movement on genuine selection, creation, reorder or layout change. Preserve manual scrolling on background updates. Bind touch handling to the real scroll container across loading transitions. Preserve drag boundaries and browser zoom gestures.
-- [x] [M05.TASK04](plan.md#m05-tasks) Restore desktop terminal focus consistently after successful window and pane actions, including split and close. Respect newer user focus, dialogs, text selection and editable controls. Never summon the mobile keyboard without an explicit keyboard or terminal gesture.
+- **Recorded** 2026-12-11 on plan.md on fix/tmux-tab-stability
+- **Archived** M05.TASK01–TASK04: The original M05 checklist marks these tasks complete. It records verification for the milestone as a whole without separate results for each task.
 
-### Validations
+The branch was `fix/tmux-tab-stability`.
 
-- [x] [M05.VAL01](plan.md#m05-validations) Run `npm --prefix web run test:unit -- SessionTabs.test WindowStrip.test PaneStrip.test TmuxTerminalPanel.test SessionSidebar.test`. Include locked shortcuts, held keys, nested close buttons, drag by keyboard and touch starting from an empty inspector. (AC-06)
-- [x] [M05.VAL02](plan.md#m05-validations) Add `web/src/components/TmuxTerminalPanel.e2e.test.tsx` with the real strips and run `npm --prefix web run test:e2e -- TmuxTerminalPanel.e2e`. Check detach, focus, deep link, rename, last tab, launcher failure and user navigation during a pending operation. Verify overflow in a real browser at 1440 × 900 and 390 × 844 with 15 long labels, both sidebar states, wheel, touch and manual scroll. (AC-03, AC-06)
+### EV-014
 
-### Closure criteria
+**Every visible strip reveals the active item at both sizes, and manual scroll holds**
 
-- [x] [M05.CLOSE01](plan.md#m05-closure-criteria) Check `git diff --check`, record results in `execution.md` and pass `make ci-fast` after the last edit.
-- [x] [M05.CLOSE02](plan.md#m05-closure-criteria) Update `docs/features/tmux-workspace.md` and relevant keyboard help. No ADR change. Apply the commit rule in section 4.
-
-### Evidence
-
-#### EV-013
-
-**Archived** `M05.TASK01`, `M05.TASK02`, `M05.TASK03`, `M05.TASK04`
-
-_2026-12-11 · archive · plan.md on fix/tmux-tab-stability_
-
-The original M05 checklist marks these tasks complete. It records verification for the milestone as a whole without separate results for each task.
-
-#### EV-014
-
-**Completed** `M05.VAL01`, `M05.VAL02`, `M05.CLOSE01`
-
-_2026-12-11 · local · fix/tmux-tab-stability working tree at base 3262e7c_
+- **Recorded** 2026-12-11 on fix/tmux-tab-stability working tree at base 3262e7c
+- **Passed** M05.VAL01, M05.VAL02, M05.CLOSE01
 
 Passed 54 focused unit tests, five TmuxTerminalPanel component flows, git diff --check and make ci-fast. In a loopback browser with 15 long labels per strip at 1440 × 900 and 390 × 844 in both sidebar states, every visible strip revealed the active item. Wheel offset remained 35 px across Ctrl-wheel and activity, then synthetic pane touch advanced it to 76 px. Desktop sidebar replaces the session strip when expanded. The lock also prevents closing the final pane through the workspace.
 
-#### EV-015
+### EV-015
 
-**Archived** `M05.CLOSE02`
+**The plan marks the M05 documentation and commit check complete without a result**
 
-_2026-12-11 · archive · plan.md on fix/tmux-tab-stability_
+- **Recorded** 2026-12-11 on plan.md on fix/tmux-tab-stability
+- **Archived** M05.CLOSE02: The original checklist marks M05.CLOSE02 complete. It gives no separate result for this documentation and commit check. The final record describes how the publication commits were grouped.
 
-The original checklist marks M05.CLOSE02 complete. It gives no separate result for this documentation and commit check. The final record describes how the publication commits were grouped.
+The branch was `fix/tmux-tab-stability`.
 
-## M06: Prove responsiveness over a workday
+### EV-016
 
-### Tasks
+**Validation found a false pause after a resume, now fixed, and four advisories in Go 1.27.4**
 
-- [x] [M06.TASK01](plan.md#m06-tasks) Add `scripts/tmux-tab-smoke.sh` using the isolation checks in `scripts/frontend-terminal-smoke.sh` and named browser sessions. Exercise the baseline, delayed replies, competing reorder, true input recipients, lifecycle transitions and external removal. Sample each intermediate state. Never filter the messages under test. Check tmux independently by ID. Record aggregate results under `.work/tmp/`.
-- [x] [M06.TASK02](plan.md#m06-tasks) Reuse `__SENTINEL_TMUX_METRICS` and `__SENTINEL_TERMINAL_METRICS` alongside browser timings and process measurements. Separate first feedback, mutation, accepted identity, attachment, rendered marker and final stability. Count HTTP calls, cancelled reads, terminals, sockets, pending operations, callback cleanup, write backlog, memory and collector duration.
-- [x] [M06.TASK03](plan.md#m06-tasks) Run a real eight-hour synthetic workload cycling through 12 open sessions, up to 8 windows in a busy session and up to 4 panes in a busy window. Alternate output and idle periods, open and close tabs, hide and restore the page, disconnect, reconnect and change tmux externally. Once per hour return to the same small fixture. Compare equal-load memory, resource counts and responsiveness. Investigate any sustained growth or budget miss and rerun the affected checks.
-- [x] [M06.TASK04](plan.md#m06-tasks) Optimize only measured bottlenecks. Inspect repeated `list-panes -a` per session, pre-attach commands, retained terminal instances and redundant renders if their costs are significant. Maintain account isolation, inactive scrollback and recovery. Leave unrelated tuning out of this change.
-
-### Validations
-
-- [x] [M06.VAL01](plan.md#m06-validations) Run the new `./scripts/tmux-tab-smoke.sh --samples 100`, `make smoke-frontend-terminal` and `make smoke-frontend-terminal-soak`. Compare section 4 budgets and the exact research scenarios against the unmodified baseline. Check actual destinations in two isolated clients. (AC-01, AC-02, AC-03, AC-04, AC-06, AC-07)
-- [x] [M06.VAL02](plan.md#m06-validations) Run the new `./scripts/tmux-tab-smoke.sh --duration 8h`. Record per-hour results, idle recovery, post-close live objects and final cleanup. Require the steady-state socket and terminal counts to return to the surviving views and pending operations to drain. A short smoke or simulated clock cannot close this check. (AC-05, AC-07)
-
-### Closure criteria
-
-- [x] [M06.CLOSE01](plan.md#m06-closure-criteria) Check `git diff --check`, record results in `execution.md` and pass `make ci-fast` after the last edit.
-- [x] [M06.CLOSE02](plan.md#m06-closure-criteria) Document repeatable validation in `docs/` and leave raw logs out of Git. No ADR change unless a decision in section 2 is revisited. Apply the commit rule in section 4.
-
-### Evidence
-
-#### EV-016
-
-**Observed**
-
-_2026-12-12 · validation · fix/tmux-tab-stability working tree at base 3262e7c_
+- **Recorded** 2026-12-12 on fix/tmux-tab-stability working tree at base 3262e7c
+- **Observed** M06
 
 Corrections discovered during validation. An earlier 100-round trial passed its timing phase and then failed on the first close after a resume. A simultaneous socket open and visibility delta had set the gap flag without a missing event. A later acknowledgement could pause healthy controls repeatedly. Two regression tests failed before the fix and passed afterwards. The instrumented browser repeated 36 resumes with exactly one transition from pending to ready each time. The final full runs and the full workday used the corrected code. Superseded workday pilots were stopped and cleaned up, and their elapsed times were excluded.
 
 The original Go 1.27.4 verification failed at `govulncheck` for GO-2026-7052, GO-2026-7051, GO-2026-7049 and GO-2026-7038. The project now pins Go 1.27.5 in `go.mod` and `mise.toml`. The module requirements and `go.sum` did not change. `go mod tidy -diff` was clean. The Makefile's tidy check compares module files to the index, so validation used a temporary Git index with the intended manifest as its baseline. The operator's index was untouched.
 
-#### EV-017
+Phase: validation.
 
-**Completed** `M06.TASK01`, `M06.TASK02`, `M06.VAL01`
+### EV-017
 
-_2026-12-12 · browser · fix/tmux-tab-stability working tree at base 3262e7c_
+**Both 100-round runs pass the p95 budgets, and one switch of 429.6 ms is unexplained**
+
+- **Recorded** 2026-12-12 on fix/tmux-tab-stability working tree at base 3262e7c
+- **Done** M06.TASK01, M06.TASK02
+- **Passed** M06.VAL01
 
 Measured latency and request volume. All triples give p50 / p95 / maximum in milliseconds. The baseline is the median from [research](research.md) at 3262e7c. It measured the last change to the count or highlight. The new stable endpoint requires confirmed selection, controls and a ready target, including attachment on session changes. These endpoints differ, especially for selections and inactive closes. A frame is the first animation frame after an observed change. The shell marker is a separate observation of the fixture output in the terminal DOM. The probe checked every action against independent tmux IDs after the observation window.
 
@@ -320,11 +301,15 @@ The first run overlapped part of a local validation build. One warm switch took 
 
 Both 100-round runs passed the held and rejected selection, two-client recipient, competing reorder, unexpected survivor, resume, reconnect and final external removal checks. Resume used a synthetic visibility event. Reconnect closed real browser sockets. Separate isolated checks exercised real tmux restart and eight rejected stale commands. Cross-account tests used simulated account runtimes and SQLite. These results cover the fixture and duration above. They do not establish behavior on a remote link or a physical touch device.
 
-#### EV-018
+Phase: browser.
 
-**Completed** `M06.TASK03`, `M06.VAL02`
+### EV-018
 
-_2026-12-12 · workday · fix/tmux-tab-stability working tree at base 3262e7c_
+**The eight-hour run passes every hourly check, and the last p95 is 1.32% above the first**
+
+- **Recorded** 2026-12-12 on fix/tmux-tab-stability working tree at base 3262e7c
+- **Done** M06.TASK03
+- **Passed** M06.VAL02
 
 Eight-hour synthetic workload. `./scripts/tmux-tab-smoke.sh --duration 8h` ran for 28800.023 elapsed seconds from December 11 at 22:43 to December 12 at 06:43 in São Paulo. The browser held 12 sessions at peak, eight windows and four panes in the busy window, with 500-line bursts and idle intervals. Each hour ended with 20 rounds of ten measured actions on the same four-session fixture. Every hourly class passed its timing and count checks. The last hour's overall p95 increased by 1.32% relative to the first, within the 20% limit.
 
@@ -341,79 +326,79 @@ Eight-hour synthetic workload. `./scripts/tmux-tab-smoke.sh --duration 8h` ran f
 
 Each loaded sample had 12 terminal instances, DOM hosts and host callbacks. Every matched sample returned to four of each with a single PTY, one terminal socket and one shared event socket. The final sample had zero pending operations or queued bytes, a peak write queue of 31,612 bytes, zero stall or backlog recoveries, eight successful reconnects and no delta errors. The eight overflow recoveries refreshed live state. External removal of all sessions in the adversarial sequence left zero terminal instances, callbacks, PTYs, terminal sockets, queued bytes and pending operations. Only the shared event socket remained until the client closed.
 
-#### EV-019
+Phase: workday.
 
-**Completed** `M06.TASK04`
+### EV-019
 
-_2026-12-12 · workday · fix/tmux-tab-stability working tree at base 3262e7c_
+**The samples show no sustained growth and no reason to change the collector**
+
+- **Recorded** 2026-12-12 on fix/tmux-tab-stability working tree at base 3262e7c
+- **Done** M06.TASK04
 
 Heap, resident memory and collection times are point samples after each matched replay. The collector distribution covers the most recent 60 ticks. Across loaded samples the largest observed collector p95 was 211.9 ms, below the one-second interval. Live external changes converged within 678 ms. These samples did not justify changing the collector or dropping inactive terminal scrollback. Memory varied with load and collection. The measurements give no evidence of sustained growth over this interval.
 
-#### EV-020
+Phase: workday.
 
-**Completed** `M06.CLOSE01`
+### EV-020
 
-_2026-12-12 · local · fix/tmux-tab-stability working tree at base 3262e7c_
+**M06 passes on the production build, with both 100-round runs and the eight-hour run**
+
+- **Recorded** 2026-12-12 on fix/tmux-tab-stability working tree at base 3262e7c
+- **Passed** M06.CLOSE01
 
 M06 passed on the production SPA and local Go 1.27.5 builds. Both 100-round runs of `./scripts/tmux-tab-smoke.sh --samples 100`, the eight-hour run, `make smoke-frontend-terminal`, `make smoke-frontend-terminal-soak`, `make fuzz`, `git diff --check` and `make ci-fast` passed. The latter ran 832 unit tests in 114 web files with 82.8% Go coverage. Each run used private tmux, browser, data and loopback instances.
 
-#### EV-021
+### EV-021
 
-**Archived** `M06.CLOSE02`
+**The plan marks the M06 documentation and commit check complete without a result**
 
-_2026-12-12 · archive · plan.md on fix/tmux-tab-stability_
+- **Recorded** 2026-12-12 on plan.md on fix/tmux-tab-stability
+- **Archived** M06.CLOSE02: The original checklist marks M06.CLOSE02 complete. Logs remained ignored. The plan provides no separate result for this documentation and commit check. The final record describes the publication decision.
 
-The original checklist marks M06.CLOSE02 complete. Logs remained ignored. The plan provides no separate result for this documentation and commit check. The final record describes the publication decision.
+The branch was `fix/tmux-tab-stability`.
 
-## FINAL: Final Integrated Validation
+### EV-022
 
-### Local
+**All seven criteria were checked against the final source, and the focused reruns pass**
 
-- [x] [FINAL01](plan.md#local) Verify all seven acceptance criteria against the final implementation. Include measured distributions and any remaining exceptions in `execution.md`.
-- [x] [FINAL02](plan.md#local) Run `make ci-full` on the integrated state and record its outcome separately from browser checks and the eight-hour run.
-- [x] [FINAL03](plan.md#local) Pass `faber check .`, `make docs-check` and `git diff --check`. Verify only intended paths, text-only specs, no secrets, no temporary files or captured terminal content.
-- [x] [FINAL04](plan.md#local) Confirm isolated clients, tmux servers, daemons and scratch data have been cleaned up. Verify the user's active service was never targeted.
-- [x] [FINAL05](plan.md#local) Verify the implementation branch and one local commit per milestone if authorized. Keep any unauthorized Git steps pending. Record publication, installation and observation separately if later requested.
+- **Recorded** 2026-12-12 on fix/tmux-tab-stability working tree at base 3262e7c
+- **Passed** FINAL01: The coordinator checked all seven criteria against the final source. The [adversarial review](review.md) maps each one to executed checks. The 18 targeted Go commands enforced nonempty test selections. The focused web rerun passed 321 tests across 16 files and five panel flows. The final fuzz run completed 1,639,085 executions in 15 seconds.
 
-### Evidence
+### EV-023
 
-#### EV-022
+**`make ci-full` passes locally, but its Go integration filter selects no test**
 
-**Completed** `FINAL01`
-
-_2026-12-12 · local · fix/tmux-tab-stability working tree at base 3262e7c_
-
-The coordinator checked all seven criteria against the final source. The [adversarial review](review.md) maps each one to executed checks. The 18 targeted Go commands enforced nonempty test selections. The focused web rerun passed 321 tests across 16 files and five panel flows. The final fuzz run completed 1,639,085 executions in 15 seconds.
-
-#### EV-023
-
-**Completed** `FINAL02`
-
-_2026-12-12 · local · fix/tmux-tab-stability working tree at base 3262e7c_
+- **Recorded** 2026-12-12 on fix/tmux-tab-stability working tree at base 3262e7c
+- **Passed** FINAL02
 
 Both `make ci-fast` and `make ci-full` passed locally. The full run included race-enabled Go coverage of 82.8% against the 80% threshold, API contracts, 832 unit tests, 24 component flows, benchmarks and a clean vulnerability scan. The existing Go integration target selected zero tests in 27 test packages. No credit was given to that filter for behavioral coverage. The separately executed loopback checks exercised the real browser, HTTP and WebSocket connections, daemon and tmux.
 
-#### EV-024
+### EV-024
 
-**Completed** `FINAL03`, `FINAL04`
+**The repository checks pass, and the isolated processes and fixtures are gone**
 
-_2026-12-12 · local · fix/tmux-tab-stability working tree at base 3262e7c_
+- **Recorded** 2026-12-12 on fix/tmux-tab-stability working tree at base 3262e7c
+- **Passed** FINAL03, FINAL04
 
 Repository checks and cleanup. `faber check .` passed all 18 checks. `make docs-check` resolved 100 local references and passed the sidebar test. `git diff --check` passed. The implementation file digest remained unchanged through the workday. Isolated processes, private sockets and fixture directories were retired. Aggregates and validation logs remain ignored. The previous user service remained active throughout testing.
 
-#### EV-025
+### EV-025
 
-**Completed** `FINAL05`
+**Publication was authorized separately, and the record claims no commit per milestone**
 
-_2026-12-12 · publication decision · fix/tmux-tab-stability working tree at base 3262e7c_
+- **Recorded** 2026-12-12 on fix/tmux-tab-stability working tree at base 3262e7c
+- **Passed** FINAL05
 
 The implementation branch is `fix/tmux-tab-stability` at base `3262e7c`. The implementation was reviewed as one working tree before the separate publication request. Publication commits group the related backend contracts and web callers by dependency. The release uses the normal pull request and Release Please workflows. Publication followed a separate authorization. The record does not assert that each milestone produced its own commit.
 
-#### EV-026
+Phase: publication decision.
 
-**Observed**
+### EV-026
 
-_2026-12-12 · local installation · validated local build from fix/tmux-tab-stability_
+**The installed service matches the validated build, and daily use is still to be observed**
+
+- **Recorded** 2026-12-12 on validated local build from fix/tmux-tab-stability, local installation
+- **Observed** FINAL
 
 After local installation with `make install INSTALL_SCOPE=user`, the user service was enabled and active. The installed file and running executable matched the validated build. The served entry script and tmux route chunk matched the production build byte for byte. `sentinel doctor` reported no problems. Existing tmux session identities survived the restart.
 

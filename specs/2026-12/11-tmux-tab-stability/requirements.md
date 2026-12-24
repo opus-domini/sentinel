@@ -1,4 +1,5 @@
-<!-- faber:requirements v7 en -->
+<!-- faber:requirements v8 en -->
+
 # Requirements — Tmux tab stability
 
 - **Track** standard (compact)
@@ -59,4 +60,4 @@ The risk and check below summarize the original transition rules. The links are 
   - Mitigation: Block input while its destination is unknown.
   - Check (AC-04): Confirm that no text reaches a previous target during a pending transition or gets replayed after failure.
 
-The review distinguishes measured results from subsequent changes. The [original research questions](research.md#open-questions) cover workday costs, simultaneous clients and external callers of index-only commands.
+The review distinguishes measured results from subsequent changes. The [original research questions](research.md#2-recommendations-and-open-points) cover workday costs, simultaneous clients and external callers of index-only commands.
